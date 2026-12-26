@@ -32,7 +32,7 @@ export function visibleVaultPath(path: string) {
   return safeRelative(path) && path.split('/').every((name) => !name.startsWith('.') && !saveTemporary.test(name));
 }
 
-async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
+export async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
   let offset = 0;
   while (offset < bytes.length) {
     const count = await file.write(bytes.subarray(offset));

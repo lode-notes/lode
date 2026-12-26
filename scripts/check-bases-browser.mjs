@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { checkCanvasEditing, checkCanvasFileCards, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
+import { checkCanvasEditing, checkCanvasFileCards, checkCanvasPng, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
 import { checkProjectGit } from './project-git-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -128,6 +128,8 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         remoteRef: 'refs/heads/main', trackingRef: 'refs/remotes/origin/main', url: 'https://example.test/notes.git' };
       window.fixture = {
         gitActions: [],
+        pngExport: { cancel: true, destination: '', text: [] },
+        bytes: (path) => [...data.get(path) ?? []],
         read: (name) => decoder.decode(data.get(root + '/' + name)),
         write: (name, source) => data.set(root + '/' + name, encoder.encode(source)),
         startGitConflict: () => {
@@ -136,6 +138,11 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           dirty.add(conflictPath);
           window.fixture.write(conflictPath, '# Atlas\n\n<<<<<<< HEAD\nLocal notes\n=======\nIncoming notes\n>>>>>>> incoming\n');
         },
+      };
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+        if (!this.canvas.isConnected) window.fixture.pngExport.text.push(text);
+        return fillText.call(this, text, ...args);
       };
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
@@ -148,6 +155,9 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
             case 'select_project_folder': return root;
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:event|listen': return 1;
+            case 'plugin:dialog|save':
+              if (window.fixture.pngExport.cancel) return null;
+              return window.fixture.pngExport.destination = `C:/Exports/${args.options.defaultPath}`;
             case 'plugin:fs|exists': return path === root || path === root + '/Templates' || data.has(path);
             case 'plugin:fs|read_dir': return [...data.keys()].filter((key) => key.startsWith(path + '/'))
               .map((key) => key.slice(path.length + 1)).filter((name) => !name.includes('/'))
@@ -159,6 +169,9 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
             case 'plugin:fs|open':
               if (args.options?.createNew) {
                 if (data.has(path)) throw new Error('File exists');
+                data.set(path, new Uint8Array());
+              }
+              if (path === window.fixture.pngExport.destination && args.options?.create && args.options?.truncate) {
                 data.set(path, new Uint8Array());
               }
               metadata(path);
@@ -333,6 +346,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
     if (canvasOnly) {
       await run('Open Canvas · Planning');
+      await checkCanvasPng(page);
       await checkCanvasEditing(page, run, convertNotes, noteCardsReadOnly).catch((error) => {
         assert.deepEqual(errors, [], `Canvas browser errors before ${error.message}`);
         throw error;

@@ -701,6 +701,15 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
     }
     await inline.getByRole('button', { name: 'Open canvas', exact: true }).tap();
     await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Mobile map' }).waitFor();
+    const exportPng = page.getByRole('button', { name: 'Export PNG', exact: true });
+    if (await exportPng.count()) {
+      await exportPng.tap();
+      const dialog = page.getByRole('dialog', { name: 'Export Canvas as PNG' });
+      await dialog.getByRole('checkbox', { name: 'Mask text and images' }).check();
+      await dialog.getByRole('button', { name: 'Save PNG to project' }).tap();
+      await dialog.getByText('PNG saved to the project: Map.png', { exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    }
     if (bundle.manifest.permissions.includes('attachments:write')) {
       await page.getByRole('button', { name: 'Edit canvas', exact: true }).tap();
       const editor = page.getByRole('region', { name: 'Map.canvas editor', exact: true });

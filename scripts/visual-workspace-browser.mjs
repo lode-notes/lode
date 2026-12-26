@@ -85,6 +85,48 @@ export async function checkGraphAndBoard(page) {
   await close();
 }
 
+export async function checkCanvasPng(page) {
+  const pane = page.locator('.document-pane[data-active]');
+  const button = pane.getByRole('button', { name: 'Export PNG', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Export Canvas as PNG' });
+  const save = dialog.getByRole('button', { name: 'Save PNG', exact: true });
+  const output = async () => {
+    await save.click();
+    await dialog.getByText('PNG saved.', { exact: true }).waitFor();
+    const { bytes, text, destination } = await page.evaluate(() => {
+      const { destination, text } = window.fixture.pngExport;
+      return { bytes: window.fixture.bytes(destination), text, destination };
+    });
+    assert.equal(destination, 'C:/Exports/Planning.png');
+    const png = Buffer.from(bytes);
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), text };
+  };
+  await button.click();
+  await save.click();
+  await dialog.locator('button[type="submit"]:enabled').waitFor();
+  assert.equal(await page.evaluate(() => window.fixture.pngExport.destination), '');
+  await page.evaluate(() => { Object.assign(window.fixture.pngExport, { cancel: false, text: [] }); });
+  const full = await output();
+  assert.deepEqual([full.width, full.height], [588, 288]);
+  for (const value of ['Launch plan', 'Milestones', 'Atlas', 'Review']) assert.ok(full.text.includes(value), value);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await pane.getByRole('button', { name: 'Edit canvas', exact: true }).click();
+  const editor = pane.getByRole('region', { name: 'Planning.canvas editor' });
+  const viewport = await editor.locator('.board').evaluate(({ clientWidth, clientHeight }) => [clientWidth, clientHeight]);
+  await editor.getByRole('button', { name: 'Export PNG', exact: true }).click();
+  await dialog.getByLabel('Area').selectOption('viewport');
+  await dialog.getByLabel('Scale').selectOption({ label: '2×' });
+  await dialog.getByLabel('Mask text and images').check();
+  await page.evaluate(() => { window.fixture.pngExport.text = []; });
+  const masked = await output();
+  assert.deepEqual([masked.width, masked.height], viewport.map((size) => size * 2));
+  assert.deepEqual(masked.text, []);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await editor.getByRole('button', { name: 'Preview', exact: true }).click();
+}
+
 export async function checkCanvasEditing(page, run, convertNotes, readOnly = false) {
   const pane = page.locator('.document-pane[data-active]');
   const edit = () => pane.getByRole('button', { name: 'Edit canvas', exact: true }).click();

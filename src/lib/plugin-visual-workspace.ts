@@ -1,9 +1,12 @@
 import type { PluginCleanup, PluginPermission } from '@lode/plugin-sdk';
+import { save } from '@tauri-apps/plugin-dialog';
+import { open } from '@tauri-apps/plugin-fs';
 import { mediaKind } from './attachments';
 import { frontmatter, noteProperties } from './frontmatter';
 import { t } from './i18n.svelte';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
 import { findHeading, headingLinkFragments, noteBlocks, noteOutline, prepareMarkdownNote, renderMarkdown, replaceEmbeddedBlock } from './markdown';
+import { mobileApp } from './mobile';
 import { canvasEmbedLink, fileName, isMarkdown, linkFragment, noteTitle, parentPath, safeRelative } from './paths';
 import { withMarkdownSyntax } from './plugin-markdown';
 import type { VaultLink } from './paths';
@@ -12,7 +15,7 @@ import { buildProjectGraph } from './project-graph';
 import type { GraphColorContribution, GraphLayoutContribution } from './project-graph';
 import { VaultSearchClient } from './search-client';
 import { parseSearch } from './search-query';
-import { imageType } from './vault';
+import { imageType, writeBytes } from './vault';
 import type { DesktopVault } from './vault';
 import { editorText, type Workspace } from './workspace.svelte';
 
@@ -153,6 +156,20 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
     async saveCanvas(path: string) {
       check('attachments:read');
       await vault.exportAttachment(path);
+    },
+    saveCanvasPng: mobileApp ? undefined : (path: string, png: Blob, operation: AbortSignal) => {
+      check('attachments:read');
+      return withPluginSignal(signal, operation, async (live) => {
+        const destination = await save({ title: t('Export Canvas as PNG'), defaultPath: `${fileName(path).replace(/\.canvas$/iu, '')}.png`,
+          filters: [{ name: 'PNG', extensions: ['png'] }] });
+        if (!destination) return false;
+        const bytes = new Uint8Array(await png.arrayBuffer());
+        live.throwIfAborted();
+        const file = await open(destination, { write: true, create: true, truncate: true });
+        try { await writeBytes(file, bytes); }
+        finally { await file.close(); }
+        return true;
+      });
     },
     async refresh() { check('vault:read'); await refresh(); },
     async openFile(path: string) {
