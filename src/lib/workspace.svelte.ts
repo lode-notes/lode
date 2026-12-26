@@ -3349,9 +3349,14 @@ export class Workspace {
     });
   }
 
-  async restoreFromTrash(expected: DesktopVault, stored: string, destination: string) {
+  async restoreFromTrash(expected: DesktopVault, stored: string, destination: string, folderOrigin?: string) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected) throw new Error('The active project changed. Reopen Lode Trash.');
+      if (folderOrigin) {
+        const archive = { path: destination, children: await vault.changeFolderSnapshot(stored), originalPath: folderOrigin };
+        await this.commitVaultChange(vault, { title: `Restore ${destination}`, updates: [], archives: [archive] }, undefined, stored);
+        return;
+      }
       const history = await this.recovery.vaultChanges(vault.root);
       if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
       await vault.restoreTrash(stored, destination);
@@ -3361,11 +3366,25 @@ export class Workspace {
     });
   }
 
+  private async snapshotTrashEntry(vault: DesktopVault, path: string, kind: VaultEntry['kind']): Promise<VaultArchive> {
+    if (kind === 'folder') return { path, children: await vault.changeFolderSnapshot(path) };
+    if (kind === 'note') return { path, text: await vault.readNote(path) };
+    return { path, fingerprint: await vault.attachmentIdentity(path) };
+  }
+
+  async trashEntries(expected: DesktopVault, entries: readonly VaultEntry[]) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== expected) throw new Error('The active project changed. Select the items again.');
+      const archives: VaultArchive[] = [];
+      for (const { path, kind } of entries) archives.push(await this.snapshotTrashEntry(vault, path, kind));
+      if (archives.length) await this.commitVaultChange(vault, { title: 'Trash selected items', updates: [], archives });
+    });
+  }
+
   async trashPluginEntry(path: string, kind: VaultEntry['kind'], active: () => boolean) {
     return this.manageVaultChange(async (vault) => {
       await vault.checkPluginPath(path, kind, 'exists', active);
-      const archive = kind === 'note' ? { path, text: await vault.readNote(path) }
-        : kind === 'folder' ? { path, children: await vault.changeFolderSnapshot(path) } : { path, fingerprint: await vault.attachmentIdentity(path) };
+      const archive = await this.snapshotTrashEntry(vault, path, kind);
       const recorded = await this.commitVaultChange(vault, { title: `Trash ${path}`, updates: [], archives: [archive] }, () => {
         if (!active()) throw new Error('Project access is no longer active.');
       });

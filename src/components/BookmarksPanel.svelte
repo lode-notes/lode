@@ -1,6 +1,7 @@
 <script lang="ts">
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
   import FileText from '@lucide/svelte/icons/file-text';
+  import Folder from '@lucide/svelte/icons/folder';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Hash from '@lucide/svelte/icons/hash';
   import ListTree from '@lucide/svelte/icons/list-tree';
@@ -25,7 +26,7 @@
     oncontextmenu: (event: MouseEvent, bookmark: Bookmark) => void;
   } = $props();
 
-  const icons = { file: FileText, heading: ListTree, block: Hash, search: Search };
+  const icons = { file: FileText, folder: Folder, heading: ListTree, block: Hash, search: Search };
   let editing = $state.raw<BookmarkGroup | 'new'>();
   let title = $state('');
 
@@ -95,7 +96,7 @@
     {@render rows(bookmarks.filter((bookmark) => !bookmark.group), t('Project bookmarks'))}
   {/if}
 {:else}
-  <div class="bookmark-empty muted"><BookmarkIcon size={20} /><p>{t('Save notes, headings, blocks, or searches here.')}</p></div>
+  <div class="bookmark-empty muted"><BookmarkIcon size={20} /><p>{t('Save files, folders, headings, blocks, or searches here.')}</p></div>
 {/if}
 
 <style>

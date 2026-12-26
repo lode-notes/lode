@@ -794,7 +794,7 @@ export class DesktopVault {
       for (const entry of await readDir(await this.directory(folder))) {
         const relative = directory ? `${directory}/${entry.name}` : entry.name;
         if (!safeRelative(relative) || entry.name.startsWith('.') || saveTemporary.test(entry.name) || entry.isSymlink) {
-          throw new Error('The folder contains an entry outside the plugin filesystem adapter.');
+          throw new Error('The folder contains a hidden, temporary, or unsupported entry.');
         }
         if (entries.length >= 4096) throw new Error('Trash at most 4,096 entries at a time.');
         const info = await lstat(await this.absolute(`${path}/${relative}`));
@@ -860,6 +860,7 @@ export class DesktopVault {
     }
     if (folder) {
       await verify();
+      if (restore) await this.findFreeRestoreName(to);
       await this.renameFolder(from, to);
     } else {
       await this.renameToNewPath(await this.absolute(from), await this.absolute(to), verify);

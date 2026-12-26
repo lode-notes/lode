@@ -206,7 +206,7 @@
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
-  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
+  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, selectionRoots, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
@@ -733,7 +733,7 @@
   const quietWorkspaceChange = $derived(movingTreeEntry || model.navigatingNotes);
   const workspaceBusy = $derived(model.busy && !quietWorkspaceChange);
   let selectedFiles = $state.raw<ReadonlySet<string>>();
-  const selectedMarkdownPaths = $derived([...selectedFiles ?? []].filter(isMarkdown));
+  let selectionCheckboxes = $state(false);
   let formatTarget = $state.raw<{ vault: NonNullable<typeof model.vault>; paths: string[] }>();
   let recentVaults = $state.raw(loadRecentVaults());
   let favoriteVaults = $state.raw(loadFavoriteVaults());
@@ -1530,6 +1530,8 @@
     return folders.filter((path) => !folderSources.some((source) => folderContains(source, path))).sort((a, b) => a.localeCompare(b));
   });
   const batchFilePaths = $derived(selectedFiles?.size ? [...selectedFiles] : activeItem ? [activeItem] : []);
+  const selectedEntries = $derived(selectedFiles?.size ? model.entries.filter(({ path }) => selectedFiles?.has(path)) : []);
+  const selectedMarkdownPaths = $derived(selectedEntries.filter(({ kind }) => kind === 'note').map(({ path }) => path));
   const movePreview = $derived.by(() => {
     if (currentModal !== 'move' && currentModal !== 'rename-pattern' && currentModal !== 'archive-files') return;
     const entries = model.entries;
@@ -1926,6 +1928,15 @@
         vaultSearchMatchCase = Boolean(bookmark.matchCase);
         await showVaultSearch(bookmark.query);
       } else await openPalette('notes', bookmark.query);
+      return;
+    }
+    if (bookmark.kind === 'folder') {
+      if (!model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'folder')) {
+        notify(t('Bookmarked folder is missing. Refresh the project if it was restored.'));
+        return;
+      }
+      revealInFiles(bookmark.path, 'folder');
+      await focusFiles(bookmark.path);
       return;
     }
     const entry = model.entries.find(({ path, kind }) => path === bookmark.path && kind !== 'folder');
@@ -3269,6 +3280,7 @@
   }
 
   function openMoveDialog(paths: string[], kind: BatchFileModal = 'move') {
+    if (kind === 'move') paths = selectionRoots(paths);
     movePaths = kind === 'rename-pattern' ? [...paths].sort((a, b) => a.localeCompare(b)) : paths;
     renamePattern = '';
     const parent = parentPath(paths[0] ?? '');
@@ -3459,13 +3471,35 @@
     sidebarContextMenu(event, 'explorer', [treeCreationActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
+  function treeSelectionActions(entries: readonly VaultEntry[]): ContextAction[] {
+    const paths = entries.map(({ path }) => path);
+    const targets = entries.map(({ kind, path }): BookmarkTarget => ({ kind: kind === 'folder' ? 'folder' : 'file', path }))
+      .filter((target) => !bookmarkIds.has(bookmarkId(target)));
+    const vault = model.vault;
+    return [
+      { label: t('Move selected items'), run: () => openMoveDialog(paths) },
+      { label: t('Bookmark selected items'), disabled: !targets.length, run: () => {
+        bookmarks = [...targets.map((target) => ({ ...target, vault: vaultKey })), ...bookmarks];
+        saveBookmarks(bookmarks);
+        notify(t('Bookmarks added'));
+      } },
+      { label: t('Copy selected paths'), run: () => copy(paths.join('\n')) },
+      ...(vault ? [{ label: vault.synced ? t('Delete selected notes from Sync') : t('Move selected items to Trash'),
+        disabled: vault.synced && entries.some(({ kind }) => kind !== 'note'), run: () => trashTreeSelection(vault, entries) }] : []),
+    ];
+  }
+
   function treeContextMenu(event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) {
     if (model.busy) return;
     const { path, kind } = entry;
+    if (selectedFiles?.has(path)) {
+      sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries)], path);
+      return;
+    }
     const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }]
       : [{ label: t('Open'), run: () => selectFromTree(entry) },
         { label: t('Open in other pane'), run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
-    if (folder && folderNotes && !selectedFiles) {
+    if (folder && folderNotes && !selectionCheckboxes) {
       const note = folderNotes.get(path);
       if (note) primary.push({ label: t('Open folder note'), run: () => selectFromTree(note) },
         { label: t('Reveal folder note file'), run: async () => {
@@ -3873,7 +3907,7 @@
       panes = [path ? openTab(notePane(), path) : notePane()];
       trustedLayout = undefined;
       focusedPane = 0;
-      selectedFiles = undefined;
+      changeTreeSelection();
       selectedTag = '';
       tagScope = 'project';
       treePreferences = loadTreePreferences(vaultKey);
@@ -3922,11 +3956,9 @@
     await openFileTab(entry.path);
   }
 
-  function toggleFileSelection(path: string) {
-    const next = new Set(selectedFiles);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
-    selectedFiles = next;
+  function changeTreeSelection(paths?: ReadonlySet<string>) {
+    if (!paths) selectionCheckboxes = false;
+    selectedFiles = selectionCheckboxes || paths?.size ? paths : undefined;
   }
 
   function hiddenInTree(path: string) {
@@ -4027,8 +4059,8 @@
 
   function pruneSelection(entries: readonly VaultEntry[]) {
     if (!selectedFiles?.size) return;
-    const available = new Set(entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path));
-    selectedFiles = new Set([...selectedFiles].filter((path) => available.has(path)));
+    const available = new Set(entries.map(({ path }) => path));
+    changeTreeSelection(new Set([...selectedFiles].filter((path) => available.has(path))));
   }
 
   function discardClosedPluginViews(pane: NotePane) {
@@ -5378,10 +5410,11 @@
         if (kind === 'archive-files') revealFolder = { path: parentPath([...paths.values()][0]) };
         const action = kind === 'rename-folder' ? 'Folder renamed' : kind === 'rename' ? 'Note renamed' : kind === 'rename-attachment' ? 'Attachment renamed'
           : moved === 1 && model.entries.some(({ kind, path }) => kind === 'folder' && path === paths.get(movePaths[0])) ? 'Folder moved'
+          : kind === 'move' && moved > 1 ? t('{count} items moved', { count: moved })
           : `${moved} ${moved === 1 ? 'file' : 'files'} ${kind === 'archive-files' ? 'archived' : kind === 'rename-pattern' ? 'renamed' : 'moved'}`;
         notifyRelocation(action, updated);
       }
-      if (batch && !resumePalette) selectedFiles = undefined;
+      if (batch && !resumePalette) changeTreeSelection();
       closeModal();
     } catch (error) {
       if (error instanceof RelocationError) {
@@ -5498,6 +5531,19 @@
     await model.trashNote(path);
     await reconcileTabs();
     notify(vault.synced ? 'Note deletion queued' : `Note moved to ${trashFolder}`);
+  }
+
+  async function trashTreeSelection(vault: DesktopVault, entries: readonly VaultEntry[]) {
+    const roots = new Set(selectionRoots(entries.map(({ path }) => path)));
+    const question = vault.synced ? t('Delete these notes on all synced devices?') : t('Move these items and their contents to Lode Trash?');
+    const accepted = await confirm([question, ...roots].join('\n'), {
+      title: t('Trash selected items'), kind: 'warning', okLabel: vault.synced ? t('Delete everywhere') : t('Move to Trash'), cancelLabel: t('Cancel'),
+    });
+    if (!accepted || model.vault !== vault) return;
+    await model.trashEntries(vault, entries.filter(({ path }) => roots.has(path)));
+    changeTreeSelection();
+    await reconcileTabs();
+    notify(vault.synced ? t('Note deletions queued') : t('Selected items moved to Lode Trash'));
   }
 
   async function confirmAttachmentTrash(vault: DesktopVault, paths: string[], removedLinks: boolean) {
@@ -8011,7 +8057,7 @@
   });
 
   function bookmarkResult(bookmark: Bookmark): ResultFile | undefined {
-    if (bookmark.kind === 'search') return;
+    if (bookmark.kind === 'search' || bookmark.kind === 'folder') return;
     const location: ResultLocation | undefined = bookmark.kind === 'heading' ? { kind: 'heading', id: bookmark.section }
       : bookmark.kind === 'block' ? { kind: 'block', id: bookmark.block } : undefined;
     return { path: bookmark.path, location };
@@ -8022,7 +8068,9 @@
     return { id: bookmarkId(bookmark), ...bookmarkLabel(bookmark), icon: BookmarkIcon, file,
       nameable: bookmark.kind === 'search' ? 'project' : undefined,
       recency: file && fileRecency.get(file.path),
-      unavailable: file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? 'The bookmarked file is missing.' : undefined,
+      unavailable: bookmark.kind === 'folder' && !model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'folder')
+        ? t('The bookmarked folder is missing.')
+        : file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? 'The bookmarked file is missing.' : undefined,
       run: () => openBookmark(bookmark) };
   }));
   const paletteTags = $derived([...model.tagBranches.entries()]
@@ -8711,8 +8759,14 @@
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'file-sort-button'}
               onclick={(event) => toggleTreeSortMenu(event.currentTarget)}><ArrowDownWideNarrow size={16} /></button>
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label={t("Select files")} data-tooltip={t("Select files")} aria-pressed={!!selectedFiles}
-                disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={16} /></button>
+              <button type="button" class="icon-button small" aria-label={t("Select files")} data-tooltip={t("Select files and folders")} aria-pressed={selectionCheckboxes}
+                disabled={workspaceBusy} onclick={() => {
+                  if (selectionCheckboxes) changeTreeSelection();
+                  else {
+                    selectionCheckboxes = true;
+                    changeTreeSelection(selectedFiles ?? new Set());
+                  }
+                }}><ListChecks size={16} /></button>
             {/if}
             {#if hiddenFolders.size}
               <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? t('Hide hidden folders') : t('Show hidden folders')} aria-label={t("Show hidden folders")}
@@ -8724,16 +8778,19 @@
           aria-labelledby={explorer ? 'tab-files' : undefined} aria-label={explorer ? undefined : explorerLabels.files} hidden={layout.explorerTab !== 'files'}>
           {#if selectedFiles}
             <div class="file-selection">
-              <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>{t("Move selected (")}{selectedFiles.size})</button>
+              <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>{t('Move selected ({count})', { count: selectedFiles.size })}</button>
+              <button class="secondary" id="file-selection-actions" disabled={!selectedEntries.length || workspaceBusy} aria-haspopup="menu"
+                aria-expanded={menuRequest?.trigger?.id === 'file-selection-actions'}
+                onclick={(event) => toggleButtonMenu(event.currentTarget, t('Selection actions'), [treeSelectionActions(selectedEntries)], 'explorer')}>{t('Selection actions')}</button>
               <button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy} onclick={() => openMarkdownFormatting()}>{t('Format selected')}</button>
               {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>{t('Export PDF')}</button>{/if}
-              <button class="icon-button small" title={t('Clear selection')} aria-label={t('Clear selection')} disabled={workspaceBusy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
+              <button class="icon-button small" title={t('Clear selection')} aria-label={t('Clear selection')} disabled={workspaceBusy} onclick={() => changeTreeSelection()}><X size={15} /></button>
             </div>
           {/if}
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
               contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
-              {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
+              {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
@@ -10154,7 +10211,7 @@
         <label for="rename-title">{currentModal === 'rename-folder' ? 'Folder name' : 'File name'}</label>
         <input id="rename-title" bind:this={field} bind:value={newTitle} disabled={model.busy} required autocomplete="off" />
       {:else if currentModal === 'move'}
-        <p class="muted">{movePaths.length === 1 ? fileName(movePaths[0]) : `${movePaths.length} files selected`}</p>
+        <p class="muted">{movePaths.length === 1 ? fileName(movePaths[0]) : t('{count} items selected', { count: movePaths.length })}</p>
         <label for="move-folder">{t("Destination folder")}</label>
         <select id="move-folder" bind:value={moveFolder} disabled={model.busy}>
           <option value="">{t("Project root")}</option>

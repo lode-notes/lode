@@ -30,6 +30,16 @@ export function folderContains(folder: string, path: string) {
   return root === target || pathInFolder(target, root);
 }
 
+export function selectionRoots(paths: readonly string[]) {
+  const selected = new Set(paths);
+  return paths.filter((path) => {
+    for (let parent = parentPath(path); parent; parent = parentPath(parent)) {
+      if (selected.has(parent)) return false;
+    }
+    return true;
+  });
+}
+
 export function folderNoteFilePath(folder: string) {
   return `${folder}/${fileName(folder)}.md`;
 }

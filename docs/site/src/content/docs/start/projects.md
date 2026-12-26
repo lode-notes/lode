@@ -35,7 +35,11 @@ Folder notes appear on their folder rows in **Files**. To work with the Markdown
 
 ## Move, rename, or archive selected files
 
-Use **Select files** in the Files sidebar, then run **Move selected files**, **Rename files by pattern**, or **Archive files** from Ctrl+K. With no selection, the commands use the file in the focused pane. You can also select file results directly in the palette and use its batch actions.
+In **Files**, Ctrl-click (Cmd-click on Mac) to add or remove files and folders. Shift-click selects the visible rows between the last clicked item and the current one. You can also use the **Select files** button to show checkboxes.
+
+Right-click a selected row or open **Selection actions** to move, bookmark, copy project paths, or trash the selection. Move and Trash handle a selected folder and its contents together, even if some of its children are also selected. Opening a folder bookmark reveals it in **Files**. When moving a folder, Lode keeps its open tabs and updates links if automatic link updates are enabled. In projects managed by Lode Sync on mobile, bulk deletion supports Markdown notes.
+
+For files only, run **Rename files by pattern** or **Archive files** from Ctrl+K. With no selection, these commands use the file in the focused pane. You can also select file results directly in the palette and use its batch actions.
 
 For a move, choose a destination folder. For a pattern rename, use `{name}` for the original name and `{n}` for the number in path order, as in `{n} - {name}`. Lode keeps the extension. Archiving moves the files into the project’s **Archive** folder and creates it when needed. Review the destination paths and any collisions before applying.
 

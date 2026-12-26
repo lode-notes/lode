@@ -2463,6 +2463,76 @@ test('Ctrl+K previews file paths, restores Trash, and opens project health repai
     assert.match(await read('images/1 - Copy.md'), /Identical notes/u);
   }));
 
+test('selects files and folders together and moves, bookmarks, copies, and trashes them', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await page.evaluate(() => {
+      window.fixture.mkdir('Zulu');
+      window.fixture.write('images/Child.md', '# Child');
+      window.fixture.write('00 Home.md', '[Child](images/Child.md)');
+    });
+    await run('Refresh project');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => { window.copiedPaths = text; } },
+    }));
+    const row = (path) => page.locator(`#panel-files [data-tree-path="${path}"]`);
+    const selected = () => page.locator('#panel-files [data-selected][data-tree-path]').evaluateAll((rows) =>
+      rows.map((row) => row.dataset.treePath));
+    const action = (name) => page.getByRole('menuitem', { name, exact: true }).click();
+    const actions = () => page.getByRole('button', { name: 'Selection actions' }).click();
+
+    await row('images').click();
+    await row('images/Child.md').click();
+    await row('Kept.md').click({ modifiers: ['Control'] });
+    await row('images').click({ modifiers: ['Shift'] });
+    assert.deepEqual(await selected(), ['Kept.md', 'images']);
+    await row('images').click({ button: 'right' });
+    await action('Copy selected paths');
+    assert.deepEqual((await page.evaluate(() => window.copiedPaths)).split('\n').sort(), ['Kept.md', 'images']);
+    await actions();
+    await action('Bookmark selected items');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.bookmarks.v1'))
+      .map(({ kind, path }) => `${kind}:${path}`).sort()), ['file:Kept.md', 'folder:images']);
+
+    await row('images/Child.md').click({ modifiers: ['Meta'] });
+    await page.getByRole('button', { name: 'Move selected (3)' }).click();
+    const move = page.getByRole('dialog', { name: 'Move files' });
+    await move.getByLabel('Destination folder').selectOption('Zulu');
+    await move.getByRole('button', { name: 'Move', exact: true }).click();
+    await move.waitFor({ state: 'hidden' });
+    await page.locator('[data-note-path="Zulu/images/Child.md"]').waitFor();
+    assert.equal(await read('00 Home.md'), '[Child](Zulu/images/Child.md)');
+    assert.equal(await read('Zulu/Kept.md') !== null, true);
+
+    await page.getByRole('tab', { name: 'Bookmarks' }).click();
+    await page.locator('#panel-bookmarks .bookmark-open').filter({ hasText: 'images' }).click();
+    assert.equal(await row('Zulu/images').getAttribute('data-revealed'), '');
+    await page.getByRole('button', { name: 'Select files', exact: true }).click();
+    await row('Zulu/images').getByRole('checkbox').check();
+    await row('Zulu/images/Child.md').getByRole('checkbox').check();
+    await row('Zulu/Kept.md').getByRole('checkbox').check();
+    await actions();
+    await action('Move selected items to Trash');
+    await page.getByRole('dialog', { name: 'Trash selected items' }).getByRole('button', { name: 'Move to Trash' }).click();
+    await row('Zulu/images').waitFor({ state: 'detached' });
+    assert.equal(await read('Zulu/images/Child.md'), null);
+    assert.equal(await read('Zulu/Kept.md'), null);
+    await page.locator('[data-note-path="Zulu/images/Child.md"]').waitFor({ state: 'detached' });
+
+    await run('Browse project Trash');
+    const trash = page.getByRole('dialog', { name: 'Lode Trash' });
+    const items = trash.getByLabel('Trashed file or folder');
+    const folder = items.getByRole('option', { name: /^Zulu\/images ·/u });
+    await items.selectOption(await folder.getAttribute('value'));
+    await trash.getByRole('button', { name: 'Restore folder' }).click();
+    await trash.getByText('Restored to Zulu/images.').waitFor();
+    assert.equal(await read('Zulu/images/Child.md'), '# Child');
+  }));
+
 test('creates notes and folders from the file tree and drags them between folders and the root', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });

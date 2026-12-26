@@ -234,6 +234,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .tree-row[data-context-target], .tree-row[data-revealed], .outline-row[data-context-target], .link-result[data-context-target] .link-occurrence {
   background: var(--highlight); box-shadow: inset 0 0 0 1px var(--accent);
 }
+.tree-row[data-selected] { background: var(--highlight); box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-row[data-active]::before { content: ''; position: absolute; inset-block: 7px; inset-inline-start: 0; width: var(--style-workspace-file-marker-width, 2px); border-radius: var(--lode-control-radius); background: var(--accent); pointer-events: none; }
 .tree-row.current > svg { color: var(--accent); }
 .tree-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -243,6 +244,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .tree-folder-note > button:hover:enabled > svg, .tree-folder-note.current > button > svg { color: var(--accent); }
 .tree-folder-toggle { padding: 0; padding-inline: calc(7 * var(--lode-ui-unit)) calc(6 * var(--lode-ui-unit)); }
 .tree-folder-label { flex: 1; min-width: 0; padding: 5px 8px 5px 0; }
+.tree-folder-selection { display: flex; align-items: center; gap: 6px; }
 .tree-empty { padding: 0 10px; font-size: 0.9286rem; }
 .tag-browser-header { display: flex; align-items: center; gap: 5px; padding: 6px 8px; }
 .tag-browser-header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }

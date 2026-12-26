@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { parentPath, projectFileDestination } from '../lib/paths';
+  import { newFolderPath, parentPath, projectFileDestination } from '../lib/paths';
   import type { DesktopVault, TrashEntry } from '../lib/vault';
   import { message } from '../lib/workspace.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -20,7 +20,7 @@
   const preview = $derived.by(() => {
     if (!selected || !name) return;
     try {
-      const path = projectFileDestination(selected.name, name, folder);
+      const path = selected.folder ? newFolderPath(name, folder) : projectFileDestination(selected.name, name, folder);
       const key = path.normalize('NFC').toLowerCase();
       const reason = folder && !folders.includes(folder) ? t('Choose an existing destination folder.')
         : model.entries.some(({ path }) => path.normalize('NFC').toLowerCase() === key) ? t('That path is already in use.') : '';
@@ -29,7 +29,7 @@
   });
 
   onMount(async () => {
-    try { entries = await vault.listTrash(); }
+    try { entries = (await vault.listTrash(true)).filter((entry) => !entry.folder || entry.original); }
     catch (failure) { error = message(failure); }
   });
 
@@ -46,7 +46,7 @@
     const { stored } = selected;
     const destination = preview.path;
     try {
-      await model.restoreFromTrash(vault, stored, destination);
+      await model.restoreFromTrash(vault, stored, destination, selected.folder ? selected.original : undefined);
       entries = entries?.filter((item) => item.stored !== stored);
       choose(undefined);
       status = t('Restored to {destination}.', { destination });
@@ -60,8 +60,8 @@
   {#if status}<p role="status">{status}</p>{/if}
   {#if entries?.length}
     <label>{t('Filter Trash')}<input bind:value={filter} disabled={model.busy} /></label>
-    <label>{t('Trashed file')}<select value={selected?.stored ?? ''} disabled={model.busy} onchange={(event) => choose(entries?.find(({ stored }) => stored === event.currentTarget.value))}>
-      <option value="">{t('Choose a file')}</option>
+    <label>{t('Trashed file or folder')}<select value={selected?.stored ?? ''} disabled={model.busy} onchange={(event) => choose(entries?.find(({ stored }) => stored === event.currentTarget.value))}>
+      <option value="">{t('Choose an item')}</option>
       {#each visible ?? [] as item (item.stored)}
         <option value={item.stored}>{item.original ?? t('Original folder unavailable for {name}', { name: item.name })} · {item.stored.split('/')[1].slice(0, 8)}</option>
       {/each}
@@ -76,7 +76,7 @@
         <label>{t('Restore as')}<input bind:value={name} required disabled={model.busy} /></label>
         {#if preview?.path}<p>{t('Destination')} <strong>{preview.path}</strong></p>{/if}
         {#if preview?.reason}<p class="muted" role="status">{preview.reason}</p>{/if}
-        <button class="primary" disabled={!preview?.path || !!preview.reason || model.busy}>{t('Restore file')}</button>
+        <button class="primary" disabled={!preview?.path || !!preview.reason || model.busy}>{selected.folder ? t('Restore folder') : t('Restore file')}</button>
       </form>
     {/if}
   {:else if entries}<p>{t('Lode Trash is empty.')}</p>{/if}

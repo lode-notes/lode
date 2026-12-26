@@ -19,7 +19,7 @@ To reread the file manually, run **Reload note from disk**. If the note has unsa
 
 ## Recover a note from Lode Trash
 
-Run **Browse project Trash** from Ctrl+K to find deleted notes and files moved there by project changes. Select a file to see its destination. Lode fills in the original path when available. Choose an existing folder or change the filename if that path is unavailable, then select **Restore file**. For older Trash entries, choose the destination folder manually.
+Run **Browse project Trash** from Ctrl+K to find deleted files and folders. Select an item to see its destination. Lode fills in the original path when available. Choose an existing destination folder if the original parent no longer exists, then select **Restore file** or **Restore folder**. For older Trash entries, choose the destination folder manually.
 
 An enabled plugin with the appropriate file permissions can restore a recorded item to a new project-relative destination. The destination must be unused. You can undo or redo the restore from the command palette.
 

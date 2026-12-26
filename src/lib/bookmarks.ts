@@ -2,6 +2,7 @@ import { fileName, isMarkdown, noteTitle, parentPath, safeRelative } from './pat
 
 export type BookmarkTarget =
   | { kind: 'file'; path: string }
+  | { kind: 'folder'; path: string }
   | { kind: 'heading'; path: string; section: string; title: string }
   | { kind: 'block'; path: string; block: string; title: string }
   | { kind: 'search'; query: string; mode?: 'vault'; matchCase?: boolean };
@@ -21,14 +22,14 @@ export function bookmarkId(target: BookmarkTarget | BookmarkGroup) {
     : JSON.stringify(['search', target.query.trim().toLowerCase()]);
   if (target.kind === 'heading') return JSON.stringify(['heading', target.path, target.section]);
   if (target.kind === 'block') return JSON.stringify(['block', target.path, target.block]);
-  return JSON.stringify(['file', target.path]);
+  return JSON.stringify([target.kind, target.path]);
 }
 
 export function bookmarkLabel(bookmark: BookmarkTarget) {
   if (bookmark.kind === 'search') return { title: bookmark.query, detail: bookmark.mode === 'vault' ? 'Project search' : 'Saved search' };
   if (bookmark.kind === 'heading' || bookmark.kind === 'block') return { title: bookmark.title, detail: bookmark.path };
   return {
-    title: isMarkdown(bookmark.path) ? noteTitle(bookmark.path) : fileName(bookmark.path),
+    title: bookmark.kind === 'file' && isMarkdown(bookmark.path) ? noteTitle(bookmark.path) : fileName(bookmark.path),
     detail: parentPath(bookmark.path) || 'Project root',
   };
 }
@@ -42,10 +43,10 @@ function isBookmark(value: unknown): value is BookmarkEntry {
   if (bookmark.group !== undefined && typeof bookmark.group !== 'string') return false;
   if (bookmark.kind === 'search') return typeof bookmark.query === 'string' && Boolean(bookmark.query.trim()) &&
     (bookmark.mode === undefined || bookmark.mode === 'vault') && (bookmark.matchCase === undefined || typeof bookmark.matchCase === 'boolean');
-  if (bookmark.kind !== 'file' && bookmark.kind !== 'heading' && bookmark.kind !== 'block') return false;
+  if (bookmark.kind !== 'file' && bookmark.kind !== 'folder' && bookmark.kind !== 'heading' && bookmark.kind !== 'block') return false;
   if (typeof bookmark.path !== 'string' || !safeRelative(bookmark.path)) return false;
   if (bookmark.kind === 'block') return typeof bookmark.title === 'string' && typeof bookmark.block === 'string' && /^[a-z\d-]+$/i.test(bookmark.block);
-  return bookmark.kind === 'file' || (typeof bookmark.section === 'string' && typeof bookmark.title === 'string');
+  return bookmark.kind === 'file' || bookmark.kind === 'folder' || (typeof bookmark.section === 'string' && typeof bookmark.title === 'string');
 }
 
 export function normalizeBookmarks(value: unknown): BookmarkEntry[] {

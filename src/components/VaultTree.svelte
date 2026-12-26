@@ -19,7 +19,7 @@
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
   let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal = { path: '' },
-    badges, iconFor, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
+    badges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
     rootName?: string;
@@ -35,7 +35,8 @@
     badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
     iconFor?: (path: string, kind: VaultEntry['kind']) => Icon | undefined;
     pluginDropTarget?: (path: string, source: PluginFileTreeItem) => PluginFileTreeDropTarget | undefined;
-    ontoggleselection?: (path: string) => void;
+    checkboxes?: boolean;
+    onselection?: (paths?: ReadonlySet<string>) => void;
     onselect: (entry: VaultEntry) => void;
     oncontextmenu?: (event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) => void;
     onrootmenu?: (event: MouseEvent) => void;
@@ -50,6 +51,7 @@
   let dropFolder = $state<string>();
   let dropPlugin = $state.raw<PluginFileTreeDropTarget>();
   let folderNoteClick: ReturnType<typeof setTimeout> | undefined;
+  let selectionAnchor = '';
   const expanded = new SvelteSet(['Writing']);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const byParent = $derived.by(() => {
@@ -99,7 +101,7 @@
   });
 
   function folderNote(path: string) {
-    return selectedFiles ? undefined : folderNotes?.get(path);
+    return checkboxes ? undefined : folderNotes?.get(path);
   }
 
   function hideNoteRow(entry: VaultEntry) {
@@ -114,8 +116,33 @@
 
   onDestroy(() => clearTimeout(folderNoteClick));
 
+  function toggleSelection(path: string) {
+    const next = new Set(selectedFiles);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    selectionAnchor = path;
+    onselection?.(next);
+  }
+
+  function clickRow(event: MouseEvent, path: string, open: () => void) {
+    const additive = event.ctrlKey || event.metaKey;
+    if (onselection && event.shiftKey) {
+      const visible = [...tree.querySelectorAll<HTMLElement>('[data-tree-path]')].map((row) => row.dataset.treePath!);
+      const end = visible.indexOf(path);
+      const start = visible.indexOf(selectionAnchor);
+      if (start < 0) selectionAnchor = path;
+      const edge = start < 0 ? end : start;
+      const range = visible.slice(Math.min(edge, end), Math.max(edge, end) + 1);
+      onselection(new Set(additive ? [...selectedFiles ?? [], ...range] : range));
+    } else if (onselection && additive) toggleSelection(path);
+    else {
+      selectionAnchor = path;
+      if (selectedFiles && !checkboxes) onselection?.();
+      open();
+    }
+  }
+
   function clickFolderNote(event: MouseEvent, path: string, note: VaultEntry) {
-    clearTimeout(folderNoteClick);
     if (event.detail === 0) onselect(note);
     else if (event.detail === 1) {
       // Give a second click time to toggle the folder without opening the note.
@@ -127,7 +154,8 @@
   }
 
   function startDrag(event: PointerEvent, entry: VaultEntry) {
-    if (!canDrag || drag || !event.isPrimary || event.button !== 0 || event.pointerType === 'touch') return;
+    if (!canDrag || drag || !event.isPrimary || event.button !== 0 || event.pointerType === 'touch'
+      || event.ctrlKey || event.metaKey || event.shiftKey) return;
     drag = { entry, pointer: event.pointerId, x: event.clientX, y: event.clientY };
   }
 
@@ -191,7 +219,14 @@
 
 <svelte:window onpointermove={trackDrag} onpointerup={drop} onpointercancel={cancelPointer} onlostpointercapture={cancelPointer}
   onblur={endDrag} onkeydowncapture={(event) => {
-    if (event.key === 'Escape' && dragging) { event.preventDefault(); endDrag(); }
+    if (event.key !== 'Escape') return;
+    if (dragging) { event.preventDefault(); endDrag(); }
+    else if (selectedFiles && event.target instanceof Node && tree?.contains(event.target)
+      && !document.querySelector('[role="menu"], dialog[open]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      onselection?.();
+    }
   }} />
 
 {#snippet folderLabel(path: string, open: boolean, notePath?: string)}
@@ -215,7 +250,7 @@
 {/snippet}
 
 {#snippet rowActions(path: string, menu: (event: MouseEvent) => void, row: import('svelte').Snippet)}
-  {#if touch && !selectedFiles && oncontextmenu}
+  {#if touch && !checkboxes && oncontextmenu}
     <div class="touch-tree-row">
       {@render row()}
       <button class="icon-button" aria-label={t('Actions for {name}', { name: fileName(path) })} aria-haspopup="menu" {disabled} onclick={menu}><Ellipsis size={18} /></button>
@@ -225,11 +260,19 @@
   {/if}
 {/snippet}
 
+{#snippet selectionCheckbox(path: string, selected: boolean)}
+  <input type="checkbox" checked={selected} {disabled} onclick={(event) => {
+    clickRow(event, path, () => toggleSelection(path));
+    if (event.shiftKey) event.currentTarget.checked = true;
+  }} />
+{/snippet}
+
 {#snippet level(parent: string, depth: number)}
   {#each byParent.get(parent) ?? [] as entry (entry.path)}
     {@const contextTarget = entry.path === contextPath ? '' : undefined}
     {@const revealed = entry.path === reveal.target ? '' : undefined}
     {@const dragSource = entry.path === dragging?.path ? '' : undefined}
+    {@const selected = selectedFiles?.has(entry.path) ?? false}
     {#if entry.kind === 'folder'}
       {@const open = expanded.has(entry.path)}
       {@const note = folderNote(entry.path)}
@@ -237,25 +280,38 @@
       {@const menu = (event: MouseEvent) => oncontextmenu?.(event, entry, { open, toggle })}
       {@const dropTarget = entry.path === dropFolder || entry.path === dropPlugin?.path ? '' : undefined}
       {#snippet folderRow()}
-      {#if note}
-        {@const current = note.path === active && (!open || hideNoteRow(note))}
+      {#if note || checkboxes}
+        {@const current = !!note && note.path === active && (!open || hideNoteRow(note))}
         <div class="tree-row tree-folder-note" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget}
-          data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed}
+          data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed} data-selected={selected ? '' : undefined}
           data-active={current ? '' : undefined} class:current style:--depth={depth}>
           <button class="tree-folder-toggle" aria-expanded={open} aria-label={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: fileName(entry.path) })}
-            {disabled} onclick={toggle} oncontextmenu={menu}>
+            {disabled} onclick={(event) => checkboxes ? toggle() : clickRow(event, entry.path, toggle)} oncontextmenu={menu}>
             {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           </button>
-          <button class="tree-folder-label" aria-current={current ? 'page' : undefined} title={note.path}
-            {disabled} onpointerdown={(event) => startDrag(event, entry)} onclick={(event) => clickFolderNote(event, entry.path, note)}
-            ondblclick={toggle} oncontextmenu={menu}>
-            {@render folderLabel(entry.path, open, note.path)}
-          </button>
+          {#if note}
+            <button class="tree-folder-label" aria-current={current ? 'page' : undefined} title={note.path}
+              aria-pressed={selectedFiles ? selected : undefined}
+              {disabled} onpointerdown={(event) => startDrag(event, entry)}
+              onclick={(event) => {
+                clearTimeout(folderNoteClick);
+                clickRow(event, entry.path, () => clickFolderNote(event, entry.path, note));
+              }}
+              ondblclick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) toggle(); }} oncontextmenu={menu}>
+              {@render folderLabel(entry.path, open, note.path)}
+            </button>
+          {:else}
+            <label class="tree-folder-label tree-folder-selection">
+              {@render selectionCheckbox(entry.path, selected)}
+              {@render folderLabel(entry.path, open)}
+            </label>
+          {/if}
         </div>
       {:else}
         <button class="tree-row" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget} style:--depth={depth} aria-expanded={open} title={entry.path} {disabled}
           data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
-          onclick={toggle} oncontextmenu={menu}>
+          data-selected={selected ? '' : undefined} aria-pressed={selectedFiles ? selected : undefined}
+          onclick={(event) => clickRow(event, entry.path, toggle)} oncontextmenu={menu}>
           {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           {@render folderLabel(entry.path, open)}
         </button>
@@ -269,9 +325,9 @@
       {/if}
     {:else if !hideNoteRow(entry)}
       {@const icon = iconFor?.(entry.path, entry.kind)}
-      {#if selectedFiles}
-        <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>
-          <input type="checkbox" checked={selectedFiles.has(entry.path)} {disabled} onchange={() => ontoggleselection?.(entry.path)} />
+      {#if checkboxes}
+        <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selected ? '' : undefined} style:--depth={depth} title={entry.path}>
+          {@render selectionCheckbox(entry.path, selected)}
           {#if icon}<ProjectIcon {icon} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
           {@render rowBadges(entry.path, entry.availableOffline)}
@@ -283,8 +339,9 @@
           data-file-kind={entry.kind} data-drop-target={dropPlugin?.path === entry.path ? '' : undefined}
           data-drag-source={dragSource} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
           data-active={entry.path === active ? '' : undefined} class:current={entry.path === active} style:--depth={depth}
+          data-selected={selected ? '' : undefined} aria-pressed={selectedFiles ? selected : undefined}
           aria-current={entry.path === active ? 'page' : undefined} title={entry.path} {disabled}
-          onclick={() => onselect(entry)} oncontextmenu={menu}>
+          onclick={(event) => clickRow(event, entry.path, () => onselect(entry))} oncontextmenu={menu}>
           {#if icon}<ProjectIcon {icon} />{:else if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
           {@render rowBadges(entry.path, entry.availableOffline)}
