@@ -212,6 +212,15 @@ export function toggleFavoriteVault(root: string) {
   return updated;
 }
 
+export function forgetVault(root: string) {
+  for (const [key, paths] of [
+    [recentVaultsStorageKey, loadRecentVaults()],
+    [favoriteVaultsStorageKey, loadFavoriteVaults()],
+  ] as const) {
+    if (paths.includes(root)) localStorage.setItem(key, JSON.stringify(paths.filter((path) => path !== root)));
+  }
+}
+
 export function rememberVault(recent: string[], root: string) {
   try {
     const stored = localStorage.getItem(recentVaultsStorageKey);

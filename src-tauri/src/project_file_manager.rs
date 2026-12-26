@@ -1,3 +1,4 @@
+use crate::project_folders::remembered_project_directory;
 use std::path::{Path, PathBuf};
 use tauri_plugin_fs::FsExt;
 use tauri_plugin_opener::OpenerExt;
@@ -33,9 +34,11 @@ pub async fn show_project_in_file_manager(
     file: Option<String>,
 ) -> Result<(), String> {
     let scope = window.fs_scope();
-    let path = project_item(Path::new(&root), file.as_deref().map(Path::new), |path| {
-        scope.is_allowed(path)
-    })?;
+    let root = Path::new(&root);
+    let path = match project_item(root, file.as_deref().map(Path::new), |path| scope.is_allowed(path)) {
+        Err(_) if file.is_none() => remembered_project_directory(&window, root)?,
+        result => result?,
+    };
     let opener = window.opener();
     if file.is_some() {
         opener.reveal_item_in_dir(path)

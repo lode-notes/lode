@@ -456,6 +456,7 @@ function installWatchFixture() {
   const fileReads = new Map();
   const metadataReads = new Map();
   const modifiedAt = new Map();
+  const fileManagerRequests = [];
   const projectFolderRequests = [];
   let watcher;
   let failWatch = false;
@@ -471,6 +472,7 @@ function installWatchFixture() {
     invoke: async (command, args = {}) => {
       const path = args.path?.slice(root.length + 1);
       switch (command) {
+        case 'show_project_in_file_manager': fileManagerRequests.push(args); return null;
         case 'select_project_folder': projectFolderRequests.push(args.recent ?? null); return root;
         case 'plugin:dialog|open': throw new Error('Project selection should use select_project_folder.');
         case 'plugin:path|join': return args.paths.join('/');
@@ -505,6 +507,7 @@ function installWatchFixture() {
   };
   window.watchFixture = {
     root,
+    fileManagerRequests,
     projectFolderRequests,
     add: (path, content, time = null) => { entries.set(path, content); modifiedAt.set(path, time); },
     remove: (path) => entries.delete(path),
@@ -2053,6 +2056,49 @@ test('selecting a recent project after reloading opens it directly', { timeout: 
   await home.waitFor();
   await picker.waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), ['C:/Projects/Native watch']);
+}, installWatchFixture));
+
+test('recent project actions show and copy the folder and forget it without closing it', { timeout: 60000 }, () => withApp(async (page) => {
+  const root = 'C:/Projects/Native watch';
+  await page.evaluate((path) => {
+    localStorage.setItem('lode.recent-vaults.v1', JSON.stringify([path]));
+    localStorage.setItem('lode.favorite-vaults.v1', JSON.stringify([path]));
+  }, root);
+  await page.reload();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copiedProjectPath = text; } } });
+  });
+  const openProject = page.getByRole('button', { name: 'Open project', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Open project' });
+  const recent = picker.getByRole('button', { name: 'Recent projects', exact: true });
+  const actions = picker.getByRole('button', { name: 'Actions for Native watch' });
+  const menu = picker.getByRole('menu', { name: 'Actions for Native watch' });
+  await openProject.click();
+  await recent.click();
+  await actions.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Show in file manager' }).click();
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.fileManagerRequests), [{ root, file: null }]);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), []);
+  await actions.click();
+  await menu.getByRole('menuitem', { name: 'Copy path' }).click();
+  assert.equal(await page.evaluate(() => window.copiedProjectPath), root);
+
+  await picker.getByRole('list', { name: 'Favorites' }).getByRole('button', { name: /^Native watch C:/ }).click();
+  const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
+  await home.waitFor();
+  await openProject.click();
+  await recent.click();
+  await actions.click();
+  await menu.getByRole('menuitem', { name: 'Forget project' }).click();
+  await picker.getByText('No recent projects yet.').waitFor();
+  const filter = picker.getByRole('searchbox', { name: 'Filter recent projects' });
+  assert.equal(await filter.evaluate((input) => input === document.activeElement), true);
+  await picker.getByRole('button', { name: 'Close dialog' }).click();
+  await home.waitFor();
+  await page.reload();
+  await openProject.click();
+  await recent.click();
+  await picker.getByText('No recent projects yet.').waitFor();
 }, installWatchFixture));
 
 test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {

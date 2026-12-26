@@ -48,6 +48,30 @@ fn project_directory(root: &Path) -> Result<PathBuf, String> {
     Err("This project folder is unavailable. Use Open folder… if it has moved.".into())
 }
 
+fn approvals_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
+    window
+        .path()
+        .app_config_dir()
+        .map(|directory| directory.join(".project-access"))
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn remembered_project_directory(
+    window: &WebviewWindow,
+    root: &Path,
+) -> Result<PathBuf, String> {
+    let canonical = project_directory(root)?;
+    let approvals_dir = approvals_directory(window)?;
+    let scope = window.fs_scope();
+    if !scope.is_forbidden(root)
+        && !scope.is_forbidden(&canonical)
+        && load_approvals(&approvals_dir.join("folders.json"))?.get(root) == Some(&canonical)
+    {
+        return Ok(canonical);
+    }
+    Err("Open the project in Lode before showing it in the file manager.".into())
+}
+
 #[tauri::command]
 pub async fn select_project_folder(
     window: WebviewWindow,
@@ -57,11 +81,7 @@ pub async fn select_project_folder(
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let scope = app.fs_scope();
-        let approvals_dir = app
-            .path()
-            .app_config_dir()
-            .map_err(|error| error.to_string())?
-            .join(".project-access");
+        let approvals_dir = approvals_directory(&window)?;
         // Keep the native approval store outside the webview's file scope.
         scope
             .forbid_directory(&approvals_dir, true)

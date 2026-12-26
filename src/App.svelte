@@ -206,7 +206,7 @@
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
-  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, selectionRoots, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
+  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, forgetVault, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, selectionRoots, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
@@ -3734,6 +3734,22 @@
     modalError = '';
     try { favoriteVaults = toggleFavoriteVault(root); }
     catch (error) { modalError = `Could not save project favorites. ${message(error)}`; }
+  }
+
+  function openRecentProjectActions(event: MouseEvent, project: DesktopVault) {
+    modalError = '';
+    openContextMenu(event, [[
+      { label: t('Show in file manager'), icon: FolderOpen, run: () => project.showInFileManager() },
+      { label: t('Copy path'), icon: Copy, run: () => copy(project.root, false) },
+      { label: t('Forget project'), icon: X, run: async () => {
+        try { forgetVault(project.root); }
+        finally {
+          recentVaults = loadRecentVaults();
+          favoriteVaults = loadFavoriteVaults();
+          await projectPicker?.showRecent();
+        }
+      } },
+    ]], { label: t('Actions for {name}', { name: project.name }) });
   }
 
   function submitProjectLinkAlias(event: SubmitEvent) {
@@ -9617,6 +9633,7 @@
     <ProjectPicker bind:this={projectPicker} recent={recentVaults} favorites={favoriteVaults} current={model.vault}
       {desktop} busy={model.busy} error={modalError} onopen={switchVault} onfavorite={favoriteProject} onclose={closeModal}
       onnewwindow={desktopWindow ? openInNewProjectWindow : undefined}
+      onactions={desktopWindow ? openRecentProjectActions : undefined}
       onsample={desktopWindow && (!sampleProjectRoot || !(recentVaults.includes(sampleProjectRoot) || favoriteVaults.includes(sampleProjectRoot))) ? openSampleProject : undefined} />
   {:else}
    {#if !isSettingsPage(currentModal)}

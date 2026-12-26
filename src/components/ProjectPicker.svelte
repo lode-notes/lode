@@ -3,6 +3,7 @@
   import BookOpen from '@lucide/svelte/icons/book-open';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import History from '@lucide/svelte/icons/history';
@@ -21,12 +22,13 @@
     error: string;
     onopen: (root?: string) => void;
     onnewwindow?: (root?: string) => void;
+    onactions?: (event: MouseEvent, project: DesktopVault) => void;
     onsample?: () => void;
     onfavorite: (root: string) => void;
     onclose: () => void;
   }
 
-  let { recent, favorites, current, desktop, busy, error, onopen, onnewwindow, onsample, onfavorite, onclose }: Props = $props();
+  let { recent, favorites, current, desktop, busy, error, onopen, onnewwindow, onactions, onsample, onfavorite, onclose }: Props = $props();
   let expanded = $state(false);
   let query = $state('');
   let browse: HTMLButtonElement;
@@ -136,7 +138,8 @@
         {#each visibleGroups as { id, title, projects, favorite } (id)}
           <h3 {id}>{title}</h3>
           <ul aria-labelledby={id}>
-            {#each projects as { root, name } (root)}
+            {#each projects as project (project.root)}
+              {@const { root, name } = project}
               {@const active = root === current?.root}
               <li class:active>
                 <button type="button" class="recent-project" data-open-recent disabled={busy || active || !desktop}
@@ -153,6 +156,11 @@
                 {#if onnewwindow}
                   <button type="button" class="icon-button" disabled={busy} aria-label={t('Open {name} in new window', { name })}
                     title={t('Open in new window')} onclick={() => onnewwindow?.(root)}><ExternalLink size={15} /></button>
+                {/if}
+                {#if onactions}
+                  <button type="button" class="icon-button" disabled={busy} aria-haspopup="menu"
+                    aria-label={t('Actions for {name}', { name })} title={t('Project actions')}
+                    onclick={(event) => onactions?.(event, project)}><Ellipsis size={16} /></button>
                 {/if}
               </li>
             {/each}

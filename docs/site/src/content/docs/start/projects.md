@@ -13,6 +13,8 @@ In Lode Desktop, choose **Open project** on the left. Select a recent project to
 
 Choose **Open in new window…** to select another folder while you keep working in your current project. Recent and favorite projects also have an **Open in new window** button beside their names.
 
+Use the **…** button beside a recent or favorite project to **Show in file manager**, **Copy path**, or **Forget project**. Forgetting removes the entry from Recent projects and Favorites without closing the project or deleting its files.
+
 Press **Ctrl+K** (**⌘K** on macOS) and type the name of a recent desktop project, a project stored on your phone, or a saved workspace. Choose the **Projects** filter to narrow the results. Choosing a workspace opens its project and restores its saved tabs, panes, note views, and sidebar settings. Use **Save current workspace** to name a layout.
 
 Lode updates **Files** automatically when files and folders change on disk. You can run **Refresh project** from the command palette to rescan immediately. Rename or move notes from the **Files** context menu to update links. To fix links left behind, use [Repair broken links](../notes/links.md#repair-broken-links).
