@@ -710,6 +710,14 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
       await field.press('Tab');
       await editor.getByRole('heading', { name: 'Edited mobile map', exact: true }).waitFor();
       await editor.getByText('Saved', { exact: true }).waitFor();
+      if (bundle.manifest.permissions.includes('vault:write')) {
+        await editor.getByRole('textbox', { name: 'Note name', exact: true }).fill('Mobile map note');
+        await editor.getByRole('button', { name: 'Convert to note', exact: true }).tap();
+        const file = editor.getByRole('combobox', { name: 'Project file', exact: true });
+        await file.waitFor();
+        assert.equal(await file.inputValue(), 'Mobile map note.md');
+        await editor.getByText('Saved', { exact: true }).waitFor();
+      }
       await editor.getByRole('button', { name: 'Preview', exact: true }).tap();
       await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Edited mobile map' }).waitFor();
     }

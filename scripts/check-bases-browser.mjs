@@ -24,6 +24,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
   ]);
   const gitReadOnly = process.env.LODE_TEST_PROJECT_GIT_READ_ONLY === '1';
   const editableCanvas = visual?.manifest.permissions.includes('attachments:write');
+  const convertNotes = visual?.manifest.permissions.includes('vault:write');
   if (gitOnly && !git) throw new Error('Set LODE_TEST_PROJECT_GIT_PACKAGE to the built package.');
   if (canvasOnly && !editableCanvas) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to a Canvas editing build.');
   const outDir = process.env.LODE_TEST_BASES_DIST;
@@ -73,7 +74,8 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           permissions: gitReadOnly && manifest.id === git?.manifest.id
             ? manifest.permissions.filter((permission) => ['app:trusted', 'vault:read', 'attachments:read'].includes(permission))
             : noteCardsReadOnly && manifest.id === visual?.manifest.id
-              ? manifest.permissions.filter((permission) => permission !== 'vault:modify') : manifest.permissions })),
+              ? manifest.permissions.filter((permission) => permission !== 'vault:modify' && permission !== 'vault:write')
+              : manifest.permissions })),
       ]));
       const data = new Map(Object.entries({
         '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
@@ -331,7 +333,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
     if (canvasOnly) {
       await run('Open Canvas · Planning');
-      await checkCanvasEditing(page, run).catch((error) => {
+      await checkCanvasEditing(page, run, convertNotes, noteCardsReadOnly).catch((error) => {
         assert.deepEqual(errors, [], `Canvas browser errors before ${error.message}`);
         throw error;
       });
@@ -540,7 +542,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
       await settings.getByRole('button', { name: 'Close dialog' }).click();
       await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click();
       assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'auto');
-      if (editableCanvas) await checkCanvasEditing(page, run);
+      if (editableCanvas) await checkCanvasEditing(page, run, convertNotes, noteCardsReadOnly);
     } else {
       await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
       const note = page.locator('.document-pane[data-active]');

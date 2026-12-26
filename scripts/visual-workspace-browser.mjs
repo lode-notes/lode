@@ -85,7 +85,7 @@ export async function checkGraphAndBoard(page) {
   await close();
 }
 
-export async function checkCanvasEditing(page, run) {
+export async function checkCanvasEditing(page, run, convertNotes, readOnly = false) {
   const pane = page.locator('.document-pane[data-active]');
   const edit = () => pane.getByRole('button', { name: 'Edit canvas', exact: true }).click();
   const planning = pane.getByRole('region', { name: 'Planning.canvas editor', exact: true });
@@ -183,6 +183,40 @@ export async function checkCanvasEditing(page, run) {
   });
   assert.equal((await readCanvas('Planning copy.canvas')).nodes.length, saved.nodes.length + 1);
   if (saved.nodes.some(({ background }) => background)) await pane.locator('.canvas-card.group img').waitFor();
+
+  if (convertNotes) {
+    const path = 'Planning copy.canvas';
+    const before = await readCanvas(path);
+    const original = before.nodes.find(({ id }) => id === 'text');
+    const atlas = await page.evaluate(() => window.fixture.read('Atlas.md'));
+    await edit();
+    const copy = pane.getByRole('region', { name: `${path} editor`, exact: true });
+    await copy.locator('.svelte-flow__node[data-id="text"] .lode-canvas-card-header').click();
+    await copy.getByRole('textbox', { name: 'Note name', exact: true }).fill('Atlas.md');
+    await copy.getByRole('button', { name: 'Convert to note', exact: true }).click();
+    if (readOnly) {
+      await copy.getByRole('alert').getByText(/needs vault:write/).waitFor();
+      assert.deepEqual(await readCanvas(path), before);
+      assert.equal(await page.evaluate(() => window.fixture.read('Atlas (2).md')), '');
+    } else {
+      await copy.getByRole('combobox', { name: 'Project file', exact: true }).waitFor();
+      await copy.getByText('Saved', { exact: true }).waitFor();
+      const after = await readCanvas(path);
+      const { text, ...fields } = original;
+      const file = 'Atlas (2).md';
+      assert.deepEqual(after.nodes.find(({ id }) => id === 'text'), { ...fields, type: 'file', file });
+      assert.deepEqual(after.edges, before.edges);
+      assert.equal(await page.evaluate((path) => window.fixture.read(path), file), text);
+      await copy.getByRole('button', { name: 'Undo', exact: true }).click();
+      await copy.getByText('Saved', { exact: true }).waitFor();
+      assert.deepEqual(await readCanvas(path), before);
+      assert.equal(await page.evaluate((path) => window.fixture.read(path), file), text);
+      await copy.getByRole('button', { name: 'Redo', exact: true }).click();
+      await copy.getByText('Saved', { exact: true }).waitFor();
+      assert.deepEqual(await readCanvas(path), after);
+    }
+    assert.equal(await page.evaluate(() => window.fixture.read('Atlas.md')), atlas);
+  }
 
   await run('New Canvas');
   const create = page.getByRole('dialog', { name: 'New Canvas', exact: true });
