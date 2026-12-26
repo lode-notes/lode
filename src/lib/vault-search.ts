@@ -33,6 +33,7 @@ interface Range { from: number; to: number }
 export interface ScoredMatch { score: number; ranges: Range[]; limited?: boolean }
 
 export type SearchLocation = { kind: 'pdf'; page: number } | { kind: 'image' }
+  | { kind: 'plugin'; owner: string; label: string; locator: string; from?: number; to?: number }
   | { kind: 'transcript'; seconds: number };
 export type SearchPassage = { text: string; location: SearchLocation };
 
@@ -51,6 +52,7 @@ export function searchMatchLabel({ location, line }: SearchMatch) {
   if (!location) return String(line);
   if (location.kind === 'pdf') return `Page ${location.page}`;
   if (location.kind === 'image') return 'OCR';
+  if (location.kind === 'plugin') return location.label;
   const milliseconds = Math.round(location.seconds * 1000);
   const total = Math.floor(milliseconds / 1000);
   const minutes = Math.floor(total / 60);
@@ -291,7 +293,9 @@ export class IndexedSearchDocument {
       text: trimSplitSurrogates(text) + (text.length < to - from ? '…' : ''),
       after: trimSplitSurrogates(tail.slice(0, 96)) + (tail.length > 96 ? '…' : ''),
       anchor: source.slice(from - anchorOffset, Math.min(to + 32, from + 192)), anchorOffset, endAnchor,
-      ...(location && { location: location.location }),
+      ...(location && { location: location.location.kind === 'plugin'
+        ? { ...location.location, from: from - location.from, to: Math.min(to, location.to) - location.from }
+        : location.location }),
     };
   }
 

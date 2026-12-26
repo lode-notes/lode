@@ -32,6 +32,10 @@ Open an `.xlsx` file from **Files** or a note link to browse it in a read-only g
 
 Paths are relative to the note. `|400` requests a width of 400 pixels. To attach a recording, run **Record audio** and allow microphone access. **Stop recording** saves the file and adds a playback link.
 
+## Read EPUB books
+
+On desktop, use the [Ebook Reader official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-ebook-reader) to open DRM-free EPUB files from the project tree. Filter chapter titles in **Contents** or select text and choose **Copy passage link** to cite it in a note. The reader remembers your place on this device. On compatible Lode builds, [Project Search](search.md) opens and highlights matches in book text.
+
 ## Choose where attachments are saved
 
 In **Settings → Project files → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.

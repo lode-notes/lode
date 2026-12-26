@@ -57,7 +57,7 @@ type Menu = { id: string; surface: PluginContextMenuSurface; items(context: Plug
 type Widget = Mounted & { location: 'workspace' | 'note' | 'status'; key: number };
 type Markdown = Mounted & { surface: PluginMarkdownSurface };
 type MarkdownHook = { surface: PluginMarkdownSurface; mount(root: HTMLElement, context: PluginMarkdownRenderContext): void };
-type FileViewer = Mounted & { extension: string };
+type FileViewer = Mounted & { extension: string; search?: import('../lib/search-attachments').AttachmentSearchProvider };
 type FileTreeBadge = PluginFileTreeBadge & { path: string };
 type TabBadge = FileTreeBadge & { paneId: string };
 type BaseFormula = { id: string; calculate: BaseFunction };
@@ -415,10 +415,28 @@ export class TrustedPlugins {
             if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
             return host.workspace.openView(path, pane);
           },
-          registerFileViewer: (extension, mount) => {
+          registerFileViewer: (extension, mount, options) => {
             const normalized = extension.toLowerCase().replace(/^\./, '');
             if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
-            return add('fileViewers', { owner, extension: normalized, mount: wrap(mount) });
+            const searchText = options?.searchText;
+            const search = searchText && grants.includes('attachments:read') ? {
+              extension: normalized,
+              cacheKey: `${owner}@${plugin.sha256}`,
+              async extract(path: string, job: AbortSignal) {
+                check();
+                const combined = AbortSignal.any([signal, job]);
+                combined.throwIfAborted();
+                const passages = await searchText(path, combined);
+                combined.throwIfAborted();
+                let total = 0;
+                return { passages: passages.flatMap(({ text, label, locator }) => {
+                  total += text.length;
+                  if (total > 8_000_000 || !locator || locator.length > 4_096 || !text.trim()) return [];
+                  return [{ text, location: { kind: 'plugin' as const, owner, label: label.slice(0, 200), locator } }];
+                }) };
+              },
+            } : undefined;
+            return add('fileViewers', { owner, extension: normalized, mount: wrap(mount), search });
           },
           registerWidget: (location, mount) => add('widgets', { owner, location, mount: wrap(mount), key: this.nextWidget++ }),
         },

@@ -68,7 +68,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import PenLine from '@lucide/svelte/icons/pen-line';
-  import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
+  import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginAttachmentDestination, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { utf8Size } from './lib/text-cleanup';
   import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
@@ -462,6 +462,7 @@
     readonly workspaceId = String(nextPaneId++);
     heading = $state<HeadingJump>();
     attachmentMatch = $state.raw<SearchMatch>();
+    pluginDestination = $state.raw<PluginAttachmentDestination>();
     pdfLink = $state.raw<PdfDestination>();
     baseView = $state.raw<{ name: string }>();
     cursor = $state(0);
@@ -474,6 +475,7 @@
       this.heading = undefined;
       this.blockFocus = undefined;
       this.attachmentMatch = undefined;
+      this.pluginDestination = undefined;
       this.pdfLink = undefined;
       this.baseView = undefined;
       this.cursor = 0;
@@ -793,8 +795,11 @@
     if (!vault || attachmentSearchProject !== vault) return;
     const entries = model.entries;
     const ocr = pdfOcr;
+    const viewers = trustedPlugins.fileViewers;
+    const providers = viewers.flatMap((viewer, index) =>
+      viewer.search && viewers.findIndex(({ extension }) => extension === viewer.extension) === index ? [viewer.search] : []);
     const controller = new AbortController();
-    untrack(() => { void model.indexSearchAttachments(vault, entries, ocr, controller.signal); });
+    untrack(() => { void model.indexSearchAttachments(vault, entries, ocr, controller.signal, providers); });
     return () => controller.abort();
   });
   let ocrLanguage = $state<OcrLanguage>(rememberedOcr?.language ?? 'eng');
@@ -4721,6 +4726,11 @@
   async function openFileAtFragment(path: string, fragment: string, index = focusedPane) {
     if (!(await openFileTab(path, index)) || panes[index]?.active !== path) return;
     paneUI[index].blockFocus = undefined;
+    if (trustedFileViewer(path)) {
+      paneUI[index].pluginDestination = fragment ? { locator: fragment } : undefined;
+      if (compact) drawer = undefined;
+      return;
+    }
     if (isPdf(path)) {
       paneUI[index].attachmentMatch = undefined;
       paneUI[index].pdfLink = pdfDestination(fragment) ?? { page: 1 };
@@ -4825,6 +4835,9 @@
     if (compact) drawer = undefined;
     const note = model.documents.get(path);
     if (!note) {
+      const location = match?.location;
+      paneUI[index].pluginDestination = location?.kind === 'plugin' && trustedFileViewer(path)?.owner === location.owner
+        ? { locator: location.locator, from: location.from, to: location.to } : undefined;
       paneUI[index].attachmentMatch = match?.location ? { ...match } : undefined;
       paneUI[index].pdfLink = undefined;
       return;
@@ -6798,6 +6811,12 @@
         ...context, ai: { open: openAI },
       });
     } finally { clearTimeout(timer); abort.abort(); }
+  }
+
+  function trustedFileViewer(path: string) {
+    if (!model.vault || path.startsWith(pluginTabPrefix)) return;
+    const lower = path.toLowerCase();
+    return trustedPlugins.fileViewers.find(({ extension }) => lower.endsWith('.' + extension));
   }
 
   function attachmentPluginPanel(path: string) {
@@ -9010,8 +9029,7 @@
         {@const document = model.documents.get(current.active)}
         {@const pluginTab = communityTabs.get(current.active)}
         {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
-        {@const viewer = model.vault && !current.active.startsWith(pluginTabPrefix) ? trustedPlugins.fileViewers.find(({ extension }) =>
-          current.active.toLowerCase().endsWith('.' + extension)) : undefined}
+         {@const viewer = trustedFileViewer(current.active)}
         {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
         {@const mode = current.view ?? layout.view}
         {@const colors = theme.headings[JSON.stringify([theme.mode, vaultKey, current.active])]}
@@ -9050,7 +9068,8 @@
              {/if}
              {#if trustedView || viewer}
                {#if !trustedView?.managed || !singlePane || index === focusedPane}
-                 <TrustedPluginMount mount={trustedView?.mount ?? viewer!.mount} path={current.active} content />
+                   <TrustedPluginMount mount={trustedView?.mount ?? viewer!.mount} path={current.active}
+                     destination={viewer ? ui.pluginDestination : undefined} content />
                {/if}
              {:else if pluginTab || fileView}
                {@const panel = pluginTab ?? fileView!}

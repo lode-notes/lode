@@ -18,6 +18,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Trusted desktop DOM and CSS, scripted views, and CodeMirror extension objects | `app:trusted` |
 | Supply Vim motions and text objects for fenced code, with optional Markdown heading and section motions | `app:trusted`, `editor:extensions`, and a build exposing `codeMirror.registerCodeNavigation` |
 | Nested workspace layouts, dynamic widgets, file viewers, protocol handlers, and Reading, Live Preview, and export hooks | `app:trusted` |
+| Trusted desktop file viewers that index attachment passages and open a search hit at a saved location | `app:trusted` and `attachments:read` |
 | External folder mounts, native filesystem events, restart-resumable attachment transfers, and confirmed permanent deletion | `app:trusted` |
 | Automatic catalog dependency installation | Declared dependencies and compatible provider packages |
 | Settings panels, modal state and close actions, file-tree commands, workspace and index events | Available |

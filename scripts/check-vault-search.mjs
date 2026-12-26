@@ -470,6 +470,15 @@ test('searches transcript cues with their precise timestamps and pairs only unam
   assert.equal(transcriptMedia('Trail.srt', ['Trail.wav', 'Trail.ogg']), undefined);
 });
 
+test('search results keep plugin attachment offsets relative to the matched passage', () => {
+  const location = { kind: 'plugin', owner: 'example.reader', label: 'Chapter two', locator: 'chapter-two' };
+  const [result] = search('needle', [{ path: 'Guide.epub', passages: [
+    { text: 'First chapter', location: { ...location, locator: 'chapter-one' } },
+    { text: 'A needle here', location },
+  ] }]);
+  assert.deepEqual(result.matches[0].location, { ...location, from: 2, to: 8 });
+});
+
 test('semantic search ranks passages without exact keywords and reuses only current visible vectors', async () => {
   const calls = [];
   let digest = 'first';

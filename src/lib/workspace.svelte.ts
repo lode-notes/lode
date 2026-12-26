@@ -40,6 +40,7 @@ import { addNewNoteFrontmatter, loadNewNoteFrontmatter, newNoteFrontmatterKey } 
 import type { NewNoteFrontmatter } from './new-note-frontmatter';
 import type { LinkSettings } from './link-settings';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
+import type { AttachmentSearchProvider } from './search-attachments';
 import { SearchAttachmentCache } from './search-attachment-cache';
 import type { CachedAttachment } from './search-attachment-cache';
 import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
@@ -1560,30 +1561,42 @@ export class Workspace {
     return document ? document.outline : this.index.get(path)?.outline;
   }
 
-  async indexSearchAttachments(vault: DesktopVault, entries: readonly VaultEntry[], ocr: PdfOcrOptions | undefined, signal: AbortSignal) {
+  async indexSearchAttachments(vault: DesktopVault, entries: readonly VaultEntry[], ocr: PdfOcrOptions | undefined, signal: AbortSignal,
+    providers: readonly AttachmentSearchProvider[] = []) {
     if (vault.synced) return;
     if (vault !== this.attachmentIndexVault) {
       this.attachmentIndex.clear();
       this.attachmentIndexVault = vault;
     }
-    const paths = new Set(entries.filter(({ kind, path }) => kind === 'attachment' && searchableAttachment(path)).map(({ path }) => path));
+    const providerByExtension = new Map(providers.map((provider) => [provider.extension, provider]));
+    const paths = new Map<string, AttachmentSearchProvider | undefined>();
+    for (const { kind, path } of entries) {
+      if (kind !== 'attachment') continue;
+      if (searchableAttachment(path)) paths.set(path, undefined);
+      else {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const dot = name.lastIndexOf('.');
+        const provider = dot < 0 ? undefined : providerByExtension.get(name.slice(dot + 1).toLowerCase());
+        if (provider) paths.set(path, provider);
+      }
+    }
     for (const path of this.attachmentIndex.keys()) if (!paths.has(path)) this.attachmentIndex.delete(path);
     this.searchAttachmentsPending = paths.size > 0;
     this.searchAttachmentsNeedOcr = 0;
     this.attachmentIndexMisses = 0;
     try {
-      for (const path of paths) {
+      for (const [path, provider] of paths) {
         try {
           const { stamp } = await vault.fileStamp(path);
           signal.throwIfAborted();
-          const key = attachmentSearchKey(path, stamp, ocr);
+          const key = provider ? JSON.stringify([stamp, provider.cacheKey]) : attachmentSearchKey(path, stamp, ocr);
           let indexed = this.attachmentIndex.get(path);
           if (indexed?.key !== key || indexed.incomplete) {
             this.attachmentIndex.delete(path);
             indexed = await this.attachmentCache.read(vault.root, path);
             signal.throwIfAborted();
             if (indexed?.key !== key) {
-              const extracted = await extractSearchAttachment(vault, path, ocr, signal);
+              const extracted = await (provider ? provider.extract(path, signal) : extractSearchAttachment(vault, path, ocr, signal));
               if ((await vault.fileStamp(path)).stamp !== stamp) throw new Error('The attachment changed during indexing.');
               signal.throwIfAborted();
               indexed = { key, ...extracted };
@@ -1600,7 +1613,7 @@ export class Workspace {
           this.attachmentIndexMisses++;
         }
       }
-      if (!signal.aborted) void this.attachmentCache.prune(vault.root, paths, signal);
+      if (!signal.aborted) void this.attachmentCache.prune(vault.root, new Set(paths.keys()), signal);
     } finally {
       if (!signal.aborted) this.searchAttachmentsPending = false;
     }

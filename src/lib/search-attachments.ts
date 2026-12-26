@@ -17,6 +17,11 @@ export function searchableAttachment(path: string) {
 }
 
 export type AttachmentText = { passages: SearchPassage[]; needsOcr?: boolean; incomplete?: boolean };
+export type AttachmentSearchProvider = {
+  extension: string;
+  cacheKey: string;
+  extract(path: string, signal: AbortSignal): Promise<AttachmentText>;
+};
 
 export async function extractSearchAttachment(vault: DesktopVault, path: string, ocr: PdfOcrOptions | undefined,
   signal: AbortSignal): Promise<AttachmentText> {

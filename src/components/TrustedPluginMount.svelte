@@ -1,15 +1,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { PluginMount } from '@lode/plugin-sdk';
+  import type { PluginAttachmentDestination, PluginMount } from '@lode/plugin-sdk';
 
-  let { mount, path, content = false }: { mount: PluginMount; path: string; content?: boolean } = $props();
+  let { mount, path, destination, content = false }: {
+    mount: PluginMount; path: string; destination?: PluginAttachmentDestination; content?: boolean;
+  } = $props();
   let root: HTMLDivElement;
   $effect(() => {
     const controller = new AbortController();
     const render = mount;
     const target = root;
     const currentPath = path;
-    const cleanup = untrack(() => render(target, { path: currentPath, signal: controller.signal }));
+    const currentDestination = destination;
+    const cleanup = untrack(() => render(target, { path: currentPath, signal: controller.signal, destination: currentDestination }));
     return () => {
       controller.abort();
       cleanup?.();

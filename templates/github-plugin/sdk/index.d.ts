@@ -199,7 +199,8 @@ export type PluginSearchPage = Omit<PluginNoteSearchPage, 'results'> & {
   results: readonly (Omit<PluginNoteSearchPage['results'][number], 'matches'> & {
     kind: 'note' | 'attachment';
     matches: readonly (PluginNoteSearchPage['results'][number]['matches'][number] & {
-      location?: { kind: 'pdf'; page: number } | { kind: 'image' } | { kind: 'transcript'; seconds: number };
+      location?: { kind: 'pdf'; page: number } | { kind: 'image' } | { kind: 'transcript'; seconds: number }
+        | (PluginAttachmentDestination & { kind: 'plugin'; owner: string; label: string });
     })[];
   })[];
 };
@@ -596,7 +597,17 @@ export type PluginWorkspaceTree = { pane: number } | {
   ratio?: number;
 };
 
-export type PluginMount = (container: HTMLElement, context: { path: string; signal: AbortSignal }) => void | PluginCleanup;
+export type PluginAttachmentDestination = { locator: string; from?: number; to?: number };
+export type PluginAttachmentPassage = { text: string; label: string; locator: string };
+export type PluginFileViewerOptions = {
+  /** Index a supported attachment for Project Search. Requires attachments:read. */
+  searchText?(path: string, signal: AbortSignal): Promise<readonly PluginAttachmentPassage[]>;
+};
+export type PluginMount = (container: HTMLElement, context: {
+  path: string; signal: AbortSignal;
+  /** File viewers receive the decoded link fragment or the matched passage and its UTF-16 offsets. */
+  destination?: PluginAttachmentDestination;
+}) => void | PluginCleanup;
 
 export type PluginMarkdownSurface = 'reading' | 'live-preview' | 'export';
 
@@ -1111,7 +1122,7 @@ export interface TrustedPluginDesktop extends TrustedPluginWindow {
     openFile(path: string, pane?: number, options?: { preserveFocus?: boolean }): Promise<boolean>;
     /** Display a plain-text badge on a tab in a specific pane. Dispose it when it no longer applies. */
     registerTabBadge?(paneId: string, path: string, badge: PluginFileTreeBadge): PluginCleanup;
-    registerFileViewer(extension: string, mount: PluginMount): PluginCleanup;
+    registerFileViewer(extension: string, mount: PluginMount, options?: PluginFileViewerOptions): PluginCleanup;
     registerWidget(location: 'workspace' | 'note' | 'status', mount: PluginMount): PluginCleanup;
     splitPane(pane: number, direction: 'horizontal' | 'vertical', ratio?: number): Promise<number | null>;
     /** Merge the closing pane's tabs into its neighbor, preserving open files. */
