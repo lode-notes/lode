@@ -15,8 +15,10 @@ async function fixturePackage(path) {
 
 const gitOnly = process.env.LODE_TEST_PROJECT_GIT_ONLY === '1';
 const canvasOnly = process.env.LODE_TEST_CANVAS_ONLY === '1';
+const graphOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_GRAPH_ONLY === '1';
 test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
   : gitOnly ? 'Project Git restores revisions and resolves Markdown conflicts in a scoped panel'
+  : graphOnly ? 'Visual Workspace opens project, local, and saved graph bookmarks'
   : 'project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
   const [visual, git] = await Promise.all([
     fixturePackage(process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE),
@@ -27,6 +29,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
   const convertNotes = visual?.manifest.permissions.includes('vault:write');
   if (gitOnly && !git) throw new Error('Set LODE_TEST_PROJECT_GIT_PACKAGE to the built package.');
   if (canvasOnly && !editableCanvas) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to a Canvas editing build.');
+  if (graphOnly && !visual) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to the built package.');
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -344,6 +347,11 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     };
     const embed = page.getByRole('region', { name: 'Embedded base', exact: true }).filter({ has: page.getByRole('table', { name: 'Budget' }) });
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
+    if (graphOnly) {
+      await checkGraphAndBoard(page, false);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (canvasOnly) {
       await run('Open Canvas · Planning');
       await checkCanvasPng(page);

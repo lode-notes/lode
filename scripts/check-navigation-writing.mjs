@@ -889,6 +889,18 @@ test('Obsidian bookmark import merges note bookmarks and groups within one proje
   assert.throws(() => importObsidianBookmarks('{}', 'current', entries), /bookmarks.json/);
 });
 
+test('bookmark storage clears cyclic and foreign parents while preserving saved graph views', () => {
+  const first = { kind: 'group', vault: 'project', id: 'first', title: 'First', group: 'second' };
+  const second = { kind: 'group', vault: 'project', id: 'second', title: 'Second', group: 'first' };
+  const graph = { kind: 'graph', vault: 'project', path: 'Draft.md', view: 'Planning', group: 'second' };
+  const foreign = { ...graph, vault: 'other' };
+  const unsafe = { ...graph, path: '../Draft.md' };
+  assert.deepEqual(normalizeBookmarks([first, second, graph, foreign, unsafe]), [
+    { ...first, group: undefined }, { ...second, group: undefined }, graph, { ...foreign, group: undefined },
+  ]);
+  assert.notEqual(bookmarkId(graph), bookmarkId({ ...graph, view: undefined }));
+});
+
 test('block bookmarks reuse anchors and can add one to list items and code blocks', () => {
   const source = '# Draft\n\nTwo lines\nof prose. ^existing\n\n- First\n  - Child\n    Continuation\n- Second\n\n```js\nconst x = 1;\n```\n';
   assert.equal(noteBlockAt(source, source.indexOf('prose'), () => 'unused').block, 'existing');

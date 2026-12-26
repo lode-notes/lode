@@ -19,7 +19,7 @@ export function trackWebGL() {
   };
 }
 
-export async function checkGraphAndBoard(page) {
+export async function checkGraphAndBoard(page, checkBoard = true) {
   const run = async (title) => {
     await page.getByRole('button', { name: 'Command palette', exact: true }).click();
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>' + title);
@@ -48,8 +48,10 @@ export async function checkGraphAndBoard(page) {
 
   await run('Open project graph');
   await graph.getByText('Color groups (1)', { exact: true }).waitFor();
+  await graph.getByRole('button', { name: 'Bookmark project graph', exact: true }).click();
   await graph.getByLabel('Saved graph view').selectOption('With tags');
   await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
+  await graph.getByRole('button', { name: 'Bookmark saved graph view', exact: true }).click();
   await page.waitForFunction(() => window.graphPainted && window.graphRequestedHardware);
   const cedar = graph.getByRole('button', { name: 'Select Cedar.md', exact: true });
   await cedar.waitFor();
@@ -62,6 +64,21 @@ export async function checkGraphAndBoard(page) {
   await graph.locator('[data-graph-renderer="canvas"]').waitFor();
   await close();
 
+  await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  const bookmark = (title) => page.locator('#panel-bookmarks .bookmark-open').filter({
+    has: page.locator('strong').and(page.getByText(title, { exact: true })),
+  });
+  await bookmark('With tags').click();
+  await graph.getByRole('checkbox', { name: 'Tags', exact: true }).waitFor();
+  assert.equal(await graph.getByRole('checkbox', { name: 'Tags', exact: true }).isChecked(), true);
+  await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
+  await close();
+  await bookmark('Project graph').click();
+  await graph.getByRole('checkbox', { name: 'Tags', exact: true }).waitFor();
+  assert.equal(await graph.getByRole('checkbox', { name: 'Tags', exact: true }).isChecked(), false);
+  await close();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+
   await run('Open settings');
   const settings = page.getByRole('dialog', { name: 'General', exact: true });
   await settings.getByRole('switch', { name: 'Accelerate graph rendering' }).uncheck();
@@ -73,12 +90,20 @@ export async function checkGraphAndBoard(page) {
   await run('Open local graph map');
   await graph.getByRole('button', { name: 'Show project graph', exact: true }).waitFor();
   await graph.locator('[data-graph-renderer="canvas"]').waitFor();
+  await graph.getByRole('button', { name: 'Bookmark local graph', exact: true }).click();
   assert.equal(await graph.locator('[data-graph-renderer="webgl"]').count(), 0);
   await graph.getByRole('button', { name: 'Select Atlas.md', exact: true }).click();
   await graph.getByRole('button', { name: 'Open note', exact: true }).click();
   await graph.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Atlas', exact: true, selected: true }).waitFor();
 
+  await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  await bookmark('Local graph map: Cedar').click();
+  await graph.getByRole('button', { name: 'Show project graph', exact: true }).waitFor();
+  await close();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+
+  if (!checkBoard) return;
   await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
   await page.keyboard.press('Control+Alt+F8');
   await board.getByRole('region', { name: 'Active', exact: true }).getByRole('button', { name: 'Atlas', exact: true }).waitFor();

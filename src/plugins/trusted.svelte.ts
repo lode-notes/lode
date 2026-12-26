@@ -23,6 +23,7 @@ import type { LiveBaseView } from '../lib/plugin-bases';
 import type { GraphColorContribution, GraphLayoutContribution } from '../lib/project-graph';
 import type { GitRequest, ProjectGitAccess } from '../lib/plugin-project-git';
 import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-workspace';
+import type { GraphBookmark } from '../lib/bookmarks';
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 import { vimCodeNavigation } from '../lib/vim-code-navigation';
@@ -84,6 +85,7 @@ export class TrustedPlugins {
   commandRevision = $state(0);
   menus = $state.raw<Menu[]>([]);
   canvasViewers = $state.raw<{ owner: string; mount: CanvasMount }[]>([]);
+  graphBookmarkViewers = $state.raw<{ project: string; open: (graph: GraphBookmark) => Promise<void> }[]>([]);
   exportPanels = $state.raw<Mounted[]>([]);
   settingsPages = $state.raw<(Mounted & { id: string; title: string })[]>([]);
   suggestions = $state.raw<EditorSuggestionProvider[]>([]);
@@ -220,7 +222,7 @@ export class TrustedPlugins {
     };
     const add = <K extends 'views' | 'widgets' | 'editors' | 'markdown' | 'markdownHooks' | 'serializers' | 'fileViewers'
       | 'badges' | 'dropTargets' | 'hotkeys' | 'baseViews' | 'baseFormulas' | 'graphColors' | 'graphLayouts'
-      | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels' | 'canvasViewers'>(key: K, value: TrustedPlugins[K][number]) => {
+      | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels' | 'canvasViewers' | 'graphBookmarkViewers'>(key: K, value: TrustedPlugins[K][number]) => {
       check();
       (this[key] as unknown[]) = untrack(() => [...this[key], value]);
       return dispose(() => { (this[key] as unknown[]) = untrack(() => this[key].filter((entry) => entry !== value)); });
@@ -707,6 +709,13 @@ export class TrustedPlugins {
         registerCanvas: (mount: CanvasMount) => {
           registration('canvas-viewer', mount, this.canvasViewers.some((viewer) => viewer.owner === owner));
           return add('canvasViewers', { owner, mount: wrap(mount) });
+        },
+        registerGraphBookmarkViewer: (open: (graph: GraphBookmark) => Promise<void>) => {
+          registration('graph-bookmark-viewer', open, this.graphBookmarkViewers.some((viewer) => viewer.project === project));
+          return add('graphBookmarkViewers', { project, open: async ({ path, view }) => {
+            check();
+            await open({ path, view });
+          } });
         },
         openDialog: openWideDialog,
       } : undefined;

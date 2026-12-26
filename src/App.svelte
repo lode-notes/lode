@@ -143,8 +143,8 @@
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
-  import { bookmarkId, bookmarkLabel, bookmarksStorageKey, importObsidianBookmarks, loadBookmarks, maxObsidianBookmarksBytes, normalizeBookmarks, obsidianBookmarksPath, saveBookmarks } from './lib/bookmarks';
-  import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
+  import { bookmarkId, bookmarkLabel, bookmarksStorageKey, importObsidianBookmarks, loadBookmarks, maxObsidianBookmarksBytes, moveBookmarkEntry, normalizeBookmarks, obsidianBookmarksPath, saveBookmarks } from './lib/bookmarks';
+  import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, LayoutPreset, NoteView, Panel, ReadingWidth } from './lib/layout';
@@ -1558,8 +1558,8 @@
   });
   const vaultWorkspaces = $derived(savedWorkspaces.filter(({ vault }) => vault === vaultKey));
   const existingWorkspace = $derived(vaultWorkspaces.find(({ name }) => name.toLowerCase() === workspaceName.trim().toLowerCase()));
-  const currentBookmarks = $derived(bookmarks.filter((bookmark): bookmark is Bookmark => bookmark.vault === vaultKey && bookmark.kind !== 'group'));
-  const bookmarkGroups = $derived(bookmarks.filter((bookmark): bookmark is BookmarkGroup => bookmark.vault === vaultKey && bookmark.kind === 'group'));
+  const projectBookmarks = $derived(bookmarks.filter((bookmark) => bookmark.vault === vaultKey));
+  const currentBookmarks = $derived(projectBookmarks.filter((bookmark): bookmark is Bookmark => bookmark.kind !== 'group'));
   const bookmarkIds = $derived(new Set(currentBookmarks.map(bookmarkId)));
   const bookmarkedSections = $derived(new Set(currentBookmarks.flatMap((bookmark) =>
     bookmark.kind === 'heading' && bookmark.path === activePath ? [bookmark.section] : [])));
@@ -1837,7 +1837,8 @@
 
   function updateBookmarkGroup(title: string, group?: BookmarkGroup) {
     if (group && group.vault !== vaultKey) return;
-    bookmarks = group ? bookmarks.map((entry) => entry === group ? { ...group, title } : entry)
+    bookmarks = group ? bookmarks.map((entry) =>
+      entry.kind === 'group' && entry.vault === vaultKey && entry.id === group.id ? { ...entry, title } : entry)
       : [...bookmarks, { kind: 'group', title, vault: vaultKey, id: crypto.randomUUID() }];
     saveBookmarks(bookmarks);
   }
@@ -1845,13 +1846,15 @@
   function removeBookmarkGroup(group: BookmarkGroup) {
     if (group.vault !== vaultKey) return;
     bookmarks = bookmarks.filter((entry) => entry !== group).map((entry) =>
-      entry.kind !== 'group' && entry.vault === group.vault && entry.group === group.id ? { ...entry, group: undefined } : entry);
+      entry.vault === group.vault && entry.group === group.id ? { ...entry, group: group.group } : entry);
     saveBookmarks(bookmarks);
   }
 
-  function moveBookmark(bookmark: Bookmark, group?: string) {
-    if (bookmark.vault !== vaultKey || group && !bookmarkGroups.some(({ id }) => id === group)) return;
-    bookmarks = bookmarks.map((entry) => entry === bookmark ? { ...bookmark, group } : entry);
+  function moveBookmark(bookmark: BookmarkEntry, drop: BookmarkDrop) {
+    if (bookmark.vault !== vaultKey || workspaceBusy) return;
+    const next = moveBookmarkEntry(bookmarks, bookmark, drop);
+    if (next === bookmarks) return;
+    bookmarks = next;
     saveBookmarks(bookmarks);
   }
 
@@ -1937,6 +1940,18 @@
       }
       revealInFiles(bookmark.path, 'folder');
       await focusFiles(bookmark.path);
+      return;
+    }
+    if (bookmark.kind === 'graph' || bookmark.kind === 'local-graph') {
+      const unavailable = graphBookmarkUnavailable(bookmark);
+      if (unavailable) { notify(unavailable); return; }
+      if (bookmark.kind === 'graph') {
+        const viewer = trustedPlugins.graphBookmarkViewers.find(({ project }) => project === vaultKey);
+        try { await viewer?.open(bookmark); }
+        catch (error) { if (vaultKey === bookmark.vault) notify(message(error)); }
+      } else if (await openFileTab(bookmark.path) && vaultKey === bookmark.vault && activePath === bookmark.path) {
+        await showLocalGraph();
+      }
       return;
     }
     const entry = model.entries.find(({ path, kind }) => path === bookmark.path && kind !== 'folder');
@@ -3228,10 +3243,10 @@
     sidebarContextMenu(event, 'details', [actions, panelActions], entry && JSON.stringify([entry.path, entry.from]));
   }
 
-  function fileBookmarkAction(path: string): ContextAction {
-    const target: BookmarkTarget = { kind: 'file', path };
+  function fileBookmarkAction(path: string, kind: 'file' | 'folder' = 'file'): ContextAction {
+    const target: BookmarkTarget = { kind, path };
     return {
-      label: bookmarkIds.has(bookmarkId(target)) ? t("Remove bookmark") : t("Bookmark file"),
+      label: bookmarkIds.has(bookmarkId(target)) ? t("Remove bookmark") : kind === 'folder' ? t('Bookmark folder') : t("Bookmark file"),
       run: () => toggleBookmark(target),
     };
   }
@@ -3496,7 +3511,7 @@
       sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries)], path);
       return;
     }
-    const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }]
+    const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }, fileBookmarkAction(path, 'folder')]
       : [{ label: t('Open'), run: () => selectFromTree(entry) },
         { label: t('Open in other pane'), run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
     if (folder && folderNotes && !selectionCheckboxes) {
@@ -5486,7 +5501,7 @@
         attachments: folderMoved ? { ...location, folder: target(location.folder) } : location });
     }
     const updated = bookmarks.map((bookmark) => {
-      if (bookmark.vault !== root || bookmark.kind === 'group' || bookmark.kind === 'search' || !paths.has(bookmark.path)) return bookmark;
+      if (bookmark.vault !== root || bookmark.kind === 'group' || bookmark.kind === 'search' || !bookmark.path || !paths.has(bookmark.path)) return bookmark;
       return { ...bookmark, path: target(bookmark.path) };
     });
     bookmarks = [...new Map(updated.map((bookmark) => [JSON.stringify([bookmark.vault, bookmarkId(bookmark)]), bookmark])).values()];
@@ -6240,7 +6255,11 @@
       visualWorkspace: () => visualWorkspaceAccess(model, vault, signal, watch, check, dispose, () => ({
         colors: trustedPlugins.graphColors, layouts: trustedPlugins.graphLayouts,
         hardwareAcceleration: graphicsAcceleration && performanceSettings.graphAcceleration,
-      }), refresh, openFileTab, showTag),
+      }), refresh, openFileTab, showTag, (graph) => {
+        const target = { kind: 'graph' as const, ...graph };
+        if (!bookmarkIds.has(bookmarkId(target))) toggleBookmark(target);
+        else notify(t('Graph is already bookmarked.'));
+      }),
       projectGit: () => projectGitAccess(model, vault, active, grants, watch, async (path) => {
         if (path !== activePath || model.busy || !note) return false;
         if (!await note.flush()) throw new Error('Resolve unsaved note changes before opening the diff.');
@@ -8057,10 +8076,19 @@
   });
 
   function bookmarkResult(bookmark: Bookmark): ResultFile | undefined {
-    if (bookmark.kind === 'search' || bookmark.kind === 'folder') return;
+    if (bookmark.kind === 'search' || bookmark.kind === 'folder' || bookmark.kind === 'graph' || bookmark.kind === 'local-graph') return;
     const location: ResultLocation | undefined = bookmark.kind === 'heading' ? { kind: 'heading', id: bookmark.section }
       : bookmark.kind === 'block' ? { kind: 'block', id: bookmark.block } : undefined;
     return { path: bookmark.path, location };
+  }
+
+  function graphBookmarkUnavailable(bookmark: Extract<Bookmark, { kind: 'graph' | 'local-graph' }>) {
+    if (bookmark.path && !model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'note')) {
+      return t('The bookmarked graph’s note is missing.');
+    }
+    if (bookmark.kind === 'graph' && !trustedPlugins.graphBookmarkViewers.some(({ project }) => project === vaultKey)) {
+      return t('Enable an up-to-date Visual Workspace plugin for this project to open this bookmark.');
+    }
   }
 
   const paletteBookmarks = $derived(currentBookmarks.map((bookmark): PaletteEntry => {
@@ -8068,7 +8096,8 @@
     return { id: bookmarkId(bookmark), ...bookmarkLabel(bookmark), icon: BookmarkIcon, file,
       nameable: bookmark.kind === 'search' ? 'project' : undefined,
       recency: file && fileRecency.get(file.path),
-      unavailable: bookmark.kind === 'folder' && !model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'folder')
+      unavailable: bookmark.kind === 'graph' || bookmark.kind === 'local-graph' ? graphBookmarkUnavailable(bookmark)
+        : bookmark.kind === 'folder' && !model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'folder')
         ? t('The bookmarked folder is missing.')
         : file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? 'The bookmarked file is missing.' : undefined,
       run: () => openBookmark(bookmark) };
@@ -8806,10 +8835,12 @@
         <div id="panel-bookmarks" class="sidebar-content" role="tabpanel"
           aria-labelledby={explorer ? 'tab-bookmarks' : undefined} aria-label={explorer ? undefined : explorerLabels.bookmarks} hidden={layout.explorerTab !== 'bookmarks'}>
           {#if layout.explorerTab === 'bookmarks'}
-            <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={workspaceBusy} onopen={openBookmark}
-              importDisabled={!model.vault || bookmarkImportBusy} onimport={importProjectBookmarks}
-              onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
-              oncontextmenu={bookmarkContextMenu} />
+            {#key vaultKey}
+              <BookmarksPanel entries={projectBookmarks} disabled={workspaceBusy} onopen={openBookmark}
+                importDisabled={!model.vault || bookmarkImportBusy} onimport={importProjectBookmarks}
+                onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
+                oncontextmenu={bookmarkContextMenu} />
+            {/key}
           {/if}
         </div>
         <div id="panel-tags" class="sidebar-content" role="tabpanel"
@@ -9190,6 +9221,12 @@
       {#if localGraphOpen}
         <div class="local-graph-header">
           <h2>{t("Local graph")}</h2>
+          {#if activePath}
+            {@const target = { kind: 'local-graph' as const, path: activePath }}
+            {@const saved = bookmarkIds.has(bookmarkId(target))}
+            <button class="icon-button small" aria-pressed={saved} aria-label={t('Bookmark local graph')} title={t('Bookmark local graph')}
+              disabled={workspaceBusy} onclick={() => toggleBookmark(target)}><BookmarkIcon size={16} /></button>
+          {/if}
           <button class="icon-button small" aria-label={t("Close local graph")} title={t("Close local graph")} bind:this={closeGraphButton}
             onclick={closeLocalGraph}><X size={16} /></button>
         </div>

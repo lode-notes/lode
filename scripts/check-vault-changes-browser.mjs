@@ -2533,6 +2533,54 @@ test('selects files and folders together and moves, bookmarks, copies, and trash
     assert.equal(await read('Zulu/images/Child.md'), '# Child');
   }));
 
+test('opens folder bookmarks and persists bookmark nesting and drag order', { timeout: 60_000 }, () =>
+  withProject(async ({ page, openProject }) => {
+    const folder = page.locator('#panel-files [data-tree-path="images"]');
+    await folder.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Bookmark folder', exact: true }).click();
+    await page.locator('#panel-files [data-tree-path="Kept.md"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Bookmark file', exact: true }).click();
+    const showBookmarks = () => page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+    await showBookmarks();
+    const panel = page.locator('#panel-bookmarks');
+    for (const name of ['Reference', 'Images']) {
+      await panel.getByRole('button', { name: 'New group' }).click();
+      await panel.getByRole('textbox', { name: 'Bookmark group name' }).fill(name);
+      await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    }
+    const summary = (name) => panel.locator('summary').filter({ hasText: new RegExp(`^\\s*${name}$`) });
+    const grip = (name) => panel.locator('.bookmark-row').filter({ has: page.getByText(name, { exact: true }) }).locator('.bookmark-grip');
+    await summary('Images').locator('.bookmark-grip').dragTo(summary('Reference'));
+    await grip('images').dragTo(summary('Images'));
+    const reference = panel.getByRole('list', { name: 'Reference', exact: true });
+    const images = reference.getByRole('list', { name: 'Images', exact: true });
+    await images.getByText('images', { exact: true }).waitFor();
+    await grip('Kept').dragTo(images.locator('.bookmark-row'), { targetPosition: { x: 20, y: 5 } });
+    assert.deepEqual(await images.locator('.bookmark-open strong').allTextContents(), ['Kept', 'images']);
+    assert.equal(await panel.getByRole('combobox', { name: 'Move Reference', exact: true })
+      .getByRole('option', { name: 'Reference / Images' }).count(), 0);
+    await page.reload();
+    await openProject();
+    await showBookmarks();
+    assert.deepEqual(await images.locator('.bookmark-open strong').allTextContents(), ['Kept', 'images']);
+    await images.locator('.bookmark-open').filter({ has: page.getByText('images', { exact: true }) }).click();
+    assert.equal(await folder.getAttribute('data-revealed'), '');
+    assert.equal(await folder.getAttribute('aria-expanded'), 'true');
+
+    await page.locator('#panel-files [data-tree-path="Kept.md"]').click();
+    await page.keyboard.press('Control+Shift+P');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Show local graph');
+    await page.getByRole('option').filter({ has: page.getByText('Show local graph', { exact: true }) }).click();
+    await page.getByRole('button', { name: 'Bookmark local graph', exact: true }).click();
+    const closeGraph = page.getByRole('button', { name: 'Close local graph', exact: true });
+    await closeGraph.click();
+    await page.locator('#panel-files [data-tree-path="Copy.md"]').click();
+    await showBookmarks();
+    await panel.locator('.bookmark-open').filter({ has: page.getByText('Local graph: Kept', { exact: true }) }).click();
+    await closeGraph.waitFor();
+    await page.getByRole('tab', { name: 'Kept', exact: true, selected: true }).waitFor();
+  }));
+
 test('creates notes and folders from the file tree and drags them between folders and the root', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });

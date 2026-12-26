@@ -2,6 +2,7 @@ import type { PluginCleanup, PluginPermission } from '@lode/plugin-sdk';
 import { save } from '@tauri-apps/plugin-dialog';
 import { open } from '@tauri-apps/plugin-fs';
 import { mediaKind } from './attachments';
+import type { GraphBookmark } from './bookmarks';
 import { frontmatter, noteProperties } from './frontmatter';
 import { t } from './i18n.svelte';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
@@ -39,7 +40,8 @@ type CanvasFiles = { files: readonly string[]; revision: number };
 export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, signal: AbortSignal, watch: Watch,
   check: (permission: PluginPermission) => void, dispose: (cleanup: PluginCleanup) => PluginCleanup,
   appearance: () => GraphAppearance, refresh: () => Promise<void>,
-  openFile: (path: string) => Promise<boolean>, openTag: (tag: string) => void) {
+  openFile: (path: string) => Promise<boolean>, openTag: (tag: string) => void,
+  bookmarkGraph: (graph: GraphBookmark) => void) {
   return {
     watchGraph: (listen: (snapshot: GraphIndex) => void) => watch(() => {
       const indexing = model.indexing;
@@ -178,6 +180,12 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
       return openFile(path);
     },
     openTag(tag: string) { check('vault:read'); openTag(tag); },
+    bookmarkGraph({ path, view }: GraphBookmark) {
+      check('vault:read');
+      if (path !== undefined && !model.entries.some((entry) => entry.path === path && entry.kind === 'note')) return;
+      if (view !== undefined && (typeof view !== 'string' || !view.trim())) return;
+      bookmarkGraph({ path, view });
+    },
     canvasEmbedLink, fileName, imageType, isMarkdown, mediaKind, noteTitle, parentPath, renderMarkdown, safeRelative, t,
   };
 }
