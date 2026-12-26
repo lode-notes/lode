@@ -208,13 +208,22 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       let serial = 0;
       let timestamp = 0;
       let ocr = 0;
+      let resumeEmbeddings;
+      let failEmbeddings = false;
+      let passageCalls = 0;
       const write = (name, value) => files.set(name, { bytes: typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value),
         mtime: new Date(Date.UTC(2026, 0, 1) + (++timestamp * 1000)).toISOString() });
       write('Home.md', '# Home');
+      write('Related ideas.md', '# Index');
+      write('Literal.md', '# Notes\n\nThese are related ideas.');
       write('Guide.pdf', pdf);
       write('Screenshot.png', image);
       write('Voice.vtt', 'WEBVTT\n\n00:01.125 --> 00:02.000\nSpoken compass');
       write('Voice.wav', []);
+      const savedFiles = sessionStorage.getItem('search-fixture-files');
+      if (savedFiles) {
+        for (const [name, file] of JSON.parse(savedFiles)) files.set(name, { ...file, bytes: Uint8Array.from(file.bytes) });
+      }
       const nameOf = (path) => path.slice(root.length + 1);
       const stat = (path) => {
         const file = files.get(nameOf(path));
@@ -222,7 +231,10 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         return { isFile: Boolean(file), isDirectory: !file, isSymlink: false, size: file?.bytes.length ?? 0,
           mtime: file?.mtime, birthtime: '2026-01-01T00:00:00Z' };
       };
-      window.fixture = { write, ocrCalls: () => ocr };
+      window.fixture = { write, ocrCalls: () => ocr, passageCalls: () => passageCalls,
+        resumeEmbeddings: () => resumeEmbeddings(), failEmbeddings: () => { failEmbeddings = true; },
+        saveFiles: () => sessionStorage.setItem('search-fixture-files',
+          JSON.stringify([...files].map(([name, file]) => [name, { ...file, bytes: [...file.bytes] }]))) };
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' } },
@@ -270,8 +282,13 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
             case 'recognize_pdf_page':
               ocr++;
               return options.headers['x-lode-ocr-width'] === '32' ? 'Pixel glyph' : 'Scanned ledger';
-            case 'search_embeddings': return { digest: 'fixture', embeddings: inputs.map((text) =>
-              /related ideas|Searchable manual/u.test(text) ? [1, 0] : [0, 1]) };
+            case 'search_embeddings':
+              if (failEmbeddings) throw new Error('Ollama is offline.');
+              if (inputs[0] !== 'related ideas' && ++passageCalls === 1 && !savedFiles) {
+                await new Promise((resolve) => { resumeEmbeddings = resolve; });
+              }
+              return { digest: 'fixture', embeddings: inputs.map((text) =>
+                text === 'related ideas' || text.includes('Searchable manual') ? [1, 0] : [0, 1]) };
             default: return null;
           }
         },
@@ -389,8 +406,29 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     assert.equal(await page.evaluate(() => window.fixture.ocrCalls()), ocrCalls);
     await search.fill('related ideas');
     await page.getByText('Local semantic search', { exact: true }).click();
-    await page.getByRole('button', { name: 'Search by meaning' }).click();
+    const combined = page.getByRole('button', { name: 'Search keywords and meaning' });
+    await combined.click();
+    const keywordHit = results.getByRole('button', { name: 'Related ideas.md', exact: true });
+    await keywordHit.waitFor();
+    await page.waitForFunction(() => window.fixture.passageCalls() > 0);
+    await page.evaluate(() => window.fixture.resumeEmbeddings());
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).waitFor();
+    await keywordHit.waitFor();
+    await results.getByRole('button', { name: 'Literal.md', exact: true }).waitFor();
+    await page.evaluate(() => window.fixture.saveFiles());
+    await page.reload();
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+    await page.getByRole('tab', { name: 'Search', exact: true }).click();
+    await search.fill('related ideas');
+    await page.getByText('Local semantic search', { exact: true }).click();
+    await combined.click();
+    await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixture.passageCalls()), 0);
+    await page.evaluate(() => window.fixture.failEmbeddings());
+    await combined.click();
+    await page.getByText('Meaning search unavailable: Ollama is offline.', { exact: true }).waitFor();
+    await keywordHit.waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

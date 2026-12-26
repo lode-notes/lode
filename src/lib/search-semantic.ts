@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { SearchPage } from './search-client';
+import { SearchEmbeddingCache } from './search-embedding-cache';
 import { IndexedSearchDocument } from './vault-search';
 import type { SearchDocument } from './vault-search';
 
@@ -9,6 +10,7 @@ type Embed = (model: string, inputs: string[]) => Promise<{ digest: string; embe
 
 const batchSize = 16;
 const maxResults = 100;
+const cache = new SearchEmbeddingCache();
 
 function normalized(vector: number[]) {
   const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
@@ -24,24 +26,26 @@ function similarity(left: Float32Array, right: Float32Array) {
 }
 
 export class SemanticVaultSearch {
-  private digest?: string;
+  private identity?: string;
   private readonly entries = new Map<string, Entry>();
 
   constructor(private readonly embed: Embed = (model, inputs) => invoke('search_embeddings', { model, inputs })) {}
 
   async run(documents: Iterable<SearchDocument>, model: string, query: string, limit: number,
-    excludedFolders: readonly string[], signal: AbortSignal, onprogress: (completed: number, total: number) => void): Promise<SearchPage> {
+    excludedFolders: readonly string[], signal: AbortSignal, onprogress: (completed: number, total: number) => void,
+    project?: string): Promise<SearchPage> {
     signal.throwIfAborted();
     const { digest, embeddings } = await this.embed(model, [query]);
     signal.throwIfAborted();
-    if (this.digest !== digest) {
-      this.entries.clear();
-      this.digest = digest;
-    }
     const needle = normalized(embeddings[0]);
+    const identity = JSON.stringify([project, digest, needle.length]);
+    if (this.identity !== identity) {
+      this.entries.clear();
+      this.identity = identity;
+    }
     const paths = new Set<string>();
     const entries: Entry[] = [];
-    const missing: Chunk[] = [];
+    const missing = new Map<string, Chunk[]>();
     let sliceStarted = performance.now();
     async function yieldIfNeeded() {
       if (performance.now() - sliceStarted <= 12) return;
@@ -57,19 +61,46 @@ export class SemanticVaultSearch {
         entry = { document, chunks: [...new IndexedSearchDocument(document).semanticChunks()] };
         this.entries.set(document.path, entry);
       }
-      for (const chunk of entry.chunks) if (!chunk.vector) missing.push(chunk);
+      for (const chunk of entry.chunks) {
+        if (chunk.vector) continue;
+        const copies = missing.get(chunk.text);
+        if (copies) copies.push(chunk);
+        else missing.set(chunk.text, [chunk]);
+      }
       entries.push(entry);
       if (performance.now() - sliceStarted > 12) await yieldIfNeeded();
     }
     for (const path of this.entries.keys()) if (!paths.has(path)) this.entries.delete(path);
 
-    for (let offset = 0; offset < missing.length; offset += batchSize) {
-      onprogress(offset, missing.length);
-      const batch = missing.slice(offset, offset + batchSize);
+    const texts = [...missing.keys()];
+    const uncached: { text: string; key?: string[] }[] = [];
+    const assign = (text: string, vector: Float32Array) => {
+      for (const chunk of missing.get(text)!) chunk.vector = vector;
+    };
+    // Read all hits before writing new vectors, which can evict entries from the bounded cache.
+    for (let offset = 0; offset < texts.length; offset += 128) {
+      const batch = texts.slice(offset, offset + 128);
+      const keys = project ? await cache.keys(project, digest, batch) : [];
+      const vectors = await cache.read(keys, needle.length);
+      signal.throwIfAborted();
+      batch.forEach((text, index) => {
+        const vector = vectors[index];
+        if (vector) assign(text, vector);
+        else uncached.push({ text, key: keys[index] });
+      });
+    }
+    for (let offset = 0; offset < uncached.length; offset += batchSize) {
+      onprogress(offset, uncached.length);
+      const batch = uncached.slice(offset, offset + batchSize);
       const result = await this.embed(model, batch.map(({ text }) => text));
       signal.throwIfAborted();
-      if (result.digest !== digest) throw new Error('The local model changed during search. Try again.');
-      batch.forEach((chunk, index) => { chunk.vector = normalized(result.embeddings[index]); });
+      if (result.digest !== digest || result.embeddings.some((vector) => vector.length !== needle.length)) {
+        throw new Error('The local model changed during search. Try again.');
+      }
+      const vectors = result.embeddings.map(normalized);
+      await cache.write(batch.flatMap(({ key }, index) => key ? [{ key, vector: vectors[index] }] : []));
+      signal.throwIfAborted();
+      batch.forEach(({ text }, index) => assign(text, vectors[index]));
     }
 
     const found: { entry: Entry; hits: { chunk: Chunk; score: number }[] }[] = [];

@@ -25,6 +25,15 @@ export interface SearchPage {
   ranking?: number;
 }
 
+export function fuseSearchPaths(keywords: readonly string[], meaning: readonly string[]) {
+  const scores = new Map<string, number>();
+  // Give each list the same influence without comparing keyword scores to cosine similarity.
+  for (const paths of [keywords, meaning]) paths.forEach((path, index) => {
+    scores.set(path, (scores.get(path) ?? 0) + 1 / (61 + index));
+  });
+  return [...scores.keys()].sort((a, b) => scores.get(b)! - scores.get(a)!);
+}
+
 type SearchJob = ({ type: 'search' } & SearchOptions) | { type: 'page'; ranking: number; offset: number; limit: number };
 export type SearchRequest = { type: 'sync'; remove: string[]; upsert: SearchDocument[] }
   | { type: 'cancel'; id: number }
@@ -88,11 +97,11 @@ export class VaultSearchClient {
     this.semantic = undefined;
   }
 
-  async runSemantic(documents: Iterable<SearchDocument>, model: string, query: string,
+  async runSemantic(documents: Iterable<SearchDocument>, project: string, model: string, query: string,
     excludedFolders: readonly string[], signal: AbortSignal, onprogress: (completed: number, total: number) => void) {
     const { SemanticVaultSearch } = await import('./search-semantic');
     signal.throwIfAborted();
-    return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, Infinity, excludedFolders, signal, onprogress);
+    return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, Infinity, excludedFolders, signal, onprogress, project);
   }
 
   updateCorpus(documents: readonly SearchDocument[]) {

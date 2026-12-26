@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
@@ -10,7 +10,7 @@
   import type { SearchMatch } from '../lib/vault-search';
   import { searchMatchLabel, searchResultLinks } from '../lib/vault-search';
   import { explainSearch, parseSearch } from '../lib/search-query';
-  import { dateSearchSort } from '../lib/search-client';
+  import { dateSearchSort, fuseSearchPaths } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
   import { fileName, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
@@ -39,9 +39,9 @@
   let input: HTMLInputElement;
   let resultsNode = $state<HTMLUListElement>();
   let history = $state.raw<string[]>([]);
-  let page = $state.raw(empty);
+  let keywordPage = $state.raw(empty);
   let sort = $state<SearchSort>('relevance');
-  let limit = pageSize;
+  let limit = $state(pageSize);
   let pagination: { signal: AbortSignal; next: (current: SearchPage) => Promise<SearchPage> } | undefined;
   let pending = $state(false);
   let workerError = $state('');
@@ -49,16 +49,34 @@
   let includeHidden = $state(false);
   let expanded = $state.raw(new Set<string>());
   let embeddingModel = $state('nomic-embed-text');
-  let meaningRequest = $state.raw<{ query: string; model: string }>();
+  let meaningRequest = $state.raw<{ project: string; query: string; model: string }>();
+  let meaningPage = $state.raw<SearchPage>();
+  let meaningPending = $state(false);
+  let meaningError = $state('');
   let meaningProgress = $state.raw<{ completed: number; total: number }>();
-  const meaningSearch = $derived(meaningRequest?.query === query.trim() ? meaningRequest : undefined);
+  const meaningSearch = $derived(meaningRequest?.query === query.trim() && meaningRequest.project === vaultKey ? meaningRequest : undefined);
+  const activeSort = $derived(meaningSearch ? 'relevance' : sort);
+  const paths = $derived(meaningPage ? fuseSearchPaths(keywordPage.paths, meaningPage.paths) : keywordPage.paths);
+  const page = $derived.by(() => {
+    if (!meaningPage) return keywordPage;
+    const results = new Map(meaningPage.results.map((result) => [result.path, result]));
+    // A keyword-only result cannot outrank a higher keyword result after fusion.
+    // Keep its precise excerpts; use semantic excerpts when only the filename matched.
+    for (const result of keywordPage.results) {
+      if (result.matches.length || !results.has(result.path)) results.set(result.path, result);
+    }
+    return { paths, results: paths.slice(0, limit).map((path) => results.get(path)!) };
+  });
   let displayedQuery = '';
   const search = $derived.by(() => {
-    if (meaningSearch) return { explanation: '', error: '' };
     try {
-      const parsed = parseSearch(query.trim());
-      return { explanation: parsed ? explainSearch(parsed) : '', error: '' };
-    } catch (error) { return { explanation: '', error: message(error) }; }
+      const text = query.trim();
+      const parsed = parseSearch(text);
+      const terms = parsed?.kind === 'and' ? parsed.items : parsed ? [parsed] : [];
+      const plain = Boolean(text) && terms.map((item) => item.kind === 'term' && item.term.kind === 'word' ? item.term.value : '')
+        .join(' ') === text.replace(/\s+/gu, ' ');
+      return { explanation: parsed ? explainSearch(parsed) : '', error: '', plain };
+    } catch (error) { return { explanation: '', error: message(error), plain: false }; }
   });
   const target = $derived({ kind: 'search', mode: 'vault', query: query.trim(), matchCase } satisfies BookmarkTarget);
   const bookmarked = $derived(bookmarkIds.has(bookmarkId(target)));
@@ -79,60 +97,50 @@
   });
 
   $effect(() => {
-    if (meaningRequest && meaningRequest.query !== query.trim()) meaningRequest = undefined;
+    if (meaningRequest && !meaningSearch) meaningRequest = undefined;
   });
 
   $effect(() => {
     const text = query.trim();
     const project = vaultKey;
-    const meaning = meaningSearch;
     const excludedFolders = includeHidden ? [] : hiddenFolders;
-    const displayKey = JSON.stringify([project, text, matchCase, sort, excludedFolders, meaning?.model]);
+    const displayKey = JSON.stringify([project, text, matchCase, activeSort, excludedFolders]);
     if (displayedQuery !== displayKey) {
       displayedQuery = displayKey;
       limit = pageSize;
       expanded = new Set();
-      page = empty;
+      keywordPage = empty;
     }
     pagination = undefined;
-    meaningProgress = undefined;
     workerError = '';
     if (!text || search.error) { pending = false; return; }
-    if (meaning && loadingIndex) { pending = true; return; }
-    const options = { query: text, matchCase, sort, limit, offset: 0, excludedFolders };
+    const options = { query: text, matchCase, sort: activeSort, limit: untrack(() => limit), offset: 0, excludedFolders };
     const documents = model.searchCorpus;
     const controller = new AbortController();
     const { signal } = controller;
     pending = true;
     const timer = setTimeout(async () => {
       try {
-        if (meaning) {
-          const ranked = await client.runSemantic(documents, meaning.model, text, excludedFolders, signal,
-            (completed, total) => { meaningProgress = { completed, total }; });
-          if (signal.aborted) return;
-          page = { ...ranked, results: ranked.results.slice(0, options.limit) };
-          pagination = { signal, next: async (current) => ({ ...ranked, results: ranked.results.slice(0, current.results.length + pageSize) }) };
-        } else {
-          const field = options.sort.startsWith('modified-') ? 'modifiedAt' : 'createdAt';
-          const dates = dateSearchSort(options.sort)
-            ? (await model.searchDatedCorpus(documents, signal)).flatMap((document) => {
-              const date = document[field];
-              return date === undefined ? [] : [[document.path, date] as const];
-            })
-            : undefined;
-          const request = { ...options, dates };
-          const first = await client.run(documents, request, signal);
-          if (signal.aborted) return;
-          page = first;
-          pagination = { signal, next: async (current) => {
-            const offset = current.results.length;
-            if (current.ranking !== undefined) {
-              const results = await client.nextPage(current.ranking, offset, pageSize, signal);
-              if (results) return { ...current, results: [...current.results, ...results] };
-            }
-            return client.run(documents, { ...request, limit: offset + pageSize }, signal);
-          } };
-        }
+        const field = options.sort.startsWith('modified-') ? 'modifiedAt' : 'createdAt';
+        const dates = dateSearchSort(options.sort)
+          ? (await model.searchDatedCorpus(documents, signal)).flatMap((document) => {
+            const date = document[field];
+            return date === undefined ? [] : [[document.path, date] as const];
+          })
+          : undefined;
+        const request = { ...options, dates };
+        const first = await client.run(documents, request, signal);
+        if (signal.aborted) return;
+        keywordPage = first;
+        pagination = { signal, next: async (current) => {
+          const offset = current.results.length;
+          if (offset >= current.paths.length) return current;
+          if (current.ranking !== undefined) {
+            const results = await client.nextPage(current.ranking, offset, pageSize, signal);
+            if (results) return { ...current, results: [...current.results, ...results] };
+          }
+          return client.run(documents, { ...request, limit: offset + pageSize }, signal);
+        } };
       } catch (error) {
         if (!controller.signal.aborted) workerError = message(error);
       } finally {
@@ -142,16 +150,35 @@
     return () => { clearTimeout(timer); controller.abort(); };
   });
 
+  $effect(() => {
+    const meaning = meaningSearch;
+    meaningPage = undefined;
+    meaningError = '';
+    meaningProgress = undefined;
+    meaningPending = Boolean(meaning);
+    if (!meaning || loadingIndex) return;
+    const documents = model.searchCorpus;
+    const excludedFolders = includeHidden ? [] : hiddenFolders;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void client.runSemantic(documents, meaning.project, meaning.model, meaning.query, excludedFolders, signal,
+      (completed, total) => { meaningProgress = { completed, total }; })
+      .then((ranked) => { if (!signal.aborted) meaningPage = ranked; })
+      .catch((error) => { if (!signal.aborted) meaningError = message(error); })
+      .finally(() => { if (!signal.aborted) meaningPending = false; });
+    return () => controller.abort();
+  });
+
   async function showMoreFiles() {
     const session = pagination;
     if (!session || pending || session.signal.aborted) return;
-    const current = page;
+    const current = keywordPage;
     pending = true;
     try {
       const next = await session.next(current);
       if (session.signal.aborted) return;
-      limit = current.results.length + pageSize;
-      page = next;
+      limit += pageSize;
+      keywordPage = next;
     } catch (error) {
       if (!session.signal.aborted) workerError = message(error);
     } finally {
@@ -170,8 +197,8 @@
   function searchByMeaning() {
     const text = query.trim();
     const model = embeddingModel.trim();
-    if (!text || !model) return;
-    meaningRequest = { query: text, model };
+    if (!vaultKey || !search.plain || !model || matchCase) return;
+    meaningRequest = { project: vaultKey, query: text, model };
   }
 
   function open(path: string, match?: SearchMatch) {
@@ -307,10 +334,11 @@
        <summary>{t('Local semantic search')}</summary>
       <label class="embedding-model">{t('Ollama model')} <input bind:value={embeddingModel} maxlength="120" spellcheck="false" /></label>
       <div class="semantic-actions">
-        <button class="secondary" disabled={!query.trim() || !embeddingModel.trim() || Boolean(meaningSearch && pending)}
-          onclick={searchByMeaning}>{t('Search by meaning')}</button>
+         <button class="secondary" disabled={!search.plain || matchCase || !embeddingModel.trim() || meaningPending}
+           onclick={searchByMeaning}>{t('Search keywords and meaning')}</button>
         {#if meaningSearch}<button class="secondary" onclick={() => meaningRequest = undefined}>{t('Return to keywords')}</button>{/if}
-      </div>
+       </div>
+       <p>{t('Use plain words with Match case off to include meaning matches.')}</p>
     </details>
   {/if}
 
@@ -321,9 +349,8 @@
   {:else if query.trim()}
     <div class="search-summary">
       <p class="muted summary" role="status">
-        {#if pending && meaningProgress}{t('Embedding {completed} of {total} passages…', meaningProgress)}
-        {:else if pending && !page.paths.length}{meaningSearch ? t('Searching by meaning…') : t('Searching…')}
-        {:else}{t('{count} {unit}', { count: page.paths.length, unit: page.paths.length === 1 ? t('file') : t('files') })}{#if meaningSearch} {t('by similarity')}{/if}{/if}
+         {#if pending && !page.paths.length}{t('Searching…')}
+         {:else}{t('{count} {unit}', { count: page.paths.length, unit: page.paths.length === 1 ? t('file') : t('files') })}{/if}
         {#if loadingIndex} · {t('Indexing…')}{/if}
       </p>
       {#if page.paths.length}
@@ -331,6 +358,13 @@
           disabled={pending} onclick={copyResults}><Copy size={15} /></button>
       {/if}
     </div>
+    {#if meaningPending}
+      <p class="muted summary" role="status">{meaningProgress
+        ? t('Embedding {completed} of {total} passages…', meaningProgress)
+        : t('Searching by meaning…')}</p>
+    {:else if meaningError}
+      <p class="summary" role="status">{t('Meaning search unavailable: {error}', { error: meaningError })}</p>
+    {/if}
     {#if model.searchIndexMisses}<p class="muted summary">{t('Index skipped {count} {unit}.', { count: model.searchIndexMisses, unit: model.searchIndexMisses === 1 ? t('path') : t('paths') })}</p>{/if}
     {#if model.searchAttachmentsNeedOcr}
       <p class="muted summary">{t('Scanned pages and screenshots need OCR.')}</p>

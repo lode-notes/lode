@@ -85,4 +85,6 @@ path:/^Meetings\// tag:#decision
 
 ## Search by meaning with a local model
 
-On desktop, run Ollama at `127.0.0.1:11434` with an embedding model such as `nomic-embed-text`. Choose **Local semantic search → Search by meaning** to rank up to 100 files by passage similarity. Lode sends the query and passages to local Ollama and keeps embeddings in memory while the project is open.
+On desktop, run Ollama at `127.0.0.1:11434` with an embedding model such as `nomic-embed-text`. Enter a plain-text query with **Match case** off, then choose **Local semantic search → Search keywords and meaning**. Project Search shows filename and keyword matches while Ollama works, then adds up to 100 meaning matches to the same relevance-ranked list. If Ollama is unavailable, keyword results stay usable. Use regular Project Search for filters, quoted phrases, and other query syntax.
+
+Lode stores a bounded cache of passage embeddings in its local app data. When you reopen a project, it reuses cached embeddings for unchanged passages and the same installed model version. Only missing passages need to be embedded again. The cache does not travel with the project.
