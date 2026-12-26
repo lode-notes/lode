@@ -34,3 +34,25 @@ Under **Settings → Backups**, set a schedule and copy limit for saved notes. D
 The schedule starts with the first saved change while the project is open. Drafts and external edits have separate recovery entries.
 
 For attachments or disk failure, keep a [separate copy of the project folder](../start/projects.md#back-up-notes-and-preferences-separately).
+
+## Copy project backups off-device with rclone
+
+Use your [rclone installation and a configured remote](https://rclone.org/docs/#configure). Run **Export project archive** in Lode and save a ZIP with a new name each time, such as `Notes-2026-12-26.zip`. If you use scheduled project ZIP backups, point rclone at the project's ZIP folder instead. Keep the ZIP folder outside the project.
+
+Replace `./Notes ZIPs` with the local folder containing the ZIPs and `myremote:Lode Backups/Notes` with a dedicated folder on your remote. Run the first command to preview the upload, then run the second to copy:
+
+```sh
+rclone copy "./Notes ZIPs" "myremote:Lode Backups/Notes" --include "*.zip" --immutable --dry-run
+rclone copy "./Notes ZIPs" "myremote:Lode Backups/Notes" --include "*.zip" --immutable
+```
+
+`copy` leaves older remote ZIPs in place, even after Lode prunes local copies. `--immutable` refuses to overwrite a changed ZIP with the same name. Use the second command in Task Scheduler or a cron job to automate uploads. Schedule it after Lode has time to finish the ZIP, use an absolute local path, and check that the scheduled job runs under an account that can access the rclone config. Review the remote periodically so old backups don't fill your storage. Use an [rclone crypt remote](https://rclone.org/crypt/) if you want the ZIPs encrypted before upload.
+
+To test a restore, list the remote ZIPs and download one by its exact name into a separate local folder:
+
+```sh
+rclone lsf "myremote:Lode Backups/Notes" --files-only
+rclone copyto "myremote:Lode Backups/Notes/Notes-2026-12-26.zip" "./Lode Restore/Notes-2026-12-26.zip" --immutable
+```
+
+Unzip it into a new folder, open that folder in Lode, and check a note and an attachment.

@@ -104,3 +104,5 @@ Check transfer status and errors in Syncthing. If both desktops edit the same no
 | Previous versions and drafts | Recover a copy in [File Recovery](../notes/file-recovery.md) |
 
 A settings export doesn't include notes or attachments.
+
+To keep a copy off this computer, see [Copy project backups off-device with rclone](../notes/file-recovery.md#copy-project-backups-off-device-with-rclone).
