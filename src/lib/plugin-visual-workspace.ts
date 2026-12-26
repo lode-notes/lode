@@ -44,12 +44,12 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
     watchGraph: (listen: (snapshot: GraphIndex) => void) => watch(() => {
       const indexing = model.indexing;
       const paths = indexing ? [] : model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
-      const notes = indexing ? [] : model.graphNotes();
-      const links = new Map(notes.map(({ path, links }) => [path, links]));
+      const documents = indexing ? [] : model.graphDocuments();
+      const links = new Map(documents.map(({ path, links }) => [path, links]));
       return {
         indexing, busy: model.busy, missed: model.indexMisses,
         build: (operation: AbortSignal) => withPluginSignal(signal, operation, (live) =>
-          buildProjectGraph(paths, notes, (path) => links.get(path) ?? [], live)),
+          buildProjectGraph(paths, documents, (path) => links.get(path) ?? [], live)),
       };
     }, listen),
     watchAppearance: (listen: (value: GraphAppearance) => void) => watch(appearance, listen),

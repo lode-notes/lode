@@ -433,6 +433,12 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     await base.getByRole('searchbox', { name: 'Search base results' }).clear();
     await base.getByRole('button', { name: 'Add view', exact: true }).click();
     await base.getByLabel('View name').fill('Board');
+    await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
+    await page.getByRole('tab', { name: 'Backlinks', exact: true }).click();
+    await page.locator('.link-occurrence').filter({ hasText: 'Planning.canvas' }).click();
+    await page.getByRole('tab', { name: 'Planning.canvas', exact: true, selected: true }).waitFor();
+    await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
+
     await base.getByRole('combobox', { name: /^Layout/ }).selectOption('kanban');
     await base.getByLabel('Group by', { exact: true }).fill('note.status');
     await base.getByRole('button', { name: 'Save view', exact: true }).click();

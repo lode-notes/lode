@@ -27,6 +27,8 @@ Use the toolbar to add text cards, file cards, web links, or groups. Drag a card
 
 Run **Open project graph** for the whole project or **Open local graph map** for the current note. Select a node to see its links. **Hops** sets the local graph's depth. **Color groups** takes [Project Search queries](../notes/search.md#search-syntax-by-example).
 
+Enable **Attachments** to see Canvas boards and their links in the graph. A note's **Backlinks** panel lists each board that references it through a file card or a link in a text card. Select a board there to open it.
+
 Approved plugins can add node colors and layouts under **Graph layout**. Plugin node colors override color groups. See the [plugin compatibility matrix](../settings/plugin-compatibility.md).
 
 The graph toolbar shows **WebGL** when the accelerated renderer is active and **Canvas 2D** when using the fallback. Lode tries WebGL by default when the device and webview support it.

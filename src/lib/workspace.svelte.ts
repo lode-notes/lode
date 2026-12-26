@@ -23,7 +23,7 @@ import { NoteLinkIndex } from './note-link-index';
 import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
 import { collectTagSchemas } from './tag-schemas';
-import { canvasByteLimit, parseCanvas } from './json-canvas';
+import { canvasByteLimit } from './json-canvas';
 import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder, portableFolder, portableProjectPath, projectLinkTarget, safeRelative } from './paths';
 import type { VaultLink } from './paths';
 import { resolveLinkedProjectNote } from './project-links';
@@ -66,7 +66,7 @@ interface IndexedNote extends Omit<NoteAnalysis, 'outline'> {
   version?: string;
 }
 
-type IndexedCanvas = Pick<IndexedNote, 'source' | 'tags' | 'aliases' | 'version'>;
+type IndexedCanvas = Pick<IndexedNote, 'source' | 'tags' | 'aliases' | 'links' | 'version'>;
 type FileMetadata = Awaited<ReturnType<DesktopVault['noteStamp']>>;
 
 interface IndexedTag { name: string; paths: string[] }
@@ -770,10 +770,13 @@ export class Workspace {
     return this.cachedWikiCatalog = { files, aliases, resolver };
   });
   readonly resolver = $derived(this.wikiCatalog.resolver);
+  private readonly canvasLinkSources = $derived.by(() => [...this.canvasIndex]
+    .filter(([path]) => this.wikiFiles.paths.has(path))
+    .map(([path, { links }]) => ({ path, links })));
   // Keep unsaved text out of the project-wide snapshot so typing only invalidates the draft links.
   private readonly savedLinkSources = $derived.by(() => {
     const notes = this.notes.map(({ path }) => ({ path, links: this.index.get(path)?.links ?? [] }));
-    return { notes, order: new Map(notes.map(({ path }, index) => [path, index])), resolver: this.resolver };
+    return { sources: [...notes, ...this.canvasLinkSources], order: new Map(notes.map(({ path }, index) => [path, index])), resolver: this.resolver };
   });
   private savedLinkBuild?: { source: Workspace['savedLinkSources']; result: Promise<NoteLinkIndex> };
   private readonly draftLinks = $derived.by(() => {
@@ -1226,6 +1229,7 @@ export class Workspace {
     const listed = this.entries;
     const files = listed.filter(({ path, kind }) => kind !== 'folder' && paths.has(path));
     const current = () => !signal.aborted && this.vault === vault && !this.busy && this.entries === listed;
+    const canvases = files.filter(({ path }) => isCanvas(path));
     for (let offset = 0; offset < files.length; offset += 6) {
       if (!current()) return false;
       const updated = await Promise.all(files.slice(offset, offset + 6).map(async ({ path, kind }) => {
@@ -1245,6 +1249,11 @@ export class Workspace {
       if (!current()) return false;
       this.fileMetadataRevision++;
       if (updated.includes(false)) return false;
+    }
+    if (canvases.length && current()) {
+      for (const { path } of canvases) this.canvasIndex.delete(path);
+      this.canvasChange++;
+      this.startIndex(vault, this.indexMisses);
     }
     return true;
   }
@@ -1439,8 +1448,16 @@ export class Workspace {
           // A shared read may have started before the metadata lookup.
           const version = this.noteReads.get(vault)?.has(path) ? undefined : metadata?.key;
           try {
-            const text = note ? await this.readNoteForWorkspace(vault, path) : await this.readCanvasText(vault, path);
-            const source = editorText(text);
+            if (!note) {
+              const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
+              await waitForNavigation();
+              if (!currentFile()) return;
+              const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+              const analysis = await this.noteAnalysis.analyzeCanvas(raw, this.pluginMarkdownSyntax);
+              if (currentFile()) this.canvasIndex.set(path, { ...analysis, version });
+              return;
+            }
+            const source = editorText(await this.readNoteForWorkspace(vault, path));
             await waitForNavigation();
             if (!currentFile()) return;
             const latest = indexed();
@@ -1450,8 +1467,7 @@ export class Workspace {
             }
             const analysis = await this.noteAnalysis.analyze(source, this.pluginMarkdownSyntax);
             if (!currentFile()) return;
-            if (note) this.setIndexedNote(path, { source, text: source.toLowerCase(), version, ...analysis });
-            else this.canvasIndex.set(path, { source, tags: analysis.tags, aliases: [], version });
+            this.setIndexedNote(path, { source, text: source.toLowerCase(), version, ...analysis });
           } catch {
             if (!currentFile()) return;
             if (note) {
@@ -1471,12 +1487,6 @@ export class Workspace {
       this.scanningIndex = this.recheckingIndex = false;
       if (recheck) this.fileMetadataRevision++;
     });
-  }
-
-  private async readCanvasText(vault: DesktopVault, path: string) {
-    const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
-    const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    return [...nodes, ...edges].map((item) => 'text' in item ? item.text : item.label).filter(Boolean).join('\n\n');
   }
 
   indexNote(path: string, text: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
@@ -1705,12 +1715,13 @@ export class Workspace {
     return (document ? document.analysis : this.index.get(path))?.links ?? [];
   }
 
-  graphNotes() {
-    return this.notes.map(({ path }) => {
+  graphDocuments() {
+    const notes = this.notes.map(({ path }) => {
       const document = this.documents.get(path);
       const metadata = document ? document.analysis : this.index.get(path);
       return { path, links: metadata?.links ?? [], tags: metadata?.tags, aliases: metadata?.aliases };
     });
+    return [...notes, ...this.canvasLinkSources];
   }
 
   auditNotes(kind: NoteAudit) {
@@ -1747,7 +1758,7 @@ export class Workspace {
   private async buildNoteLinkIndex(source: Workspace['savedLinkSources']) {
     const links = new NoteLinkIndex(source.resolver);
     let started = performance.now();
-    for (const { path, links: outgoing } of source.notes) {
+    for (const { path, links: outgoing } of source.sources) {
       links.add(path, outgoing);
       if (performance.now() - started > 12) {
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1791,21 +1802,23 @@ export class Workspace {
     return { neighbors, truncated: paths.length > limit, skipped };
   }
 
-  async incomingLinks(path: string, signal: AbortSignal, block?: string): Promise<OccurrenceScan<LinkOccurrence>> {
+  async incomingLinks(path: string, signal: AbortSignal, block?: string): Promise<OccurrenceScan<LinkOccurrence> & { canvases: string[] }> {
     const vault = this.vault;
     const { linkOccurrences } = await import('./note-links');
-    if (signal.aborted || vault !== this.vault) return { results: [], skipped: this.indexMisses };
+    if (signal.aborted || vault !== this.vault) return { results: [], canvases: [], skipped: this.indexMisses };
     const index = await this.resolvedNoteLinks(signal);
-    if (!index || signal.aborted) return { results: [], skipped: this.indexMisses };
+    if (!index || signal.aborted) return { results: [], canvases: [], skipped: this.indexMisses };
     const { saved, drafts, order, resolver } = index;
     const pointsHere = (source: string, link: VaultLink) => (block === undefined || linkFragment(link.target) === `^${block}`)
       && resolver.resolve(source, link) === path;
     // Inspect open drafts even when their parsed metadata omits a link that has a source range.
-    const paths = [...new Set([...(saved.sources(path, block) ?? []), ...drafts.outgoing.keys()])]
+    const sources = saved.sources(path, block) ?? [];
+    const paths = [...new Set([...sources, ...drafts.outgoing.keys()])]
       .filter((source) => (source !== path || block !== undefined) && order.has(source))
       .sort((a, b) => order.get(a)! - order.get(b)!);
-    return this.scanOccurrences(paths, signal, (source, text) =>
+    const scan = await this.scanOccurrences(paths, signal, (source, text) =>
       linkOccurrences(source, text, (link) => pointsHere(source, link), block !== undefined));
+    return { ...scan, canvases: [...sources].filter(isCanvas).sort(), skipped: scan.skipped + this.canvasIndexMisses };
   }
 
   async outgoingLinks(path: string, signal: AbortSignal): Promise<OutgoingOccurrence[]> {
@@ -2027,7 +2040,7 @@ export class Workspace {
       check();
       const path = await vault.importAttachment(folder, name, file, check);
       this.addImportedFile(path, vault);
-      if (isMarkdown(path)) this.startIndex(vault, this.indexMisses);
+      if (isMarkdown(path) || isCanvas(path)) this.startIndex(vault, this.indexMisses);
       return path;
     });
   }
@@ -2681,6 +2694,7 @@ export class Workspace {
     for (const { path, kind } of archiveEntries) {
       if (!restoring) this.removeDocument(path);
       this.removeIndexedNote(path);
+      this.canvasIndex.delete(path);
       this.forgetFileMetadata(path);
       if (!restoring && kind === 'note') this.onPluginEvent?.(vault, { type: 'note-trash', path });
       else if (!restoring) this.onPluginFileChange?.(vault, { operation: 'trash', path, kind });
@@ -2760,12 +2774,12 @@ export class Workspace {
         this.attachmentIndex.delete(stream.path);
         this.pluginDiskStamps.delete(stream.path);
         if (isBase(stream.path)) this.bumpBase(stream.path);
-        if (isCanvas(stream.path)) {
-          this.canvasIndex.delete(stream.path);
-          this.canvasChange++;
-          this.startIndex(vault, this.indexMisses);
-        }
         this.entries = [...this.entries];
+      }
+      if (isCanvas(stream.path)) {
+        this.canvasIndex.delete(stream.path);
+        this.canvasChange++;
+        this.startIndex(vault, this.indexMisses);
       }
     });
   }
@@ -2786,14 +2800,14 @@ export class Workspace {
     return this.manageNote(note.active, async (vault) => {
       const { markdownFileLink } = await import('./note-relocation');
       const links: string[] = [];
-      let importedNotes = false;
+      let importedIndexableFile = false;
       let problem = '';
       const destination = await vault.prepareProjectFolder(folder);
       for (const { name, file } of files) {
         try {
           const path = await vault.importAttachment(destination, name, file);
           this.addImportedFile(path, vault);
-          importedNotes ||= isMarkdown(path);
+          importedIndexableFile ||= isMarkdown(path) || isCanvas(path);
           const link = markdownFileLink(note.active, path, fileName(path));
           links.push(imageType(path) ? `!${link}` : link);
         } catch (error) {
@@ -2806,7 +2820,7 @@ export class Workspace {
         if (!insert?.(markdown)) note.change(note.draft + attachmentBlock(markdown, note.draft, ''));
         if (!(await note.flush())) problem = `${problem ? problem + ' ' : ''}The attachment links are in your unsaved draft.`;
       }
-      if (importedNotes) this.startIndex(vault, this.indexMisses);
+      if (importedIndexableFile) this.startIndex(vault, this.indexMisses);
       return { count: links.length, problem };
     });
   }

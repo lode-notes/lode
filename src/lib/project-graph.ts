@@ -1,5 +1,5 @@
 import { tagKey } from './note-tags';
-import { fileName, isMarkdown, LinkResolver, noteTitle } from './paths';
+import { fileName, isCanvas, isMarkdown, LinkResolver, noteTitle } from './paths';
 import type { VaultLink } from './paths';
 import type { SearchDocument } from './vault-search';
 import type { PluginGraphExtensions } from '@lode/plugin-sdk';
@@ -39,13 +39,15 @@ export async function buildProjectGraph(paths: readonly string[], documents: rea
 
   let sliceStarted = performance.now();
   for (const path of paths) {
-    if (isMarkdown(path)) {
+    if (isMarkdown(path) || isCanvas(path)) {
       const targets = new Set<string>();
       for (const link of links(path)) {
         const target = resolver.resolve(path, link);
         if (target && target !== path && nodes.has(target)) targets.add(target);
       }
       for (const target of targets) connect(path, target, true);
+    }
+    if (isMarkdown(path)) {
       const tags = new Set<string>();
       for (const tag of metadata.get(path)?.tags ?? []) {
         const id = 'tag:' + tagKey(tag);

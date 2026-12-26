@@ -6,6 +6,9 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { buildProjectGraph } = await server.ssrLoadModule('/src/lib/project-graph.ts');
+const { runNoteJob } = await server.ssrLoadModule('/src/lib/note-analysis-jobs.ts');
+const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { NoteLinkIndex } = await server.ssrLoadModule('/src/lib/note-link-index.ts');
 
 const signal = new AbortController().signal;
 const files = ['Home.md', 'Work/Plan.md', 'Work/Review.md', 'Elsewhere.md', 'Isolated.md', 'Assets/Chart.png', 'Assets/Unused.pdf'];
@@ -37,4 +40,26 @@ test('the shared graph index resolves aliases, deduplicates links and tags, and 
   assert.equal(graph.nodes.get('tag:study/notes').label, '#Study/Notes');
   assert.equal(graph.neighbors.get('Isolated.md').size, 0);
   await assert.rejects(buildProjectGraph([], [], () => [], AbortSignal.abort()), { name: 'AbortError' });
+});
+
+test('Canvas cards create backlinks and graph edges with the same path and fragment rules', async () => {
+  const board = 'Boards/Plan.canvas';
+  const fileNote = 'Work/Plan #1.md';
+  const textNote = 'Work/Review.md';
+  const paths = [board, fileNote, textNote, 'Boards/Work/Plan #1.md', 'Ignored.md'];
+  const cards = [
+    { type: 'file', file: fileNote, subpath: '#^todo' },
+    { type: 'text', text: '```md\n[[Ignored]]' },
+    { type: 'text', text: '[[Review alias]] · [Review](../Work/Review.md) · [[Missing]]' },
+    { type: 'group', label: '[[Ignored]]' },
+  ];
+  const source = JSON.stringify({ nodes: cards.map((card, i) => ({ ...card, id: `${i}`, x: i, y: 0, width: 10, height: 10 })) });
+  const { analysis: { links } } = runNoteJob({ kind: 'canvas', source });
+  const docs = [{ path: textNote, aliases: ['Review alias'] }];
+  const backlinks = new NoteLinkIndex(new LinkResolver(paths, [[textNote, ['Review alias']]]));
+  backlinks.add(board, links);
+  assert.deepEqual([...backlinks.sources(fileNote, 'todo')], [board]);
+  assert.deepEqual([...backlinks.sources(textNote)], [board]);
+  const graph = await buildProjectGraph(paths, docs, (path) => path === board ? links : [], signal);
+  assert.deepEqual(graph.edges.map(({ from, to }) => [from, to]), [[board, fileNote], [board, textNote]]);
 });

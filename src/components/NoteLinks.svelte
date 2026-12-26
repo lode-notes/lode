@@ -5,6 +5,7 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Link from '@lucide/svelte/icons/link';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import { encodePath } from '../lib/markdown-file-link';
   import { fileName, noteTitle, parentPath } from '../lib/paths';
   import type { VaultLink } from '../lib/paths';
   import { message } from '../lib/workspace.svelte';
@@ -28,11 +29,11 @@
   } = $props();
 
   const pageSize = 30;
-  let limits = $state({ incoming: pageSize, outgoing: pageSize, unresolved: pageSize, mentions: pageSize });
+  let limits = $state({ incoming: pageSize, canvases: pageSize, outgoing: pageSize, unresolved: pageSize, mentions: pageSize });
   let refresh = $state(0);
   let loading = $state(true);
   let error = $state('');
-  let incoming = $state.raw<OccurrenceScan<NoteOccurrence>>({ results: [], skipped: 0 });
+  let incoming = $state.raw<Awaited<ReturnType<Workspace['incomingLinks']>>>({ results: [], canvases: [], skipped: 0 });
   let outgoing = $state.raw<OutgoingOccurrence[]>([]);
   const resolved = $derived(outgoing.filter(({ destination, external, project }) => destination || external || project));
   const unresolved = $derived(outgoing.filter(({ destination, external, project }) => !destination && !external && !project));
@@ -49,6 +50,7 @@
     refresh;
     const selected = path;
     const view = mode;
+    if (view === 'backlinks') model.entries;
     const fragment = block;
     loading = true;
     error = '';
@@ -189,7 +191,24 @@
 {:else if mode === 'backlinks'}
   {#if mentionResult}<h3 class="link-group-title">{t("Backlinks")}</h3>{/if}
   {#if incoming.results.length}{@render rows(incoming.results, 'incoming')}
-  {:else}<p class="panel-empty">{t("No backlinks.")}</p>{/if}
+  {:else if !incoming.canvases.length}<p class="panel-empty">{t("No backlinks.")}</p>{/if}
+  {#if incoming.canvases.length}
+    <h3 class="link-group-title">{t('Canvas backlinks')}</h3>
+    <div class="backlink-list">
+      {#each incoming.canvases.slice(0, limits.canvases) as canvas (canvas)}
+        <div class="link-result">
+          <button class="backlink link-occurrence" {disabled} title={canvas}
+            onclick={() => onnavigate({ target: '/' + encodePath(canvas), wiki: false })}
+            oncontextmenu={(event) => openContextMenu(event)}>
+            <span><strong>{fileName(canvas)}</strong><small>{parentPath(canvas) || t('Project root')}</small></span>
+          </button>
+        </div>
+      {/each}
+      {#if incoming.canvases.length > limits.canvases}
+        <button class="secondary link-more" onclick={() => limits.canvases += pageSize}>{t("Show more (")}{incoming.canvases.length - limits.canvases})</button>
+      {/if}
+    </div>
+  {/if}
   {#if incoming.skipped}<p class="panel-empty">{t("Some project items could not be checked.")}</p>{/if}
 {:else}
   <h3 class="link-group-title">{t('Outgoing links')}</h3>

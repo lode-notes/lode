@@ -50,6 +50,10 @@ export class NoteAnalysisClient {
     return (await this.run({ kind: 'analyze', source, syntax })).analysis;
   }
 
+  async analyzeCanvas(source: string, syntax: readonly MarkdownSyntaxRule[]) {
+    return (await this.run({ kind: 'canvas', source, syntax })).analysis;
+  }
+
   async footnotes(source: string, syntax: readonly MarkdownSyntaxRule[]) {
     if (!source.includes('[^') && !source.includes('^[')) return [];
     return (await this.run({ kind: 'footnotes', source, syntax })).notes;
