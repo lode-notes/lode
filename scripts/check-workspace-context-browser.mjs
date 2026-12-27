@@ -2721,6 +2721,45 @@ test('Ctrl+K ranks, previews, and acts on scoped results and file selections', {
   await note('Paste to Markdown').getByText('Archive', { exact: true }).waitFor();
 }));
 
+test('project address bar opens files and jumps to parent and sibling folders', { timeout: 60000 }, () => withApp(async (page) => {
+  const files = page.locator('#panel-files');
+  const go = files.getByRole('combobox', { name: 'Go to project path' });
+  const siblings = files.getByRole('combobox', { name: 'Jump to sibling folder' });
+  const crumbs = files.getByRole('navigation', { name: 'Project path' });
+  const option = (name) => files.getByRole('option', { name, exact: true });
+
+  await runPaletteCommand(page, 'Search project');
+  await files.waitFor({ state: 'hidden' });
+  await runPaletteCommand(page, 'Go to project path');
+  await go.waitFor();
+  await page.locator('#panel-files input:focus').waitFor();
+  await go.fill('../outside');
+  await files.getByRole('status').getByText('No matching project paths.').waitFor();
+  await go.fill('writing\\Wiki');
+  await option('/Writing/Wiki links.md').waitFor();
+  await go.press('ArrowDown');
+  assert.equal(await option('/Writing/Wiki links.md').getAttribute('aria-selected'), 'true');
+  await go.press('Enter');
+  await page.locator('.document-pane[data-active] [data-note-path="Writing/Wiki links.md"]').waitFor();
+  await crumbs.getByRole('button', { name: 'Writing' }).click();
+  await files.locator('[data-tree-path="Writing"][data-revealed]:focus').waitFor();
+
+  await runPaletteCommand(page, 'Jump to sibling folder');
+  await siblings.waitFor();
+  await option('/Archive/').waitFor();
+  assert.equal(await files.getByRole('option').count(), 1);
+  await siblings.fill('Arc');
+  await option('/Archive/').click();
+  await files.locator('[data-tree-path="Archive"][data-revealed]:focus').waitFor();
+  await crumbs.getByRole('button', { name: 'Archive' }).waitFor();
+  await crumbs.getByRole('button', { name: 'Sample project' }).click();
+  await files.locator('.tree-root:focus').waitFor();
+
+  await files.getByRole('button', { name: 'Go to project path' }).click();
+  await go.press('Escape');
+  await files.getByRole('button', { name: 'Go to project path' }).and(files.locator(':focus')).waitFor();
+}));
+
 test('Ctrl+K manages workspace tabs and layout', { timeout: 60000 }, () => withApp(async (page) => {
   const input = page.getByRole('combobox', { name: 'Search the command palette' });
   const option = (title) => page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });

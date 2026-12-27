@@ -169,6 +169,7 @@
   import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
+  import ProjectPathBar from './components/ProjectPathBar.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import EmojiPicker from './components/EmojiPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
@@ -569,6 +570,7 @@
   let vaultSearchMatchCase = $state(false);
   let findReplaceTarget = $state.raw<{ pane: number; note?: NoteDocument; text: string; startAt: number; vault: typeof model.vault }>();
   let vaultSearch = $state.raw<ReturnType<typeof VaultSearch>>();
+  let projectPathBar = $state.raw<ReturnType<typeof ProjectPathBar>>();
   let currentModal = $state<Modal | 'plugin-suggestion' | null>(null);
   let settingsReturn = $state.raw<SettingsLocation>();
   let pluginSuggestion = $state.raw<{ options: PluginSuggestionOptions; finish: (id: string | null) => void }>();
@@ -7163,6 +7165,12 @@
     showPanel('explorer', { ...layout, explorerTab: tab });
   }
 
+  async function goToProjectPath(siblings = false) {
+    showExplorer('files');
+    await tick();
+    await projectPathBar?.start(siblings);
+  }
+
   async function focusEditor() {
     drawer = undefined;
     await tick();
@@ -7928,6 +7936,12 @@
         { id: `close-tabs-${mode}`, title, detail: t("Tabs"), icon: X, keywords: 'close multiple tabs active pane',
           run: async () => { await activateTabs(closeTabs(pane, mode)); } });
     }
+    add((desktop && !vault ? t('Open a local project.') : undefined) ?? panesUnavailable,
+      { id: 'go-to-project-path', title: t('Go to project path'), detail: t('Files'), icon: FolderOpen,
+        keywords: 'address bar autocomplete directory open file', run: () => goToProjectPath() },
+      { id: 'jump-to-sibling-folder', title: t('Jump to sibling folder'), detail: t('Files'), icon: FolderOpen,
+        keywords: 'go to directory next to current folder', run: () => goToProjectPath(true) },
+    );
     add(file ?? (!containingFolderNote ? 'There is no containing folder note.' : undefined),
       { id: 'open-containing-folder-note', title: t("Open containing folder note"), detail: t("Files"), icon: FolderOpen,
         keywords: 'parent directory overview index', run: () => containingFolderNote && selectFromTree(containingFolderNote) });
@@ -8540,9 +8554,9 @@
 
   function revealInFiles(path: string, kind: VaultEntry['kind']) {
     if (hiddenInTree(path)) showHiddenFolders = true;
-    revealFolder = { path: kind === 'folder' ? path : parentPath(path), target: path };
+    revealFolder = { path: kind === 'folder' ? path : parentPath(path), target: path || undefined };
     showExplorer('files');
-    notify(`Revealed ${fileName(path)} in Files`);
+    if (path) notify(`Revealed ${fileName(path)} in Files`);
   }
 
   async function focusFiles(path = activeItem) {
@@ -8557,12 +8571,15 @@
     const entry = model.entries.find(({ path }) => path === activeItem);
     if (!entry || model.busy) return;
     const path = parent ? parentPath(entry.path) : entry.path;
-    if (path) revealInFiles(path, parent ? 'folder' : entry.kind);
-    else {
-      revealFolder = { path: '' };
-      showExplorer('files');
-    }
+    revealInFiles(path, parent ? 'folder' : entry.kind);
     await focusFiles(path);
+  }
+
+  async function openProjectPath(entry: VaultEntry) {
+    if (model.busy) return;
+    if (entry.kind !== 'folder') return selectFromTree(entry);
+    revealInFiles(entry.path, 'folder');
+    await focusFiles(entry.path);
   }
 
   async function paletteLink(entry: PaletteEntry) {
@@ -9084,6 +9101,12 @@
         </div>
         <div id="panel-files" class="sidebar-content files-panel" role="tabpanel"
           aria-labelledby={explorer ? 'tab-files' : undefined} aria-label={explorer ? undefined : explorerLabels.files} hidden={layout.explorerTab !== 'files'}>
+          {#if !desktop || model.vault}
+            {#key vaultKey}
+              <ProjectPathBar bind:this={projectPathBar} entries={model.entries} activePath={activeItem} rootName={projectName}
+                disabled={model.busy} ongo={openProjectPath} />
+            {/key}
+          {/if}
           {#if selectedFiles}
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>{t('Move selected ({count})', { count: selectedFiles.size })}</button>
