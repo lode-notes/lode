@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -56,7 +56,7 @@ fn validate_size(cols: u16, rows: u16) -> Result<(), String> {
 
 fn spawn(
     id: u32,
-    root: &Path,
+    cwd: &Path,
     cols: u16,
     rows: u16,
     engine: (tempfile::TempDir, PathBuf),
@@ -64,7 +64,7 @@ fn spawn(
     let (directory, executable) = engine;
     let mut command = Command::new(&executable);
     command
-        .current_dir(root)
+        .current_dir(cwd)
         .args([cols.to_string(), rows.to_string()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -133,31 +133,61 @@ fn spawn(
     })
 }
 
-fn open(
-    window: &WebviewWindow,
-    root: String,
-    sha256: String,
-    id: u32,
-    cols: u16,
-    rows: u16,
-) -> Result<bool, String> {
-    validate_size(cols, rows)?;
-    let root = PathBuf::from(root);
-    let scope = window.fs_scope();
-    if !root.is_absolute() || !scope.is_allowed(&root) {
+fn working_directory(
+    root: &Path,
+    folder: &Path,
+    is_allowed: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
+    if !root.is_absolute() || !is_allowed(root) {
         return Err("Open a local project before starting a terminal.".into());
     }
     let root = dunce::canonicalize(root).map_err(error)?;
-    if !root.is_dir() || !scope.is_allowed(&root) {
+    if !root.is_dir() || !is_allowed(&root) {
         return Err("Open a local project before starting a terminal.".into());
     }
+    if folder.as_os_str().is_empty() {
+        return Ok(root);
+    }
+    let unavailable = "Choose an existing folder inside the open project.";
+    if !folder
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(unavailable.into());
+    }
+    let target = root.join(folder);
+    if !is_allowed(&target) {
+        return Err(unavailable.into());
+    }
+    let cwd = dunce::canonicalize(target).map_err(|_| unavailable)?;
+    if !cwd.starts_with(&root) || !cwd.is_dir() || !is_allowed(&cwd) {
+        return Err(unavailable.into());
+    }
+    Ok(cwd)
+}
+
+fn open(
+    window: &WebviewWindow,
+    root: &Path,
+    folder: &Path,
+    sha256: &str,
+    id: u32,
+    (cols, rows): (u16, u16),
+) -> Result<bool, String> {
+    validate_size(cols, rows)?;
     if window.label() != "main" && !window.label().starts_with("project-") {
         return Err("Open the terminal from a project window.".into());
     }
+    let scope = window.fs_scope();
+    let resolve = || working_directory(root, folder, |path| scope.is_allowed(path));
+    let cwd = resolve()?;
 
     if !window
         .dialog()
-        .message("Commands you run can access files and programs available to your account.")
+        .message(format!(
+            "Starting folder: {}\n\nCommands you run can access files and programs available to your account.",
+            cwd.display()
+        ))
         .title("Open a local shell?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -169,7 +199,10 @@ fn open(
     {
         return Ok(false);
     }
-    let engine = crate::community::terminal_engine(window.app_handle(), &sha256)?;
+    let engine = crate::community::terminal_engine(window.app_handle(), sha256)?;
+    if resolve()? != cwd {
+        return Err("The starting folder changed. Choose the folder again.".into());
+    }
     let state = window.state::<Terminals>();
     let mut sessions = state.0.lock().unwrap();
     if window.get_webview_window(window.label()).is_none() {
@@ -178,7 +211,7 @@ fn open(
     if sessions.contains_key(window.label()) {
         return Err("This project window already has an open terminal.".into());
     }
-    sessions.insert(window.label().into(), spawn(id, &root, cols, rows, engine)?);
+    sessions.insert(window.label().into(), spawn(id, &cwd, cols, rows, engine)?);
     Ok(true)
 }
 
@@ -186,7 +219,9 @@ fn open(
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Action {
     Open {
-        root: String,
+        root: PathBuf,
+        #[serde(default)]
+        folder: PathBuf,
         sha256: String,
         cols: u16,
         rows: u16,
@@ -213,12 +248,18 @@ pub async fn terminal_session(
         match action {
             Action::Open {
                 root,
+                folder,
                 sha256,
                 cols,
                 rows,
             } => {
                 return Ok(Response::new(vec![u8::from(open(
-                    &window, root, sha256, id, cols, rows,
+                    &window,
+                    &root,
+                    &folder,
+                    &sha256,
+                    id,
+                    (cols, rows),
                 )?)]))
             }
             Action::Read => {
@@ -270,4 +311,52 @@ pub async fn terminal_session(
     })
     .await
     .map_err(error)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn terminal_working_directory_requires_a_scoped_project_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let folder = root.join("Notes & drafts").join("Today's notes");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("note.md"), "").unwrap();
+        let allowed = |path: &Path| path.starts_with(&root);
+
+        assert_eq!(
+            working_directory(&root, Path::new(""), allowed).unwrap(),
+            root
+        );
+        assert_eq!(
+            working_directory(&root, Path::new("Notes & drafts/Today's notes"), allowed).unwrap(),
+            folder
+        );
+        for invalid in [
+            folder.as_path(),
+            Path::new("Notes & drafts/../Notes & drafts"),
+            Path::new("Notes & drafts/Today's notes/note.md"),
+            Path::new("Missing"),
+        ] {
+            assert!(
+                working_directory(&root, invalid, allowed).is_err(),
+                "{invalid:?}"
+            );
+        }
+        assert!(
+            working_directory(&root, Path::new("Notes & drafts"), |path| path == root).is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminal_working_directory_rejects_symlinks_outside_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("outside")).unwrap();
+        assert!(working_directory(root.path(), Path::new("outside"), |_| true).is_err());
+    }
 }

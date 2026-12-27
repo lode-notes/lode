@@ -285,6 +285,7 @@
   const desktopWindow = desktop && !mobileApp;
   const webClipperGuide = '/import-export/web-clipper/';
   const terminalAvailable = desktopWindow && !getCurrentWindow().label.startsWith('note-');
+  const terminalPluginId = 'lode-tools.terminal';
   const audioRecordingAvailable = desktopWindow || (mobileApp && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
   const detachedToken = windowTransferToken(location.hash, 'detached');
   const projectToken = windowTransferToken(location.hash, 'project');
@@ -607,7 +608,7 @@
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
   let showRelationshipGraph = $state(false);
-  let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
+  let terminalTarget = $state.raw<{ root: string; folder?: string; sha256: string; active: () => boolean }>();
   type CommunityPanelSession = {
     title: string;
     active: () => boolean;
@@ -3345,6 +3346,7 @@
         : { label: t('Move tab to other pane'), run: () => moveNoteTab(tab.path, index) },
       ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: t('Sync version history'), run: () => showModal('lode-sync', undefined, tab.path) }] : []),
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: t('Move tab to new window'), run: () => detachNoteTab(tab.path, index) }] : []),
+      ...(!tab.path.startsWith(pluginTabPrefix) && isMarkdown(tab.path) ? terminalHereActions(parentPath(tab.path)) : []),
     ], !tab.path.startsWith(pluginTabPrefix) ? [
       ...fileInfoActions(tab.path), { label: t('Customize icon'), run: () => openProjectIcon(tab.path) },
     ] : [], externalAttachmentActions(tab.path), [
@@ -3630,7 +3632,8 @@
   }
 
   function treeRootContextMenu(event: MouseEvent) {
-    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderSortMenu(''), ...fileInfoActions('', true)], pluginNoteActions('', 'file-tree-root')], '');
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderSortMenu(''), ...fileInfoActions('', true)],
+      terminalHereActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
   function treeSelectionActions(entries: readonly VaultEntry[]): ContextAction[] {
@@ -3654,8 +3657,9 @@
   function treeContextMenu(event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) {
     if (model.busy) return;
     const { path, kind } = entry;
+    const terminal = kind === 'folder' ? terminalHereActions(path) : kind === 'note' ? terminalHereActions(parentPath(path)) : [];
     if (selectedFiles?.has(path)) {
-      sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries)], path);
+      sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries), selectedFiles.size === 1 ? terminal : []], path);
       return;
     }
     const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }, fileBookmarkAction(path, 'folder')]
@@ -3719,7 +3723,7 @@
       }
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? t("Unhide folder") : t("Hide folder"), run: () => toggleHiddenFolder(path) });
-    sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), [...primary, ...terminal],
       [...(folder ? [folderSortMenu(path)] : []), ...treeReorderActions(path)],
       [...fileInfoActions(path, kind === 'folder'), { label: t('Customize icon'), run: () => openProjectIcon(path, kind === 'folder') }],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
@@ -6866,17 +6870,34 @@
     finally { clearTimeout(timer); abort.abort(); }
   }
 
+  function openTerminal(plugin: InstalledPlugin, folder?: string) {
+    const vault = model.vault;
+    if (!terminalAvailable || !vault || vault.synced || model.busy || settingsTransferBusy || currentModal
+        || !plugin.official || plugin.manifest.id !== terminalPluginId) return;
+    const active = () => model.vault === vault && community.hasPermission(plugin, vault.root, 'terminal:open');
+    if (!active()) return;
+    terminalTarget = { root: vault.root, folder, sha256: plugin.sha256, active };
+    return showModal('terminal');
+  }
+
+  function terminalHereActions(folder: string): ContextAction[] {
+    const vault = model.vault;
+    if (!terminalAvailable || !vault || vault.synced || settingsTransferBusy) return [];
+    const plugin = activeCommunity.find(({ official, manifest }) => official && manifest.id === terminalPluginId);
+    return plugin && community.hasPermission(plugin, vault.root, 'terminal:open')
+      ? [{ label: t('Open Terminal Here'), run: () => {
+        if (model.vault === vault) return openTerminal(plugin, folder);
+      } }] : [];
+  }
+
   async function runCommunityCommand(plugin: InstalledPlugin, command: string, target?: PluginTarget, toolbar = false) {
     const vault = model.vault;
     const project = vaultKey;
     if (!vault || !project || model.busy) return;
     const inProject = () => model.vault === vault && community.canRun(plugin, project);
     if (plugin.manifest.permissions.includes('terminal:open')) {
-      const terminalActive = () => model.vault === vault && community.hasPermission(plugin, project, 'terminal:open');
-      if (!terminalAvailable || !plugin.official || plugin.manifest.id !== 'lode-tools.terminal' || command !== 'open'
-          || !terminalActive() || settingsTransferBusy || currentModal) return;
-      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: terminalActive };
-      return showModal('terminal');
+      if (command === 'open') return openTerminal(plugin);
+      return;
     }
     const abort = new AbortController();
     const active = () => !abort.signal.aborted && inProject();
@@ -8129,7 +8150,7 @@
         : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
-        project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
+        (terminal ? localFiles : project) ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
           terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
       addNameable(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
@@ -8143,6 +8164,14 @@
           run: () => openCommunityPanel(installed, panel),
         })),
       );
+      if (terminal && installed.official && installed.manifest.id === terminalPluginId) {
+        addNameable(reason ?? markdown, {
+          id: `community:${terminalPluginId}:open-here`, title: t('Open Terminal Here'),
+          detail: t('Current note folder'), category, icon: TerminalIcon, keywords: 'shell PowerShell working directory',
+          shortcutEligible: community.active(installed, vaultKey),
+          run: () => { if (activePath) return openTerminal(installed, parentPath(activePath)); },
+        });
+      }
     }
     trustedPlugins.commandRevision;
     if (trustedPlugins.commands.length) {
@@ -8365,7 +8394,7 @@
   const shortcutsByKey = $derived(shortcutMap(keyboard, additionalShortcuts));
   const pluginHotkeyScopes = { editor: 'Markdown editor', reading: 'Reading view', 'file-tree': 'Files', workspace: 'Workspace' };
   const contextualPluginShortcuts = $derived([
-    ...(paletteCommands.some(({ id, unavailable }) => id === 'community:lode-tools.terminal:open' && !unavailable)
+    ...(paletteCommands.some(({ id, unavailable }) => id === `community:${terminalPluginId}:open` && !unavailable)
       ? [{ title: 'Close Project Terminal', group: 'Project Terminal', keys: ['Shift+Escape'] }] : []),
     ...trustedPlugins.hotkeys.map(({ key, scope, pluginName }) => ({
       title: pluginName, group: typeof scope === 'object' ? `Plugin view · ${scope.view.slice(scope.view.lastIndexOf('/') + 1)}` : pluginHotkeyScopes[scope],
@@ -10098,7 +10127,7 @@
       <p class="modal-form muted" role="status">{t("Opening Project Terminal…")}</p>
     {:then { default: ProjectTerminal }}
       {#key terminalTarget}
-        <ProjectTerminal root={terminalTarget.root} sha256={terminalTarget.sha256} oncancel={closeModal} />
+        <ProjectTerminal root={terminalTarget.root} folder={terminalTarget.folder} sha256={terminalTarget.sha256} oncancel={closeModal} />
       {/key}
     {:catch}
       <p class="modal-error" role="alert">{t("Could not open Project Terminal.")}</p>

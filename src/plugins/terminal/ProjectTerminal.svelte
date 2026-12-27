@@ -11,12 +11,12 @@
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
 
-  type Action = { kind: 'open'; root: string; sha256: string; cols: number; rows: number }
+  type Action = { kind: 'open'; root: string; folder?: string; sha256: string; cols: number; rows: number }
     | { kind: 'write'; data: string }
     | { kind: 'resize'; cols: number; rows: number }
     | { kind: 'read' | 'close' };
 
-  let { root, sha256, oncancel }: { root: string; sha256: string; oncancel: () => void } = $props();
+  let { root, folder, sha256, oncancel }: { root: string; folder?: string; sha256: string; oncancel: () => void } = $props();
   let host: HTMLElement;
   let status = $state('Waiting for shell confirmation…');
   let failure = $state('');
@@ -65,7 +65,7 @@
     const opened = previousClose.then(async () => {
       if (disposed) return false;
       fit.fit();
-      const response = await request({ kind: 'open', root, sha256, cols: terminal.cols, rows: terminal.rows });
+      const response = await request({ kind: 'open', root, folder, sha256, cols: terminal.cols, rows: terminal.rows });
       return new Uint8Array(response)[0] === 1;
     });
     void opened.then(async (accepted) => {

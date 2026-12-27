@@ -58,7 +58,10 @@ if (spreadsheetPackage) {
 
 for (const mobile of [false, true]) {
   test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
-    const server = await createServer({ server: { port: 0, strictPort: false } });
+    const server = await createServer({
+      optimizeDeps: { include: mobile ? [] : ['@xterm/xterm', '@xterm/addon-fit'] },
+      server: { port: 0, strictPort: false },
+    });
     let browser;
     try {
       await server.listen();
@@ -74,6 +77,11 @@ for (const mobile of [false, true]) {
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
         const directories = new Set([root]);
+        if (!mobile) {
+          directories.add(`${root}/Shell & notes`);
+          directories.add(`${root}/Shell & notes/Nested`);
+          files.set(`${root}/Shell & notes/Nested/Terminal note.md`, encoder.encode('# Terminal note\n'));
+        }
         if (aiPackage && !mobile) {
           for (const folder of ['Research', 'Research/Interviews', 'Research archive', 'Templates']) directories.add(`${root}/${folder}`);
           localStorage.setItem('lode.built-in-settings.v1.' + JSON.stringify([root, 'journal']), JSON.stringify({
@@ -148,7 +156,7 @@ for (const mobile of [false, true]) {
         }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], models: ['local-model:latest'], updateChartFile,
+        const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], terminalOpens: [], models: ['local-model:latest'], updateChartFile,
           updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)],
           readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)),
           hasProjectNote: (path) => files.has(`${root}/${path}`), mcpProject: null };
@@ -174,6 +182,10 @@ for (const mobile of [false, true]) {
             switch (command) {
               case 'mobile_projects': return args.action.type === 'list' ? ['Review fixture'] : root;
               case 'select_project_folder': return root;
+              case 'terminal_session':
+                if (args.action.kind !== 'open') throw new Error('Expected terminal launch only');
+                fixture.terminalOpens.push(args.action);
+                return Uint8Array.of(0).buffer; // Simulate canceling the native confirmation.
               case 'mcp_workspace':
                 if (args.project && (args.project !== root || args.owner !== ai?.sha256)) throw new Error('Expected the project and its active Lode AI release');
                 if (fixture.mcpProject !== args.project) mcpSharing = null;
@@ -950,6 +962,14 @@ for (const mobile of [false, true]) {
         assert.equal(await terminalCommand.getAttribute('aria-disabled'), 'true');
         assert.match(await terminalCommand.innerText(), /Allow terminal access for this project/);
         await page.keyboard.press('Escape');
+        assert.equal(await (await findCommand('Open Terminal Here')).getAttribute('aria-disabled'), 'true');
+        await page.keyboard.press('Escape');
+        const folder = page.locator('[data-tree-path="Shell & notes"]');
+        const terminalHere = page.getByRole('menuitem', { name: 'Open Terminal Here', exact: true });
+        await folder.click({ button: 'right' });
+        await page.getByRole('menu', { name: 'Context menu' }).waitFor();
+        assert.equal(await terminalHere.count(), 0);
+        await page.keyboard.press('Escape');
         await (await findCommand('Manage plugins')).click();
         await page.getByRole('button', { name: /^Installed/ }).click();
         await page.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Terminal/ }).click();
@@ -957,8 +977,35 @@ for (const mobile of [false, true]) {
         await allowShell.click();
         await allowShell.and(page.locator(':checked')).waitFor();
         await page.getByRole('button', { name: 'Close dialog' }).click();
-        assert.equal(await (await findCommand('Open Project Terminal')).getAttribute('aria-disabled'), null);
-        await page.keyboard.press('Escape');
+        const checkLaunch = async (choose, expectedFolder) => {
+          const before = await page.evaluate(() => window.fixture.terminalOpens.length);
+          await choose();
+          await page.waitForFunction((count) => window.fixture.terminalOpens.length === count + 1, before);
+          const launch = await page.evaluate(() => window.fixture.terminalOpens.at(-1));
+          assert.equal(launch.root, 'C:/Review fixture');
+          assert.equal(launch.folder, expectedFolder);
+          await page.getByRole('dialog', { name: 'Project Terminal' }).waitFor({ state: 'hidden' });
+        };
+        await checkLaunch(async () => (await findCommand('Open Project Terminal')).click(), undefined);
+        await checkLaunch(async () => {
+          await folder.click({ button: 'right' });
+          await terminalHere.click();
+        }, 'Shell & notes');
+        await folder.click();
+        await page.locator('[data-tree-path="Shell & notes/Nested"]').click();
+        const nestedNote = page.locator('[data-tree-path="Shell & notes/Nested/Terminal note.md"]');
+        await checkLaunch(async () => {
+          await nestedNote.click({ button: 'right' });
+          await terminalHere.click();
+        }, 'Shell & notes/Nested');
+        await nestedNote.click();
+        const noteTab = page.getByRole('tab', { name: 'Terminal note', exact: true });
+        await noteTab.waitFor();
+        await checkLaunch(async () => {
+          await noteTab.click({ button: 'right' });
+          await terminalHere.click();
+        }, 'Shell & notes/Nested');
+        await checkLaunch(async () => (await findCommand('Open Terminal Here')).click(), 'Shell & notes/Nested');
       } else {
         await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
       }

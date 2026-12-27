@@ -89,6 +89,8 @@ Project Terminal is in development for Windows, Linux, and macOS. It opens a she
 
 Once released, install it from **Settings → Official plugins**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
 
+Run **Open Terminal Here** from the command palette to start in the current note’s folder. In Files, right-click a note or folder and choose **Open Terminal Here** to use that location. The same action is available from a note tab’s menu. **Open Project Terminal** still starts at the project root.
+
 ## Feature and plugin platform support
 
 | Feature or plugin | Windows, Linux, and macOS | Android and iPhone |
