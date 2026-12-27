@@ -1,4 +1,4 @@
 {
   "identifier": "app.lode.mobile",
-  "bundle": { "fileAssociations": [], "iOS": { "minimumSystemVersion": "16.4" } }
+  "bundle": { "iOS": { "minimumSystemVersion": "16.4" } }
 }

@@ -165,16 +165,10 @@ pub fn portable_profile() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(desktop)]
-pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
+pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
     use tauri::{Emitter, Manager};
 
     let launch_args = args.get(1..).unwrap_or_default();
-    if let Some(path) = crate::loose_file::launch_path(launch_args, std::path::Path::new(&cwd)) {
-        if let Some(window) = launch_window(app).or_else(|| crate::tray::background_window(app)) {
-            crate::loose_file::queue_launch(&window, path);
-        }
-        return;
-    }
     if launch_args.iter().filter(|arg| arg.starts_with("lode://mcp-note/"))
         .filter_map(|arg| reqwest::Url::parse(arg).ok())
         .any(|url| crate::local_mcp::open_citation(app, &url))
@@ -217,7 +211,7 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
 }
 
 #[cfg(desktop)]
-pub(crate) fn launch_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+fn launch_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
     use tauri::Manager;
     let views = app.webview_windows();
     let mut windows = views

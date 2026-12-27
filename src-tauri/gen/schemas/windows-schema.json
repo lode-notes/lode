@@ -2385,12 +2385,6 @@
           "markdownDescription": "Enables the lode_sync_project command without any pre-configured scope."
         },
         {
-          "description": "Enables the loose_file command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-loose-file",
-          "markdownDescription": "Enables the loose_file command without any pre-configured scope."
-        },
-        {
           "description": "Enables the mcp_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mcp-settings",
@@ -2479,12 +2473,6 @@
           "type": "string",
           "const": "allow-save-capture-shortcut",
           "markdownDescription": "Enables the save_capture_shortcut command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the save_loose_file command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-save-loose-file",
-          "markdownDescription": "Enables the save_loose_file command without any pre-configured scope."
         },
         {
           "description": "Enables the save_print_pdf command without any pre-configured scope.",
@@ -2781,12 +2769,6 @@
           "markdownDescription": "Denies the lode_sync_project command without any pre-configured scope."
         },
         {
-          "description": "Denies the loose_file command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-loose-file",
-          "markdownDescription": "Denies the loose_file command without any pre-configured scope."
-        },
-        {
           "description": "Denies the mcp_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-mcp-settings",
@@ -2875,12 +2857,6 @@
           "type": "string",
           "const": "deny-save-capture-shortcut",
           "markdownDescription": "Denies the save_capture_shortcut command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the save_loose_file command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-save-loose-file",
-          "markdownDescription": "Denies the save_loose_file command without any pre-configured scope."
         },
         {
           "description": "Denies the save_print_pdf command without any pre-configured scope.",

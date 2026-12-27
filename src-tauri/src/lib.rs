@@ -13,8 +13,6 @@ mod http;
 mod lode_sync;
 #[cfg(desktop)]
 mod local_mcp;
-#[cfg(desktop)]
-mod loose_file;
 mod media;
 mod mermaid_engine;
 #[cfg(target_os = "android")]
@@ -172,7 +170,6 @@ pub fn run() {
                 #[cfg(desktop)]
                 {
                     window.state::<local_mcp::LocalMcp>().close_window(window.label());
-                    window.state::<loose_file::LooseFiles>().close_window(window.label());
                     window.state::<terminal::Terminals>().close_window(window.label());
                     tray::forget_window(window.app_handle(), window.label());
                 }
@@ -183,7 +180,6 @@ pub fn run() {
         .manage(local_mcp::LocalMcp::default())
         .manage(app_updates::AppUpdates::default())
         .manage(capture::PluginLaunches::from_arguments())
-        .manage(loose_file::LooseFiles::from_arguments())
         .manage(tray::Tray::default())
         .on_menu_event(tray::on_menu_event)
         .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
@@ -255,10 +251,6 @@ pub fn run() {
             app_updates::app_update,
             sample_project::open_sample_project,
             note_save::save_project_text,
-            #[cfg(desktop)]
-            loose_file::loose_file,
-            #[cfg(desktop)]
-            loose_file::save_loose_file,
             project_move::move_project_file,
             #[cfg(mobile)]
             mobile_projects::mobile_projects,
@@ -357,13 +349,6 @@ pub fn run() {
             {
                 use tauri::{Emitter, Manager};
                 match _event {
-                    tauri::RunEvent::Opened { urls } => {
-                        if let Some(window) = capture::launch_window(_app).or_else(|| tray::background_window(_app)) {
-                            for path in urls.iter().filter_map(|url| url.to_file_path().ok()) {
-                                loose_file::queue_launch(&window, path);
-                            }
-                        }
-                    }
                     tauri::RunEvent::Reopen { has_visible_windows: false, .. } => tray::open(_app),
                     tauri::RunEvent::ExitRequested { code: None, api, .. }
                         if !_app.webview_windows().is_empty()
