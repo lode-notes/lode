@@ -15,12 +15,13 @@
   import { message } from '../lib/workspace.svelte';
   import { mobileApp } from '../lib/mobile';
 
-  let { path, vault, match, pdfLink, oncopy, oncontextmenu }: {
+  let { path, vault, match, pdfLink, oncopy, onedit, oncontextmenu }: {
     path: string;
     vault: DesktopVault;
     match?: SearchMatch;
     pdfLink?: PdfDestination;
     oncopy: (markdown: string) => Promise<void>;
+    onedit?: (vault: DesktopVault, path: string, text: string, refresh: () => void) => void;
     oncontextmenu: (event: MouseEvent, actions: ContextAction[]) => void;
   } = $props();
   let url = $state('');
@@ -30,6 +31,7 @@
   let text = $state<string>();
   let textLoading = $state(false);
   let textError = $state('');
+  let textVersion = $state(0);
   let exportStatus = $state('');
   let pane = $state<HTMLDivElement>();
   let player = $state<HTMLMediaElement>();
@@ -68,6 +70,7 @@
   $effect(() => { if (player) seek(player); });
 
   $effect(() => {
+    void textVersion;
     text = undefined;
     textError = '';
     textLoading = textPreview;
@@ -169,6 +172,10 @@
   {#if actionError}<p role="alert">{actionError}</p>{/if}
   {#if exportStatus}<p role="status">{exportStatus}</p>{/if}
   <div class="recovery-actions">
+    {#if onedit && textPreview && text !== undefined && !textLoading && !vault.synced}
+      {@const source = text}
+      <button class="primary" onclick={() => onedit?.(vault, path, source, () => { textVersion += 1; })}>{t('Edit source')}</button>
+    {/if}
     {#if canOpenSystemViewer}
       <button class="primary" onclick={openSystemViewer}><ExternalLink size={16} /> {t('Open in system viewer')}</button>
     {/if}

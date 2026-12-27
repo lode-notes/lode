@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 import { utils, write } from 'xlsx';
 
-test('workbook and text previews render through the project and loose-file viewers', { timeout: 120_000 }, async () => {
+test('workbooks and editable text files open through the project and loose-file viewers', { timeout: 120_000 }, async () => {
   const workbook = utils.book_new();
   const sheet = utils.aoa_to_sheet(Array.from({ length: 20_000 }, (_, index) => [`Item ${index + 1}`]));
   sheet.B1 = { t: 'n', v: 42, f: '6*7' };
@@ -50,6 +50,13 @@ test('workbook and text previews render through the project and loose-file viewe
       let nextHandle = 0;
       const callbacks = new Map();
       let pending;
+      let looseText = inventory;
+      const projectText = (path) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(files.get(path));
+      window.previewFixture = {
+        read: (path) => projectText(`${root}/${path}`),
+        overwrite: (path, text) => files.set(`${root}/${path}`, encode(text)),
+        looseText: () => looseText,
+      };
       const stat = (path) => ({ isFile: files.has(path), isDirectory: path === root, isSymlink: false,
         size: files.get(path)?.length ?? 0, mtime: '2026-01-01T00:00:00Z' });
       window.isTauri = true;
@@ -66,7 +73,7 @@ test('workbook and text previews render through the project and loose-file viewe
             case 'select_project_folder': return root;
             case 'plugin:event|listen':
               if (args.event === 'loose-file-requested') window.openLooseCsv = () => {
-                pending = { kind: 'text', name: 'loose.csv', text: inventory };
+                pending = { kind: 'text', name: 'loose.csv', text: looseText };
                 return callbacks.get(args.handler)({ payload: null });
               };
               return args.handler;
@@ -77,6 +84,16 @@ test('workbook and text previews render through the project and loose-file viewe
                 return next;
               }
               return null;
+            case 'save_project_text': {
+              const previous = projectText(path);
+              if (previous !== args.previous) return previous;
+              files.set(path, encode(args.markdown));
+              return null;
+            }
+            case 'save_loose_file':
+              if (looseText !== args.previous) return false;
+              looseText = args.text;
+              return true;
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:fs|read_dir': return path === root ? [...files.keys()].map((file) => ({ ...stat(file), name: file.slice(root.length + 1) })) : [];
             case 'plugin:fs|exists': return path === root || files.has(path);
@@ -198,12 +215,47 @@ test('workbook and text previews render through the project and loose-file viewe
     await page.getByRole('alert').getByText('This file is not UTF-8 text.').waitFor();
     await page.getByRole('button', { name: 'Save a copy', exact: true }).waitFor();
 
+    const writeSource = async (dialog, text) => {
+      const editor = dialog.getByRole('textbox', { name: 'File contents', exact: true });
+      await editor.focus();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.insertText(text);
+    };
+    await open('inventory.csv');
+    await page.getByRole('button', { name: 'Edit source', exact: true }).click();
+    const projectEdit = page.getByRole('dialog', { name: 'inventory.csv' });
+    await writeSource(projectEdit, 'sku,name,expression\n00017,"Other, large",=1+2\n');
+    await page.keyboard.press('Control+s');
+    await projectEdit.getByText('Saved to the original file.').waitFor();
+    const afterSave = '\ufeffsku,name,expression\r\n00017,"Other, large",=1+2\r\n';
+    assert.equal(await page.evaluate(() => window.previewFixture.read('inventory.csv')), afterSave);
+    const save = projectEdit.getByRole('button', { name: 'Save original', exact: true });
+    assert.equal(await save.isDisabled(), true);
+
+    // Undo still works after save, and a competing disk edit must leave the draft intact.
+    await page.keyboard.press('Control+z');
+    await projectEdit.locator('.cm-content').getByText('00123,"Café, large",=1+2', { exact: true }).waitFor();
+    await page.evaluate(() => window.previewFixture.overwrite('inventory.csv', 'sku,name\n00021,External\n'));
+    await save.click();
+    await projectEdit.getByRole('alert').getByText(/changed outside Lode/).waitFor();
+    assert.equal(await page.evaluate(() => window.previewFixture.read('inventory.csv')), 'sku,name\n00021,External\n');
+    await projectEdit.getByRole('button', { name: 'Reload from disk', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await projectEdit.locator('.cm-content').getByText('00021,External', { exact: true }).waitFor();
+    await projectEdit.getByRole('button', { name: 'Close', exact: true }).click();
+    await csv.getByRole('cell', { name: '00021', exact: true }).waitFor();
+
     await page.evaluate(() => window.openLooseCsv());
     const loose = page.getByRole('dialog', { name: 'loose.csv' });
     await loose.getByRole('cell', { name: '00123', exact: true }).waitFor();
     await loose.getByRole('button', { name: 'Edit original', exact: true }).click();
     await loose.getByRole('button', { name: 'Enable editing', exact: true }).click();
-    await loose.getByRole('textbox', { name: 'File contents', exact: true }).waitFor();
+    await writeSource(loose, 'sku,name,expression\n00099,Loose,=1+2\n');
+    await loose.getByRole('button', { name: 'Save original', exact: true }).click();
+    await loose.getByText('Saved to the original file.').waitFor();
+    assert.equal(await page.evaluate(() => window.previewFixture.looseText()), '\ufeffsku,name,expression\r\n00099,Loose,=1+2\r\n');
+    await loose.getByRole('button', { name: 'Back to preview', exact: true }).click();
+    await loose.getByRole('cell', { name: '00099', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

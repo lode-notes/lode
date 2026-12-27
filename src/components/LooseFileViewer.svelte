@@ -6,10 +6,12 @@
   import { confirm } from '../lib/confirm-dialog';
   import { t } from '../lib/i18n.svelte';
   import { renderMarkdownMarkup } from '../lib/markdown';
-  import { portableProjectPath } from '../lib/paths';
+  import { fileName, portableProjectPath } from '../lib/paths';
   import { emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
-  import { decodePreviewText, isEditableLooseText, isTextPreview, textPreviewByteLimit } from '../lib/text-preview';
+  import { decodePreviewText, isTextPreview, textFileExtension, textPreviewByteLimit } from '../lib/text-preview';
+  import { OutsideEdit, type DesktopVault } from '../lib/vault';
   import { diskText, editorText, message, type Workspace } from '../lib/workspace.svelte';
+  import type TextSourceViewer from './TextSourceViewer.svelte';
 
   type LooseFile = { path?: string; name: string } & (
     { kind: 'markdown' | 'text'; text: string } | { kind: 'image'; url: string } | { kind: 'external' }
@@ -22,6 +24,10 @@
   let imageUrl: string | undefined;
   let file = $state.raw<LooseFile>();
   let draft = $state('');
+  let textEditor = $state<TextSourceViewer>();
+  let textDirty = $state(false);
+  let sourceVersion = $state(0);
+  let projectText = $state.raw<{ vault: DesktopVault; path: string; refresh: () => void }>();
   let editing = $state(false);
   let confirming = $state(false);
   let remember = $state(false);
@@ -35,8 +41,7 @@
   let launchPending = false;
   let startup: Promise<unknown> = Promise.resolve();
   const original = $derived(file?.kind === 'text' || file?.kind === 'markdown' ? file.text : undefined);
-  const canEdit = $derived(file?.kind === 'markdown' || (file?.kind === 'text' && isEditableLooseText(file.name)));
-  const dirty = $derived(original !== undefined && draft !== editorText(original));
+  const dirty = $derived(file?.kind === 'text' ? textDirty : original !== undefined && draft !== editorText(original));
   const folders = $derived(model.entries.filter(({ kind, path }) => kind === 'folder' && portableProjectPath(path))
     .map(({ path }) => path).sort((a, b) => a.localeCompare(b)));
   const preview = $derived(file?.kind === 'markdown' && !editing ? renderPreview(file.text) : '');
@@ -93,6 +98,14 @@
     return load('pick');
   }
 
+  export function editProjectText(vault: DesktopVault, path: string, text: string, refresh: () => void) {
+    if (busy || dialog.open || model?.busy || vault.synced || !isTextPreview(path)) return;
+    projectText = { vault, path, refresh };
+    editing = true;
+    error = '';
+    showFile({ kind: 'text', name: fileName(path), path, text });
+  }
+
   function releaseImage() {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     imageUrl = undefined;
@@ -137,7 +150,7 @@
   }
 
   async function discard() {
-    return !dirty || await confirm(t('Discard the unsaved changes to this loose file?'), {
+    return !dirty || await confirm(projectText ? t('Discard the unsaved changes to this attachment?') : t('Discard the unsaved changes to this loose file?'), {
       title: t('Unsaved changes'), kind: 'warning', okLabel: t('Discard changes'), cancelLabel: t('Cancel'),
     });
   }
@@ -152,6 +165,8 @@
   function showFile(next: LooseFile, reloading = false) {
     file = next;
     draft = next.kind === 'text' || next.kind === 'markdown' ? editorText(next.text) : '';
+    textDirty = false;
+    sourceVersion += 1;
     if (next.kind !== 'text' && next.kind !== 'markdown') editing = false;
     name = next.name.replace(/\.(?:md|markdown)$/i, '');
     if (!portableProjectPath(`${name}.md`)) name = t('Imported note');
@@ -167,6 +182,14 @@
     try {
       if (action === 'reload' && !await discard()) return false;
       error = '';
+      if (action === 'reload' && projectText && file?.kind === 'text') {
+        const { vault, path, refresh } = projectText;
+        const text = decodePreviewText(await vault.readAttachmentWithin(path, textPreviewByteLimit));
+        if (text === undefined) throw new Error(t('This file is not UTF-8 text.'));
+        showFile({ ...file, text }, true);
+        refresh();
+        return true;
+      }
       const request = action === 'pick' ? { action, title: t('Open file') } : { action };
       const next = await invoke<LooseFile | null>('loose_file', { request });
       if (!next) return false;
@@ -189,12 +212,13 @@
     busy = true;
     try {
       if (!await discard()) return;
-      if (!mobile) await invoke('loose_file', { request: { action: 'close' } });
+      if (!mobile && !projectText) await invoke('loose_file', { request: { action: 'close' } });
       dialog.close();
       releaseImage();
       file = undefined;
+      projectText = undefined;
       draft = status = error = '';
-      editing = confirming = remember = importing = changedOutside = false;
+      editing = confirming = remember = importing = changedOutside = textDirty = false;
     } catch (issue) { error = message(issue); }
     finally { busy = false; checkLaunch(); }
   }
@@ -204,25 +228,55 @@
       localStorage.setItem(skipConfirmationKey, 'true');
       skipConfirmation = true;
     }
+    if (file?.kind === 'text') draft = editorText(file.text);
     confirming = remember = false;
     editing = true;
   }
 
+  async function backToPreview() {
+    if (busy) return;
+    if (changedOutside) {
+      if (await load('reload')) editing = false;
+      return;
+    }
+    busy = true;
+    try {
+      if (await discard()) editing = textDirty = false;
+    } finally { busy = false; }
+  }
+
+  function showSaveConflict() {
+    changedOutside = true;
+    error = t('The original changed outside Lode. Copy your draft before reloading if you want to keep it.');
+  }
+
   async function save() {
     if (!file || (file.kind !== 'text' && file.kind !== 'markdown') || !editing || !dirty || busy || changedOutside) return;
-    busy = true;
+    const contents = file.kind === 'text' ? textEditor?.getText() : draft;
+    if (contents === undefined) return;
     status = error = '';
-    const text = diskText(draft, file.text).replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+    const text = diskText(contents, file.text).replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+    if (file.kind === 'text' && (text.includes('\0') || new TextEncoder().encode(text).byteLength > textPreviewByteLimit)) {
+      error = t('Save as UTF-8 text without NUL characters, up to 2 MiB.');
+      return;
+    }
+    busy = true;
     try {
-      if (await invoke<boolean>('save_loose_file', { previous: file.text, text })) {
-        file = { ...file, text };
-        draft = editorText(text);
-        status = t('Saved to the original file.');
-      } else {
-        changedOutside = true;
-        error = t('The original changed outside Lode. Copy your draft before reloading if you want to keep it.');
+      if (projectText) {
+        await projectText.vault.saveChangeText(projectText.path, file.text, text);
+        projectText.refresh();
+      } else if (!await invoke<boolean>('save_loose_file', { previous: file.text, text })) {
+        showSaveConflict();
+        return;
       }
-    } catch (issue) { error = message(issue); }
+      file = { ...file, text };
+      if (file.kind === 'text') textEditor?.markSaved(editorText(text));
+      else draft = editorText(text);
+      status = t('Saved to the original file.');
+    } catch (issue) {
+      if (issue instanceof OutsideEdit) showSaveConflict();
+      else error = message(issue);
+    }
     finally { busy = false; }
   }
 
@@ -270,8 +324,19 @@
     {/if}
   </header>
   {#if file}
-    <section class="loose-file-content" class:text-preview={file.kind === 'text' && !editing}>
-      {#if editing}
+    <section class="loose-file-content" class:text-preview={file.kind === 'text'}>
+      {#if editing && file.kind === 'text'}
+        {#await import('./TextSourceViewer.svelte')}
+          <p role="status">{t('Opening text editor…')}</p>
+        {:then { default: SourceEditor }}
+          {#key sourceVersion}
+            <SourceEditor bind:this={textEditor} label={t('File contents')} text={draft} extension={textFileExtension(file.name)}
+              editable locked={busy} onchange={(dirty) => textDirty = dirty} />
+          {/key}
+        {:catch}
+          <p role="alert">{t('Could not load the text editor.')}</p>
+        {/await}
+      {:else if editing}
         <textarea aria-label={t('File contents')} bind:value={draft} readonly={busy} spellcheck="false" dir="auto"></textarea>
       {:else if file.kind === 'markdown'}
         <article class="markdown-body" data-lode-part="markdown" dir="auto">{@html preview}</article>
@@ -281,7 +346,7 @@
         {:then { default: TextFileViewer }}
           {#key file}<TextFileViewer name={file.name} text={file.text} />{/key}
         {:catch}
-          <pre dir="auto">{draft}</pre>
+          <pre dir="auto">{editorText(file.text)}</pre>
         {/await}
       {:else if file.kind === 'image'}
         <img src={file.url} alt={file.name} onerror={() => error = t('This image could not be previewed.')} />
@@ -319,7 +384,10 @@
       {#if editing}
         <button class="primary" disabled={busy || !dirty || changedOutside} onclick={save}>{t('Save original')}</button>
         <button class="secondary" disabled={busy} onclick={() => load('reload')}>{t('Reload from disk')}</button>
-      {:else if !mobile && canEdit && !confirming}
+        {#if file.kind === 'text' && !projectText}
+          <button class="secondary" disabled={busy} onclick={backToPreview}>{t('Back to preview')}</button>
+        {/if}
+      {:else if !mobile && original !== undefined && !confirming}
         <button class="secondary" disabled={busy} onclick={() => skipConfirmation ? enableEditing() : confirming = true}>{t('Edit original')}</button>
       {/if}
       {#if file.kind === 'markdown' && !importing}
@@ -332,7 +400,7 @@
       {#if !mobile && !editing}
         <button class={file.kind === 'external' ? 'primary' : 'secondary'} disabled={busy} onclick={openDefault}>{t('Open in default app')}</button>
       {/if}
-      {#if !mobile && skipConfirmation && canEdit}
+      {#if !mobile && skipConfirmation && original !== undefined && !projectText}
         <button class="secondary" disabled={busy} onclick={() => {
           localStorage.removeItem(skipConfirmationKey);
           skipConfirmation = false;

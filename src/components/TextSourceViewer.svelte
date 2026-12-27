@@ -1,18 +1,40 @@
 <script lang="ts">
-  import { defaultKeymap } from '@codemirror/commands';
+  import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
   import { foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
   import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
-  import { Compartment, EditorState } from '@codemirror/state';
+  import { Compartment, EditorState, type Text } from '@codemirror/state';
   import { Decoration, EditorView, keymap, lineNumbers, MatchDecorator, ViewPlugin } from '@codemirror/view';
   import { t } from '../lib/i18n.svelte';
   import { textPreviewHighlight, textPreviewLanguage } from '../lib/text-preview-language';
 
-  let { label, text, extension }: { label: string; text: string; extension: string } = $props();
+  let { label, text, extension, editable = false, locked = false, onchange }: {
+    label: string;
+    text: string;
+    extension: string;
+    editable?: boolean;
+    locked?: boolean;
+    onchange?: (dirty: boolean) => void;
+  } = $props();
   let host = $state<HTMLDivElement>();
   let view = $state.raw<EditorView>();
   let wrap = $state(false);
   const wrapping = new Compartment();
+  const writing = new Compartment();
+  let saved: Text;
   const log = $derived(extension === 'log');
+
+  export function getText() { return view?.state.doc.toString(); }
+
+  export function markSaved(text: string) {
+    if (!view) return;
+    // Reset the saved checkpoint without clearing undo history.
+    const doc = view.state.toText(text);
+    if (!doc.eq(view.state.doc)) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+    }
+    saved = view.state.doc;
+    onchange?.(false);
+  }
 
   // Match levels at the start of a line or after a timestamp, rather than in message text.
   const logLevels = new MatchDecorator({
@@ -34,15 +56,16 @@
       parent: host,
       doc: text,
       extensions: [
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
-        EditorView.contentAttributes.of({ 'aria-label': label, tabindex: '0' }),
+        writing.of(EditorState.readOnly.of(true)),
+        EditorView.contentAttributes.of({ 'aria-label': label, tabindex: '0', spellcheck: 'false' }),
         EditorState.phrases.of({
           Find: t('Find'), next: t('Next'), previous: t('Previous'), all: t('All'),
           'match case': t('Match case'), regexp: t('Regular expression'), 'by word': t('Whole words'), close: t('Close'),
           'Fold line': t('Fold line'), 'Unfold line': t('Unfold line'), 'folded code': t('Folded section'), unfold: t('Unfold'),
           'Folded lines': t('Folded lines'), 'Unfolded lines': t('Unfolded lines'), to: t('to'),
           'current match': t('Current match'), 'on line': t('On line'),
+          Replace: t('Replace'), replace: t('Replace'), 'replace all': t('Replace all'),
+          'replaced match on line $': t('Replaced match on line $'), 'replaced $ matches': t('Replaced $ matches'),
         }),
         lineNumbers(),
         extension === 'json' || extension === 'yaml' || extension === 'yml' ? foldGutter() : [],
@@ -51,15 +74,29 @@
         log ? logHighlight : [],
         wrapping.of([]),
         search({ top: true }),
+        editable ? [
+          history(),
+          keymap.of(historyKeymap),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) onchange?.(!update.state.doc.eq(saved));
+          }),
+        ] : [],
         keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap]),
       ],
     });
+    saved = editor.state.doc;
     view = editor;
+    if (editable) editor.focus();
     return () => editor.destroy();
   });
 
   $effect(() => {
     view?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) });
+  });
+
+  $effect(() => {
+    const writable = editable && !locked;
+    view?.dispatch({ effects: writing.reconfigure([EditorState.readOnly.of(!writable), EditorView.editable.of(writable)]) });
   });
 </script>
 

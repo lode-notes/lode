@@ -9443,6 +9443,7 @@
                 {:else}
                   <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
                     oncopy={(markdown) => copy(markdown, false)}
+                     onedit={looseFileViewer && ((vault, path, text, refresh) => looseFileViewer?.editProjectText(vault, path, text, refresh))}
                     oncontextmenu={(event, actions) => openContextMenu(event, [actions, [{ label: t('Copy project path'), run: () => copy(current.active) }]])} />
                 {/if}
               {/key}
