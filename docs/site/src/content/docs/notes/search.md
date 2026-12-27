@@ -55,6 +55,8 @@ Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in
 
 Click an excerpt to open the match or PDF page. **Search syntax and options** shows how Lode parsed the query and lets you include hidden folders. Sort by relevance, name, path, match count, or file date. Bookmark a query or embed it in a note.
 
+Chinese, Japanese, and Korean searches find and highlight the text you type, even when there are no spaces around it. Relevance gives extra weight to matches that start and end at word boundaries. Matches inside longer words still appear.
+
 ````markdown
 ```query
 tag:#work task-todo:invoice

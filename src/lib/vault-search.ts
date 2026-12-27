@@ -90,11 +90,24 @@ type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchC
 type Found = ScoredMatch;
 
 const matchLimit = 100;
+const frequencyCap = 8;
 const filterMatch: Found = { score: 0, ranges: [] };
 const regionTypes = new Set<string>(['line', 'block', 'section', 'heading', 'task', 'task-todo', 'task-done', 'syntax']);
 const blockTypes = new Set(['Paragraph', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'Table', 'LinkReference', 'Task']);
 const patterns = new WeakMap<SearchTerm, Map<string, RegExp>>();
 const markdownParser = parser.configure([Table, TaskList, noteTagSyntax]);
+const eastAsianScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+let wordSegmenter: Intl.Segmenter | undefined;
+
+function spansWholeWords(segmenter: Intl.Segmenter, text: string, start: number, length: number) {
+  // Segment only nearby context so ranking doesn't tokenize entire notes.
+  const offset = Math.max(0, start - 32);
+  const end = start - offset + length;
+  const words = segmenter.segment(text.slice(offset, start + length + 32));
+  const first = words.containing(start - offset);
+  const last = words.containing(end - 1);
+  return first?.isWordLike && first.index === start - offset && last?.isWordLike && last.index + last.segment.length === end;
+}
 
 function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean) {
   const key = String(matchCase) + String(glob);
@@ -350,18 +363,23 @@ export class IndexedSearchDocument {
     }
     const ranges: Range[] = [];
     let limited = false;
+    let wordBoost = 0;
+    const segmenter = !blockQuery && term.kind !== 'regex' && eastAsianScript.test(term.value) && typeof Intl.Segmenter === 'function'
+      ? wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' }) : undefined;
     if (source !== undefined) {
       for (const { from, to } of range ? [range] : this.passages ?? [{ from: 0, to: source.length }]) {
         const input = from === 0 && to === source.length ? source : source.slice(from, to);
         pattern.lastIndex = 0;
         for (const match of input.matchAll(pattern)) {
           if (ranges.length === matchLimit) { limited = true; break; }
+          if (segmenter && !wordBoost && ranges.length < frequencyCap &&
+              spansWholeWords(segmenter, input, match.index, match[0].length)) wordBoost = frequencyCap;
           ranges.push({ from: from + match.index, to: from + match.index + match[0].length });
         }
         if (limited) break;
       }
     }
-    if (score || ranges.length) return { score: score + Math.min(8, ranges.length), ranges, limited };
+    if (score || ranges.length) return { score: score + wordBoost + Math.min(frequencyCap, ranges.length), ranges, limited };
   }
 
   private evaluate(expression: SearchExpression, context: Context): Found | undefined {

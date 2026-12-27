@@ -78,6 +78,30 @@ test('search result excerpts do not split emoji at their display limits', () => 
   assert.deepEqual(locateSearchMatch(source, match), { from: 97, to: 97 + hit.length });
 });
 
+test('Chinese, Japanese, and Korean words outrank repeated substrings without changing highlights', () => {
+  for (const [query, whole, partial] of [
+    ['大学', '我在大学学习', '他是大学生'],
+    ['カナ', 'カナで書く', 'ここはカタカナです'],
+    ['한국', '한국 문화', '한국어 수업'],
+  ]) {
+    const source = '前置き。'.repeat(30) + '🦊𠮷。' + whole;
+    const documents = [
+      { path: 'Partial.md', source: (partial + '\n').repeat(12) },
+      { path: 'Whole.md', source },
+      { path: `${query}.md`, source: '' },
+    ];
+    const [substring, word, title] = search(query, documents);
+    assert.ok(title.score > word.score && word.score > substring.score, query);
+    assert.equal(substring.matches.length, 12, query);
+    const [match] = word.matches;
+    assert.equal(match.text, query);
+    assert.equal(match.from, source.indexOf(query));
+    assert.deepEqual(locateSearchMatch(source, match), { from: match.from, to: match.from + query.length });
+    assert.equal(search(`/${query}/`, documents)[1].score, 1, query);
+  }
+  assert.equal(search('茶', [{ path: 'Note.md', source: '抹茶を飲む' }])[0].matches[0].text, '茶');
+});
+
 const docs = [
   { path: 'Projects/Atlas.md', aliases: ['Blue map'], tags: ['work/atlas'],
     source: '---\nstatus: Active\ndue: 2026-04-12\neffort: 4\nowner:\nslots: []\nlabels: [client, review]\n---\n# Plan\nReview the launch schedule.\n\n- [ ] Send invoice\n- [x] Call sponsor\n\n## Summary\nAtlas rocks. NASA data.\n' },
