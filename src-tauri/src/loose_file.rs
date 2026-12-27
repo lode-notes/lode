@@ -66,10 +66,18 @@ pub fn launch_path(args: &[impl AsRef<OsStr>], cwd: &Path) -> Option<PathBuf> {
     let literal = args.next_if(|arg| *arg == "--").is_some();
     let arg = args.next()?;
     let text = arg.to_string_lossy();
-    if args.next().is_some() || (!literal && text.starts_with('-')) || text.contains("://") {
+    if args.next().is_some() || (!literal && text.starts_with('-')) {
         return None;
     }
-    let path = cwd.join(arg);
+    let path = if text.contains("://") {
+        let url = reqwest::Url::parse(&text).ok()?;
+        if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
+            return None;
+        }
+        url.to_file_path().ok()?
+    } else {
+        cwd.join(arg)
+    };
     (path.is_absolute() && markdown_file(&path).is_some()).then_some(path)
 }
 
@@ -102,6 +110,8 @@ mod tests {
             launch_path(&["--portable", relative], &cwd),
             Some(cwd.join(relative))
         );
+        let url = reqwest::Url::from_file_path(cwd.join(relative)).unwrap();
+        assert_eq!(launch_path(&[url.as_str()], &cwd), Some(cwd.join(relative)));
         assert_eq!(
             launch_path(&["--", "-draft.txt"], &cwd),
             Some(cwd.join("-draft.txt"))

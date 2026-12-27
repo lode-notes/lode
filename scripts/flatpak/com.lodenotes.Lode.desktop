@@ -7,4 +7,4 @@ Icon=com.lodenotes.Lode
 Terminal=false
 StartupWMClass=lode
 Categories=Office;
-MimeType=x-scheme-handler/lode;
+MimeType=x-scheme-handler/lode;text/markdown;
