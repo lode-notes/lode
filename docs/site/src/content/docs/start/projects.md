@@ -23,6 +23,16 @@ Run **Reveal active file in project tree** in the [command palette](../settings/
 
 Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or selection from your browser directly into this folder as a Markdown note.
 
+## Open a file outside a project
+
+In Lode Desktop, choose **Open file** on the toolbar or in the command palette. You can open a file without opening its folder as a project. Lode previews Markdown and common UTF-8 text formats up to 2 MiB, and JPEG, PNG, WebP, and GIF images up to 16 MiB. Choose **Open in default app** for files that Lode cannot preview. Markdown previews show the text and formatting without loading linked files or remote media.
+
+You can also use your file manager’s **Open with** for Markdown if it lists Lode, or pass a supported text or image file path to the executable, including the portable build.
+
+Loose files open read-only. For text files, use **Edit original** and confirm to unlock editing, then choose **Save original** to write changes. Lode checks for edits made by other apps before saving. You can skip the confirmation for future files and restore it with **Ask before editing again**.
+
+To copy a Markdown file, choose **Import into project**, select a folder in the open project, and choose **Import copy**. If no project is open, choose **Open a project to import** first. If the destination name is taken, Lode adds a number such as `README (2).md`. The copy uses the file’s last saved text; linked files are not copied.
+
 ## Folder notes
 
 When you use **New folder**, Lode adds a blank Markdown note with the same name, such as `Projects/Projects.md`. Turn off **Automatically create folder notes** in **Settings → Project files** to skip this step for new folders.

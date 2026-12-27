@@ -85,6 +85,7 @@
   import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
   import ProjectPicker from './components/ProjectPicker.svelte';
+  import LooseFileViewer from './components/LooseFileViewer.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
@@ -622,6 +623,7 @@
   let guidedTourReturn = $state.raw<SettingsLocation>();
   let paletteButton: HTMLButtonElement;
   let projectPicker = $state<ProjectPicker>();
+  let looseFileViewer = $state<LooseFileViewer>();
   type MenuSurface = Panel | 'status' | 'rail' | 'formatting';
   let menuRequest = $state.raw<ContextMenuRequest & { surface?: MenuSurface; row?: string }>();
   let contextMenuMode = $state(loadContextMenuMode());
@@ -2282,6 +2284,7 @@
       }
       if ((needsSave || hasCloseHook) && !await model.prepareToLeave()) return;
       if (allowTray && await invoke<boolean>('hide_to_tray').catch(() => false)) return;
+      if (looseFileViewer && !await looseFileViewer.canCloseWindow()) return;
       if (vault && (needsSave || hasCloseHook)) await model.onPluginProjectClose?.(vault);
       const finishClosing = async () => {
         if (!appUpdaterAvailable || (!restartForUpdate && (!autoInstallAppUpdates || autoInstallFailed))) {
@@ -2443,7 +2446,7 @@
     if (desktopWindow) {
       if (captureReady) void captureReady.then(async () => {
         await pluginLaunchStartup;
-        await openStartupProject();
+        if (!await looseFileViewer?.openedAtStartup()) await openStartupProject();
       });
       const desktopAppWindow = getCurrentWindow();
       void desktopAppWindow.listen('tray-quit-requested', () => { void closeDesktopWindow(false); }).then((stop) => {
@@ -3640,6 +3643,7 @@
 
   function shortcuts(event: KeyboardEvent) {
     if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
+    if (event.target instanceof Element && event.target.closest('.loose-file-viewer')) return;
     if (event.target instanceof Element && event.target.closest('.note-embed-editor')) return;
     if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('.reading-find input')) return;
     if (lookupAnchor && !currentModal && event.key === 'Escape' && !event.isComposing) {
@@ -7616,6 +7620,9 @@
         run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
       { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
+      { id: 'open-loose-file', title: t('Open file'), detail: t('Desktop'), icon: FileText,
+        unavailable: desktopOnly ?? (detachedToken ? t('Available in a project or main window.') : busy),
+        run: () => looseFileViewer?.pick(), keywords: 'loose external README markdown txt image standalone desktop' },
       { id: 'open-sample-project', title: t("Open sample project"), detail: t("Project"), icon: FolderOpen,
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined),
         run: openSampleProject, keywords: 'example starter local folder' },
@@ -9692,7 +9699,14 @@
 {/snippet}
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
+{#if desktopWindow && !detachedToken}
+  <LooseFileViewer bind:this={looseFileViewer} {model} openProject={openFolder} />
+{/if}
 {#snippet projectPickerControl()}
+  {#if desktopWindow && !detachedToken}
+    <button type="button" class="icon-button" data-tooltip={toolbarTooltip(t('Open file'), 'open-loose-file')} aria-label={t('Open file')}
+      aria-haspopup="dialog" disabled={workspaceBusy} onclick={() => looseFileViewer?.pick()}><FileText size={18} /></button>
+  {/if}
   <button class="icon-button" data-tooltip={toolbarTooltip(t('Open project'), 'open-folder')} aria-label={t('Open project')} aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
     onclick={openFolder}><FolderOpen size={19} /></button>
 {/snippet}

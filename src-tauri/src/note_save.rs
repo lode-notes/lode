@@ -72,9 +72,22 @@ pub async fn save_project_text(
     .map_err(|error| error.to_string())?
 }
 
-fn read_note(path: &Path) -> io::Result<(String, fs::Metadata)> {
+fn read_note(path: &Path, limit: Option<u64>) -> io::Result<(String, fs::Metadata)> {
+    let (mut file, metadata) = open_regular_file(path)?;
+    let mut text = String::new();
+    if let Some(limit) = limit {
+        if metadata.len() > limit || file.take(limit + 1).read_to_string(&mut text)? as u64 > limit {
+            return Err(io::Error::other("The file exceeds the 2 MiB loose-file limit."));
+        }
+    } else {
+        file.read_to_string(&mut text)?;
+    }
+    Ok((text, metadata))
+}
+
+pub(crate) fn open_regular_file(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
     #[cfg(unix)]
-    let mut file = {
+    let file = {
         use rustix::fs::{open, Mode, OFlags};
         fs::File::from(open(
             path,
@@ -83,7 +96,7 @@ fn read_note(path: &Path) -> io::Result<(String, fs::Metadata)> {
         )?)
     };
     #[cfg(windows)]
-    let mut file = {
+    let file = {
         use std::os::windows::fs::OpenOptionsExt;
         use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         fs::OpenOptions::new()
@@ -106,15 +119,23 @@ fn read_note(path: &Path) -> io::Result<(String, fs::Metadata)> {
             "The note is no longer a regular file.",
         ));
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    Ok((text, metadata))
+    Ok((file, metadata))
 }
 
 fn save(
     path: &Path,
     previous: &str,
     markdown: &str,
+    before_replace: impl FnOnce(),
+) -> Result<Option<String>, NoteSaveError> {
+    save_text(path, previous, markdown, None, before_replace)
+}
+
+pub(crate) fn save_text(
+    path: &Path,
+    previous: &str,
+    markdown: &str,
+    limit: Option<u64>,
     before_replace: impl FnOnce(),
 ) -> Result<Option<String>, NoteSaveError> {
     let error = |error: io::Error| error.to_string();
@@ -143,7 +164,7 @@ fn save(
     let _guard = SAVES
         .lock()
         .map_err(|_| "Could not lock the note for saving.".to_owned())?;
-    let (current, _) = read_note(path).map_err(unavailable)?;
+    let (current, _) = read_note(path, limit).map_err(unavailable)?;
     if current != previous {
         return Ok(Some(current));
     }
@@ -151,7 +172,7 @@ fn save(
     before_replace();
     let outcome = (|| {
         let outside = replace(path, &draft, &outside)?;
-        let displaced = read_note(&outside);
+        let displaced = read_note(&outside, limit);
         if let Ok((text, _metadata)) = &displaced {
             if text == previous {
                 // Keep the draft private until we know which file it replaced.
@@ -166,11 +187,11 @@ fn save(
 
         // Restore the outside edit for the normal conflict UI. If the note
         // changed again, preserve the captured files and report their location.
-        if read_note(path)?.0 != markdown || !fs::symlink_metadata(&outside)?.is_file() {
+        if read_note(path, limit)?.0 != markdown || !fs::symlink_metadata(&outside)?.is_file() {
             return Err(io::Error::other("The note changed again while saving."));
         }
         let replaced = replace(path, &outside, &replaced)?;
-        if read_note(&replaced)?.0 != markdown {
+        if read_note(&replaced, limit)?.0 != markdown {
             return Err(io::Error::other("The note changed again while saving."));
         }
         displaced.map(|(text, _)| Some(text))

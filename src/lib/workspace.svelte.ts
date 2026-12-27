@@ -1918,6 +1918,25 @@ export class Workspace {
     return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, { updateLinks }));
   }
 
+  importLooseMarkdown(expected: DesktopVault, folder: string, name: string, text: string) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== expected || this.vault !== expected) throw new Error('The open project changed.');
+      let path = newNotePath(name, folder);
+      const directory = await vault.noteDirectory(path);
+      if (!directory) throw new Error('The destination folder is no longer available.');
+      const key = (name: string) => name.normalize('NFC').toLowerCase();
+      const taken = new Set(directory.entries.map(({ name }) => key(name)));
+      const stem = noteTitle(path);
+      const encoder = new TextEncoder();
+      for (let copy = 2; taken.has(key(fileName(path))); copy++) {
+        const suffix = ` (${copy})`;
+        const { read } = encoder.encodeInto(stem, new Uint8Array(255 - suffix.length - '.md'.length));
+        path = newNotePath(`${stem.slice(0, read).trimEnd()}${suffix}`, folder);
+      }
+      return this.createInVault(vault, path, text, { createParents: false, updateLinks: false });
+    });
+  }
+
   async createMcpDraft(expected: DesktopVault, load: () => Promise<{ path: string; markdown: string }>, active: () => boolean, createParents = false) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected || !active()) throw new Error('MCP project access ended.');

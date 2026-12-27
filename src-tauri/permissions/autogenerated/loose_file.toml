@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-loose-file"
+description = "Enables the loose_file command without any pre-configured scope."
+commands.allow = ["loose_file"]
+
+[[permission]]
+identifier = "deny-loose-file"
+description = "Denies the loose_file command without any pre-configured scope."
+commands.deny = ["loose_file"]
