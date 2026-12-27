@@ -6,7 +6,7 @@
   import type { AttachmentCheckInterval } from '../lib/vault-organization';
   import { t } from '../lib/i18n.svelte';
 
-  let { project, report, interval, scanning, busy, oninterval, oncheck, onopen }: {
+  let { project, report, interval, scanning, busy, oninterval, oncheck, onopen, onlargest }: {
     project: string;
     report?: AttachmentReport;
     interval: AttachmentCheckInterval;
@@ -15,6 +15,7 @@
     oninterval: (minutes: AttachmentCheckInterval) => void;
     oncheck: () => void;
     onopen: (path: string) => void;
+    onlargest?: () => void;
   } = $props();
 
   const categories = { broken: t('Broken embeds'), duplicates: t('Duplicate image groups'), unused: t('Potentially unused files') };
@@ -41,6 +42,9 @@
       </select>
     </label>
     <button class="primary" disabled={busy || scanning} onclick={oncheck}><RefreshCw size={15} /> {t('Check now')}</button>
+    {#if onlargest}
+      <button class="secondary" disabled={busy} onclick={onlargest}>{t('Largest Attachments')}</button>
+    {/if}
   </div>
   <p class="muted" role="status">
     {#if scanning}{t('Checking attachments…')}

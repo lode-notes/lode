@@ -99,18 +99,23 @@ export class DesktopVault {
     return entries;
   }
 
-  private async listFolders(pending: string[], signal?: AbortSignal) {
+  private async listFolders(pending: string[], signal?: AbortSignal, checkPaths = false) {
     const entries: VaultEntry[] = [];
     const unreadableFolders: string[] = [];
     for (let offset = 0; offset < pending.length;) {
       signal?.throwIfAborted();
       const batch = pending.slice(offset, offset + 8);
       offset += batch.length;
-      const children = await Promise.all(batch.map((folder) => this.listChildren(folder).catch((error: unknown) => {
-        if (!folder) throw error;
-        unreadableFolders.push(folder);
-        return [];
-      })));
+      const children = await Promise.all(batch.map(async (folder) => {
+        try {
+          if (checkPaths) await this.checkRegularFolders(folder, signal);
+          return await this.listChildren(folder);
+        } catch (error) {
+          if (!folder) throw error;
+          unreadableFolders.push(folder);
+          return [];
+        }
+      }));
       signal?.throwIfAborted();
       for (const group of children) for (const entry of group) {
         entries.push(entry);
@@ -959,6 +964,41 @@ export class DesktopVault {
     return (await this.regularFile(path)).info.size;
   }
 
+  async fileInfo(path: string, signal: AbortSignal) {
+    if (!visibleVaultPath(path)) throw new Error('Use a visible project file.');
+    await this.checkRegularFolders(parentPath(path), signal);
+    const { info } = await this.regularFile(path);
+    signal.throwIfAborted();
+    return info;
+  }
+
+  async scanFolderSizes(folder: string, signal: AbortSignal) {
+    if (folder && !visibleVaultPath(folder)) throw new Error('Use a visible project folder.');
+    await this.checkRegularFolders(folder, signal);
+    const { entries, skippedFolders } = await this.listFolders([folder], signal, true);
+    const files = entries.filter(({ kind }) => kind !== 'folder');
+    const attachments: { path: string; size: number }[] = [];
+    let size = 0;
+    let skippedFiles = 0;
+    for (let offset = 0; offset < files.length; offset += 16) {
+      signal.throwIfAborted();
+      const batch = await Promise.allSettled(files.slice(offset, offset + 16).map(async ({ path, kind }) =>
+        ({ path, kind, size: (await this.fileInfo(path, signal)).size })));
+      signal.throwIfAborted();
+      for (const result of batch) {
+        if (result.status === 'rejected') {
+          skippedFiles++;
+          continue;
+        }
+        const file = result.value;
+        size += file.size;
+        if (file.kind === 'attachment') attachments.push({ path: file.path, size: file.size });
+      }
+    }
+    attachments.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
+    return { size, attachments, skippedFiles, skippedFolders };
+  }
+
   async openAttachmentReadOnly(path: string) {
     return open((await this.regularFile(path)).absolute, { read: true });
   }
@@ -984,15 +1024,22 @@ export class DesktopVault {
     return listed.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  async readAttachmentWithin(path: string, maxBytes: number, signal?: AbortSignal) {
+  private async checkRegularFolders(folder: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    if (!folder) return;
+    if (!safeRelative(folder)) throw new Error('This path is outside the project.');
     let parent = '';
-    for (const part of path.split('/').slice(0, -1)) {
+    for (const part of folder.split('/')) {
       parent = parent ? `${parent}/${part}` : part;
       const info = await lstat(await this.absolute(parent));
+      signal?.throwIfAborted();
       if (!info.isDirectory || info.isSymlink) throw new Error('Use a project path without symbolic links.');
     }
+  }
+
+  async readAttachmentWithin(path: string, maxBytes: number, signal?: AbortSignal) {
+    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    await this.checkRegularFolders(parentPath(path), signal);
     const { absolute, info } = await this.regularFile(path);
     if (info.size > maxBytes) throw new Error(`This file exceeds the ${maxBytes / (1024 * 1024)} MiB preview limit.`);
     const file = await open(absolute, { read: true });

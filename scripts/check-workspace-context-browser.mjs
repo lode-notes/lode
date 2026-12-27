@@ -439,6 +439,51 @@ test('plugin disk scans report each external attachment edit once', { timeout: 6
   assert.deepEqual(observations, [[], [], [modified], [], [], [modified], []]);
 }, installWatchFixture));
 
+test('File Info reads local metadata and Largest Attachments cancels and rescans a folder', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.evaluate(() => {
+    const { add } = window.watchFixture;
+    add('Notes/big.zip', '123456789');
+    add('Notes/small.zip', '12');
+    add('Notes/.hidden.zip', 'hidden');
+    add('outside.zip', 'outside the folder');
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const value = await invoke(command, args);
+      if (command !== 'plugin:fs|lstat') return value;
+      if (args.path.endsWith('/big.zip') && !window.releaseSizeRead) {
+        await new Promise((resolve) => { window.releaseSizeRead = resolve; });
+      }
+      return { ...value, atime: null, readonly: true };
+    };
+  });
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  const folder = page.locator('[data-tree-path="Notes"]');
+  await folder.click();
+  await page.locator('[data-tree-path="Notes/First.md"]').click();
+  await runPaletteCommand(page, 'File Info');
+  const info = page.getByRole('dialog', { name: 'File Info' });
+  await info.getByText('7 bytes', { exact: true }).waitFor();
+  assert.deepEqual(await info.locator('dd').allTextContents(), ['Notes', '7 bytes', 'Unavailable', 'Unavailable', 'Unavailable', 'Yes']);
+  await info.getByRole('button', { name: 'Notes', exact: true }).click();
+  await info.waitFor({ state: 'hidden' });
+
+  await folder.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Largest Attachments' }).click();
+  const sizes = page.getByRole('dialog', { name: 'Largest Attachments' });
+  await sizes.getByRole('button', { name: 'Scan folder' }).click();
+  await page.waitForFunction(() => Boolean(window.releaseSizeRead));
+  await sizes.getByRole('button', { name: 'Cancel scan' }).click();
+  await page.evaluate(() => window.releaseSizeRead());
+  await sizes.getByText('Scan cancelled.').waitFor();
+  assert.equal(await sizes.getByRole('list', { name: 'Largest Attachments' }).count(), 0);
+  await sizes.getByRole('button', { name: 'Scan folder' }).click();
+  const results = sizes.getByRole('list', { name: 'Largest Attachments' });
+  await results.waitFor();
+  assert.deepEqual(await results.getByRole('listitem').allTextContents(), ['Notes/big.zip9 bytes', 'Notes/small.zip2 bytes']);
+  await sizes.getByText('Total size of scanned files: 18 bytes', { exact: true }).waitFor();
+}, installWatchFixture));
+
 function installWatchFixture() {
   const root = 'C:/Projects/Native watch';
   const entries = new Map([
