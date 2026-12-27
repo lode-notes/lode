@@ -73,6 +73,7 @@
   import { utf8Size } from './lib/text-cleanup';
   import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
+  import RecoveryPreview from './components/RecoveryPreview.svelte';
   import SlidePresentation from './components/SlidePresentation.svelte';
   import GuidedTour from './components/GuidedTour.svelte';
   import DocsLink from './components/DocsLink.svelte';
@@ -10472,7 +10473,8 @@
         </select></label>
         {#if selectedRecovery}
           {@const item = selectedRecovery}
-          <textarea aria-label={t("Saved version preview")} rows="14" readonly value={selectedRecovery.text}></textarea>
+          <textarea aria-label={t("Saved version preview")} rows="14" readonly value={item.text}></textarea>
+          <RecoveryPreview source={item.text} />
           <div class="recovery-actions">
             <button class="primary" disabled={model.busy} onclick={() => recover(item, false)}>{t("Recover as copy")}</button>
             {#if model.notes.some(({ path }) => path === item.path)}

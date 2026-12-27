@@ -1,6 +1,7 @@
 <script lang="ts">import { t } from '../lib/i18n.svelte';
 
   import { onDestroy, onMount } from 'svelte';
+  import RecoveryPreview from './RecoveryPreview.svelte';
   import type { RecoveryItem } from '../lib/recovery';
   import { message } from '../lib/workspace.svelte';
   import type { Workspace } from '../lib/workspace.svelte';
@@ -90,6 +91,7 @@
       <label>{recovery ? 'Current note' : left}<textarea readonly rows="14" value={result.left}></textarea></label>
       <label>{recovery ? 'Recovery snapshot' : right}<textarea readonly rows="14" value={result.right}></textarea></label>
     </div>
+    {#if recovery}<RecoveryPreview source={result.right} />{/if}
   {/if}
 </div>
 

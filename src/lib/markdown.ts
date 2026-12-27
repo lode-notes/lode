@@ -352,9 +352,14 @@ export function renderMarkdownInline(source: string) {
   return sanitizeMarkdown(markdown.parseInline(source, { async: false }));
 }
 
-export function sanitizeMarkdown(html: string) {
+export function renderMarkdownSnapshot(source: string) {
+  return sanitizeMarkdown(renderMarkdownMarkup(source), ['href', 'id', 'name']);
+}
+
+export function sanitizeMarkdown(html: string, forbidAttributes?: string[]) {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true, mathMl: true },
+    FORBID_ATTR: forbidAttributes,
   });
 }
 

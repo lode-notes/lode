@@ -11,6 +11,8 @@ Run **File Recovery for current note** to see only versions of the note in the f
 
 Run **Compare two notes** to choose any two project notes. To check the current note against a saved version, run **Compare current note with recovery snapshot** and pick a snapshot. The comparison shows the Markdown side by side and identifies the first differing line. It includes current edits in open notes.
 
+In File Recovery or below the snapshot comparison, expand **Rendered preview** to see the selected snapshot’s formatting. Links are inactive, and images and embeds appear as placeholders.
+
 ## Resolve a change made outside Lode
 
 Lode reloads an open file changed by another app if there are no unsaved edits. If both versions changed, choose **Compare**, **Keep my edits**, or **Use the other version**.
