@@ -449,6 +449,49 @@ test('mobile shortcuts preserve capture review and open today’s journal note',
     const text = review.getByLabel('Capture text');
     const destination = review.getByLabel('Destination note');
     const readCapture = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'))
+test('mobile opens an external file read-only and imports only on request', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.getByRole('button', { name: 'Skip tour' }).tap();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByLabel('New project name').fill('Fieldnotes');
+    await projects.getByRole('button', { name: 'Create project' }).tap();
+    await projects.waitFor({ state: 'hidden' });
+
+    async function chooseFile(trigger, files) {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10_000 }), trigger.tap()]);
+      await chooser.setFiles(files);
+    }
+
+    const openFile = tools.getByRole('button', { name: 'Open file', exact: true });
+    const viewer = page.getByRole('dialog', { name: 'Résumé.md' });
+    const note = '# Outside the project\r\n\r\nA **read-only** preview.\r\n';
+    const storedNote = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'))
+      .get('/private/Projects/Fieldnotes/Résumé.md'));
+
+    await chooseFile(openFile, []);
+    assert.equal(await page.locator('.loose-file-viewer[open]').count(), 0);
+    await chooseFile(openFile, { name: 'Résumé.md', mimeType: 'application/octet-stream', buffer: Buffer.from(note) });
+    await viewer.getByRole('heading', { name: 'Outside the project', exact: true }).waitFor();
+    await viewer.getByText('Read-only · Outside the project', { exact: true }).waitFor();
+    assert.equal(await viewer.getByRole('button', { name: 'Edit original' }).count(), 0);
+    assert.equal(await storedNote(), undefined);
+    await viewer.getByRole('button', { name: 'Import into project' }).tap();
+    await viewer.getByRole('button', { name: 'Import copy' }).tap();
+    await viewer.getByRole('status').filter({ hasText: 'Imported a copy to Résumé.md.' }).waitFor();
+    assert.equal(await storedNote(), note);
+    await viewer.getByRole('button', { name: 'Close', exact: true }).tap();
+
+    await tools.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open file');
+    await chooseFile(page.getByRole('option', { name: /^Open file\b/ }), {
+      name: 'Readme.txt', mimeType: 'text/plain', buffer: Buffer.from('Plain text from outside the project.'),
+    });
+    const textViewer = page.getByRole('dialog', { name: 'Readme.txt' });
+    await textViewer.getByText('Plain text from outside the project.', { exact: true }).waitFor();
+    await textViewer.getByRole('button', { name: 'Close', exact: true }).tap();
+  }));
+
       .get('/private/Projects/Fieldnotes/Inbox/Meeting notes.md'));
     await review.waitFor();
     assert.equal(await text.inputValue(), prefilled);

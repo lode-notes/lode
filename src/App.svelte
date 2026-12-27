@@ -7620,9 +7620,9 @@
         run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
       { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
-      { id: 'open-loose-file', title: t('Open file'), detail: t('Desktop'), icon: FileText,
-        unavailable: desktopOnly ?? (detachedToken ? t('Available in a project or main window.') : busy),
-        run: () => looseFileViewer?.pick(), keywords: 'loose external README markdown txt image standalone desktop' },
+      { id: 'open-loose-file', title: t('Open file'), detail: t('Outside the project'), icon: FileText,
+        unavailable: !desktop ? t('Available in the installed app.') : detachedToken ? t('Available in a project or main window.') : busy,
+        run: () => looseFileViewer?.pick(), keywords: 'loose external README markdown txt image standalone' },
       { id: 'open-sample-project', title: t("Open sample project"), detail: t("Project"), icon: FolderOpen,
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined),
         run: openSampleProject, keywords: 'example starter local folder' },
@@ -9699,11 +9699,11 @@
 {/snippet}
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
-{#if desktopWindow && !detachedToken}
-  <LooseFileViewer bind:this={looseFileViewer} {model} openProject={openFolder} />
+{#if desktop && !detachedToken}
+  <LooseFileViewer bind:this={looseFileViewer} {model} openProject={openFolder} mobile={mobileApp} />
 {/if}
 {#snippet projectPickerControl()}
-  {#if desktopWindow && !detachedToken}
+  {#if desktop && !detachedToken}
     <button type="button" class="icon-button" data-tooltip={toolbarTooltip(t('Open file'), 'open-loose-file')} aria-label={t('Open file')}
       aria-haspopup="dialog" disabled={workspaceBusy} onclick={() => looseFileViewer?.pick()}><FileText size={18} /></button>
   {/if}

@@ -10,13 +10,15 @@
   import { emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import { diskText, editorText, message, type Workspace } from '../lib/workspace.svelte';
 
-  type LooseFile = { path: string; name: string } & (
+  type LooseFile = { path?: string; name: string } & (
     { kind: 'markdown' | 'text'; text: string } | { kind: 'image'; url: string } | { kind: 'external' }
   );
-  let { model, openProject }: { model: Workspace; openProject: () => Promise<void> } = $props();
+  let { model, openProject, mobile = false }: { model: Workspace; openProject: () => Promise<void>; mobile?: boolean } = $props();
   const skipConfirmationKey = 'lode.loose-file.skip-edit-confirmation';
-  let skipConfirmation = $state(localStorage.getItem(skipConfirmationKey) === 'true');
+  let skipConfirmation = $state(false);
   let dialog: HTMLDialogElement;
+  let picker = $state<HTMLInputElement>();
+  let imageUrl: string | undefined;
   let file = $state.raw<LooseFile>();
   let draft = $state('');
   let editing = $state(false);
@@ -50,6 +52,8 @@
   }
 
   onMount(() => {
+    if (mobile) return releaseImage;
+    skipConfirmation = localStorage.getItem(skipConfirmationKey) === 'true';
     let disposed = false;
     let stop: (() => void) | undefined;
     const requested = () => {
@@ -80,7 +84,59 @@
   }
 
   export function pick() {
+    if (mobile) {
+      if (!busy && !dialog.open) picker?.click();
+      return;
+    }
     return load('pick');
+  }
+
+  function releaseImage() {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    imageUrl = undefined;
+  }
+
+  async function readPickedFile(event: Event & { currentTarget: HTMLInputElement }) {
+    const selected = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!selected || busy || dialog.open) return;
+    busy = true;
+    error = '';
+    try {
+      showFile(await mobilePreview(selected));
+    } catch (issue) {
+      error = message(issue);
+      dialog.showModal();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function mobilePreview(selected: File): Promise<LooseFile> {
+    const name = selected.name;
+    const unsupported: LooseFile = { name, kind: 'external' };
+    const markdown = /\.(md|markdown)$/i.test(name);
+    if (markdown || /\.(txt|csv|tsv|json|ya?ml|log|ini|toml)$/i.test(name)) {
+      if (selected.size > 2 * 1024 * 1024) return unsupported;
+      const bytes = await selected.arrayBuffer();
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+        return text.includes('\0') ? unsupported : { name, kind: markdown ? 'markdown' : 'text', text };
+      } catch {
+        return unsupported;
+      }
+    }
+    if (selected.size > 16 * 1024 * 1024 || !/\.(jpe?g|png|webp|gif)$/i.test(name)) return unsupported;
+    const bytes = await selected.arrayBuffer();
+    const header = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength)));
+    let mime: string;
+    if (header.startsWith('\xff\xd8\xff')) mime = 'image/jpeg';
+    else if (header.startsWith('\x89PNG\r\n\x1a\n')) mime = 'image/png';
+    else if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) mime = 'image/gif';
+    else if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') mime = 'image/webp';
+    else return unsupported;
+    imageUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    return { name, kind: 'image', url: imageUrl };
   }
 
   async function discard() {
@@ -96,6 +152,18 @@
     finally { busy = false; }
   }
 
+  function showFile(next: LooseFile, reloading = false) {
+    file = next;
+    draft = next.kind === 'text' || next.kind === 'markdown' ? editorText(next.text) : '';
+    if (next.kind !== 'text' && next.kind !== 'markdown') editing = false;
+    name = next.name.replace(/\.(?:md|markdown)$/i, '');
+    if (!portableProjectPath(`${name}.md`)) name = t('Imported note');
+    if (!reloading) folder = '';
+    changedOutside = confirming = importing = false;
+    status = '';
+    if (!dialog.open) dialog.showModal();
+  }
+
   async function load(action: 'pick' | 'launch' | 'reload') {
     if (busy || (action !== 'reload' && dialog.open)) return false;
     busy = true;
@@ -105,16 +173,7 @@
       const request = action === 'pick' ? { action, title: t('Open file') } : { action };
       const next = await invoke<LooseFile | null>('loose_file', { request });
       if (!next) return false;
-      const reloading = action === 'reload';
-      file = next;
-      draft = next.kind === 'text' || next.kind === 'markdown' ? editorText(next.text) : '';
-      if (next.kind !== 'text' && next.kind !== 'markdown') editing = false;
-      name = next.name.replace(/\.(?:md|markdown)$/i, '');
-      if (!portableProjectPath(`${name}.md`)) name = t('Imported note');
-      if (!reloading) folder = '';
-      changedOutside = confirming = importing = false;
-      status = '';
-      if (!dialog.open) dialog.showModal();
+      showFile(next, action === 'reload');
       if (action === 'launch') launchPending = true; // Check for the next queued file after closing.
       return true;
     } catch (issue) {
@@ -133,8 +192,9 @@
     busy = true;
     try {
       if (!await discard()) return;
-      await invoke('loose_file', { request: { action: 'close' } });
+      if (!mobile) await invoke('loose_file', { request: { action: 'close' } });
       dialog.close();
+      releaseImage();
       file = undefined;
       draft = status = error = '';
       editing = confirming = remember = importing = changedOutside = false;
@@ -193,6 +253,10 @@
   }
 </script>
 
+{#if mobile}
+  <!-- Let providers show Markdown files even if they report a generic MIME type. -->
+  <input type="file" hidden bind:this={picker} onchange={readPickedFile} />
+{/if}
 <dialog class="loose-file-viewer" data-lode-part="dialog" aria-labelledby="loose-file-title" bind:this={dialog}
   oncancel={(event) => { event.preventDefault(); void close(); }}
   onkeydown={(event) => {
@@ -204,7 +268,7 @@
   <header>
     <h2 id="loose-file-title">{file?.name ?? t('Open file')}</h2>
     {#if file}
-      <p class="muted" dir="auto">{file.path}</p>
+      {#if file.path}<p class="muted" dir="auto">{file.path}</p>{/if}
       <p class="muted">{editing ? t('Editing the original file') : t('Read-only · Outside the project')}</p>
     {/if}
   </header>
@@ -252,7 +316,7 @@
       {#if editing}
         <button class="primary" disabled={busy || !dirty || changedOutside} onclick={save}>{t('Save original')}</button>
         <button class="secondary" disabled={busy} onclick={() => load('reload')}>{t('Reload from disk')}</button>
-      {:else if original !== undefined && !confirming}
+      {:else if !mobile && original !== undefined && !confirming}
         <button class="secondary" disabled={busy} onclick={() => skipConfirmation ? enableEditing() : confirming = true}>{t('Edit original')}</button>
       {/if}
       {#if file.kind === 'markdown' && !importing}
@@ -262,10 +326,10 @@
           <button class="secondary" disabled={busy || model.busy} onclick={openProject}>{t('Open a project to import')}</button>
         {/if}
       {/if}
-      {#if !editing}
+      {#if !mobile && !editing}
         <button class={file.kind === 'external' ? 'primary' : 'secondary'} disabled={busy} onclick={openDefault}>{t('Open in default app')}</button>
       {/if}
-      {#if skipConfirmation && original !== undefined}
+      {#if !mobile && skipConfirmation && original !== undefined}
         <button class="secondary" disabled={busy} onclick={() => {
           localStorage.removeItem(skipConfirmationKey);
           skipConfirmation = false;

@@ -4,6 +4,8 @@ Android and iPhone are **beta previews**. See [GitHub Releases](https://github.c
 
 The mobile app uses Lode's existing editor, Markdown files, links, search, and local recovery. Use the folder button in the bottom toolbar to create, import, reopen, or export a project. The file drawer's **…** buttons open note and folder actions without a mouse.
 
+Use **Open file** in the bottom toolbar or command palette to preview Markdown, plain text, and common images from the system picker, even without a project open. The original stays read-only. With a project open, **Import into project** creates a separate copy of a Markdown file.
+
 ## Quick Capture shortcuts
 
 On Android, add **Lode Capture** from your home screen's widget picker. Tap **Quick Capture** to start a draft or **Today’s note** to open the current project's daily journal note. The Today shortcut uses your project's Daily Notes folder, filename, and template settings.
@@ -85,7 +87,7 @@ For a physical iPhone, select an Apple development team. Use `APPLE_DEVELOPMENT_
 1. Create a project and a Markdown note in airplane mode. Edit in Live Preview and Source, follow a wiki link, and find text with project search.
 2. Edit and immediately background the app. Reopen it, then force-close and launch again to check the saved note or recovery draft. Repeat in both orientations and with the virtual keyboard visible.
 3. Import a desktop ZIP with nested notes, a Unicode filename, and an image. Rename a note with the **…** menu, check its links, and export the project. Open the exported ZIP on desktop and verify both the Markdown and attachment bytes. Cancel the file pickers once to make sure the active project is unchanged.
-4. Import an attachment using the OS picker, save a copy, and export HTML. On iPhone, confirm the files are visible in Files. On Android, try both Downloads and another storage provider. Open a text PDF and try the built-in tools you use on desktop.
+4. Pick an external Markdown file with **Open file** and confirm the viewer is read-only. Cancel once, then import a copy and check that the original is unchanged. Try Downloads and another storage provider on Android, and On My iPhone and iCloud Drive on iPhone. Import an attachment using the OS picker, save a copy, and export HTML. On iPhone, confirm the files are visible in Files. Open a text PDF and try the built-in tools you use on desktop.
 5. Install **Project Publish** and enable it for the project. Run **Publish project as website**, select notes including one marked `publish: false`, and export the website ZIP. Unzip it and verify the site, search, included images, and omission of the private note. Cancel the export once on Android.
 6. Run **Record audio**, try denying and allowing the prompt, and check playback from the saved note link after **Stop recording**. On Android, print a note containing an image and save it as a PDF, then verify the saved file contains the note rather than the workspace UI.
 
