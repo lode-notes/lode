@@ -977,13 +977,15 @@ export class DesktopVault {
     await this.checkRegularFolders(folder, signal);
     const { entries, skippedFolders } = await this.listFolders([folder], signal, true);
     const files = entries.filter(({ kind }) => kind !== 'folder');
-    const attachments: { path: string; size: number }[] = [];
+    const attachments: { path: string; size: number; modifiedAt: Date | null }[] = [];
     let size = 0;
     let skippedFiles = 0;
     for (let offset = 0; offset < files.length; offset += 16) {
       signal.throwIfAborted();
-      const batch = await Promise.allSettled(files.slice(offset, offset + 16).map(async ({ path, kind }) =>
-        ({ path, kind, size: (await this.fileInfo(path, signal)).size })));
+      const batch = await Promise.allSettled(files.slice(offset, offset + 16).map(async ({ path, kind }) => {
+        const { size, mtime } = await this.fileInfo(path, signal);
+        return { path, kind, size, modifiedAt: mtime };
+      }));
       signal.throwIfAborted();
       for (const result of batch) {
         if (result.status === 'rejected') {
@@ -992,7 +994,9 @@ export class DesktopVault {
         }
         const file = result.value;
         size += file.size;
-        if (file.kind === 'attachment') attachments.push({ path: file.path, size: file.size });
+        if (file.kind === 'attachment') {
+          attachments.push({ path: file.path, size: file.size, modifiedAt: file.modifiedAt });
+        }
       }
     }
     attachments.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));

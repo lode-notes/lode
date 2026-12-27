@@ -439,11 +439,12 @@ test('plugin disk scans report each external attachment edit once', { timeout: 6
   assert.deepEqual(observations, [[], [], [modified], [], [], [modified], []]);
 }, installWatchFixture));
 
-test('File Info reads local metadata and Largest Attachments cancels and rescans a folder', { timeout: 60000 }, () => withApp(async (page) => {
+test('File Info reads metadata and Largest Attachments cancels, rescans, and filters a folder', { timeout: 60000 }, () => withApp(async (page) => {
   await page.evaluate(() => {
     const { add } = window.watchFixture;
-    add('Notes/big.zip', '123456789');
-    add('Notes/small.zip', '12');
+    add('Notes/big.zip', 'a'.repeat(4096), new Date(2026, 0, 15, 23, 59).getTime());
+    add('Notes/small.zip', 'a'.repeat(2048), new Date(2026, 0, 16).getTime());
+    add('Notes/undated.zip', 'a'.repeat(1024));
     add('Notes/.hidden.zip', 'hidden');
     add('outside.zip', 'outside the folder');
     const invoke = window.__TAURI_INTERNALS__.invoke;
@@ -480,8 +481,27 @@ test('File Info reads local metadata and Largest Attachments cancels and rescans
   await sizes.getByRole('button', { name: 'Scan folder' }).click();
   const results = sizes.getByRole('list', { name: 'Largest Attachments' });
   await results.waitFor();
-  assert.deepEqual(await results.getByRole('listitem').allTextContents(), ['Notes/big.zip9 bytes', 'Notes/small.zip2 bytes']);
-  await sizes.getByText('Total size of scanned files: 18 bytes', { exact: true }).waitFor();
+  const paths = () => results.locator('strong').allTextContents();
+  const allPaths = ['Notes/big.zip', 'Notes/small.zip', 'Notes/undated.zip'];
+  assert.deepEqual(await paths(), allPaths);
+  const min = sizes.getByLabel('Minimum size (KiB)');
+  const max = sizes.getByLabel('Maximum size (KiB)');
+  const from = sizes.getByLabel('Modified from');
+  const through = sizes.getByLabel('Modified through');
+  await min.fill('2');
+  await max.fill('4');
+  assert.deepEqual(await paths(), allPaths.slice(0, 2));
+  await min.fill('');
+  await from.fill('2026-01-15');
+  await through.fill('2026-01-15');
+  assert.deepEqual(await paths(), ['Notes/big.zip']);
+  await max.fill('2');
+  await sizes.getByText('No attachments match these filters.').waitFor();
+  await from.fill('2026-01-16');
+  await sizes.getByText('The end date must be on or after the start date.').waitFor();
+  await sizes.getByRole('button', { name: 'Clear filters' }).click();
+  assert.deepEqual(await paths(), allPaths);
+  await sizes.getByText('Total size of scanned files: 7,175 bytes', { exact: true }).waitFor();
 }, installWatchFixture));
 
 function installWatchFixture() {

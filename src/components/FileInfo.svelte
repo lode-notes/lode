@@ -23,6 +23,40 @@
   let error = $state('');
   let cancelled = $state(false);
   let limit = $state(pageSize);
+  let minSize = $state<number>();
+  let maxSize = $state<number>();
+  let modifiedFrom = $state('');
+  let modifiedThrough = $state('');
+
+  const minBytes = $derived((minSize ?? 0) * 1024);
+  const maxBytes = $derived((maxSize ?? Infinity) * 1024);
+  const startTime = $derived(modifiedFrom ? new Date(`${modifiedFrom}T00:00:00`).getTime() : -Infinity);
+  const endTime = $derived(modifiedThrough ? new Date(`${modifiedThrough}T00:00:00`).setHours(24) : Infinity);
+  const filterByDate = $derived(Boolean(modifiedFrom || modifiedThrough));
+  const hasFilters = $derived(minSize !== undefined || maxSize !== undefined || filterByDate);
+  const invalidSize = $derived(minBytes < 0 || maxBytes < 0 || maxBytes < minBytes);
+  const invalidDates = $derived(startTime >= endTime);
+  const matches = $derived.by(() => {
+    if (!report || invalidSize || invalidDates) return [];
+    if (!hasFilters) return report.attachments;
+    return report.attachments.filter(({ size, modifiedAt }) => {
+      if (size < minBytes || size > maxBytes) return false;
+      if (!filterByDate) return true;
+      if (!modifiedAt) return false;
+      const time = modifiedAt.getTime();
+      return time >= startTime && time < endTime;
+    });
+  });
+
+  function resetPage() {
+    limit = pageSize;
+  }
+
+  function clearFilters() {
+    minSize = maxSize = undefined;
+    modifiedFrom = modifiedThrough = '';
+    resetPage();
+  }
 
   $effect(() => {
     if (folder) return;
@@ -45,7 +79,7 @@
       const result = await vault.scanFolderSizes(path, job.signal);
       job.signal.throwIfAborted();
       report = result;
-      limit = pageSize;
+      resetPage();
     } catch {
       if (!job.signal.aborted) error = t('Could not scan folder sizes.');
     } finally {
@@ -79,19 +113,40 @@
           folders: report.skippedFolders, files: report.skippedFiles,
         })}</p>
       {/if}
-      {#if report.attachments.length}
+      <fieldset class="attachment-filters">
+        <legend>{t('Filter attachments')}</legend>
+        <label>{t('Minimum size (KiB)')}
+          <input type="number" min="0" step="any" bind:value={minSize} oninput={resetPage} aria-invalid={invalidSize} />
+        </label>
+        <label>{t('Maximum size (KiB)')}
+          <input type="number" min="0" step="any" bind:value={maxSize} oninput={resetPage} aria-invalid={invalidSize} />
+        </label>
+        <label>{t('Modified from')}
+          <input type="date" bind:value={modifiedFrom} oninput={resetPage} aria-invalid={invalidDates} />
+        </label>
+        <label>{t('Modified through')}
+          <input type="date" bind:value={modifiedThrough} oninput={resetPage} aria-invalid={invalidDates} />
+        </label>
+        <button class="secondary" disabled={!hasFilters} onclick={clearFilters}>{t('Clear filters')}</button>
+      </fieldset>
+      {#if invalidSize || invalidDates}
+        <div role="status">
+          {#if invalidSize}<p class="modal-error">{t('Enter non-negative sizes, with the minimum no larger than the maximum.')}</p>{/if}
+          {#if invalidDates}<p class="modal-error">{t('The end date must be on or after the start date.')}</p>{/if}
+        </div>
+      {:else if matches.length}
         <ol aria-label={t('Largest Attachments')}>
-          {#each report.attachments.slice(0, limit) as item (item.path)}
+          {#each matches.slice(0, limit) as item (item.path)}
             <li><button class="backlink" disabled={busy} onclick={() => onopen(item.path)}>
-              <span><strong>{item.path}</strong><small>{bytes.format(item.size)}</small></span>
+              <span><strong>{item.path}</strong><small>{bytes.format(item.size)} · {formatDate(item.modifiedAt)}</small></span>
             </button></li>
           {/each}
         </ol>
-        {#if limit < report.attachments.length}
+        {#if limit < matches.length}
           <button class="secondary" onclick={() => { limit += pageSize; }}>{t('Show more')}</button>
         {/if}
       {:else}
-        <p class="muted">{t('No attachments found.')}</p>
+        <p class="muted" role="status">{hasFilters ? t('No attachments match these filters.') : t('No attachments found.')}</p>
       {/if}
     {/if}
   {:else}
@@ -114,6 +169,9 @@
   .file-info { overflow-wrap: anywhere; }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 16px; margin: 0; }
   dd { margin: 0; }
+  .attachment-filters { margin: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; border: 1px solid var(--line); }
+  .attachment-filters label { display: grid; gap: 4px; min-width: 0; }
+  .attachment-filters button { grid-column: 1 / -1; }
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
   button { justify-self: start; }
   .backlink :is(strong, small) { white-space: normal; overflow-wrap: anywhere; }
