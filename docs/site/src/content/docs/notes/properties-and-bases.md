@@ -25,6 +25,8 @@ Select **Add YAML** at the top of a blank note, or run **Add YAML** from **Ctrl+
 
 Run **Add property**, **Add alias**, or **Add tag** from **Ctrl+K** (**⌘K** on macOS) to edit the active note’s YAML frontmatter. Use **Copy properties from another note** to choose a source and add its missing fields to the active note. Existing fields keep their values. Use **Source** view if a field refers to a YAML anchor outside the copied fields.
 
+In **Note properties**, type `[[` in a text or list value to find a note. Pick a suggestion with the arrow keys and **Enter**, or click it, then save the property. Click a saved wikilink to open its destination, or click the property name to edit its value. This also works with existing nested fields such as `relationship.cites`.
+
 ## Edit properties in a note
 
 Run **Insert inline property example** in an editable note, or add directives like these in Source view. They become controls and values in Live Preview and Reading view, including the reading pane in Split view.

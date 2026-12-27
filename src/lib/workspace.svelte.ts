@@ -1686,13 +1686,13 @@ export class Workspace {
     return documents;
   }
 
-  async wikiSuggestions(from: string, query: string, signal: AbortSignal, liveHeadings?: () => readonly string[]) {
+  async wikiSuggestions(from: string, query: string, signal: AbortSignal, liveHeadings?: () => readonly string[], allowCreate = true) {
     const entries = this.entries;
     const vault = this.vault;
     const pathStyle = this.linkSettings.wikiPathStyle;
     const { resolver, aliases } = this.wikiCatalog;
     const suggestions = await wikiSuggestions(query, {
-      resolver, aliases, from, notes: this.notes, canCreate: Boolean(vault) && !this.busy, pathStyle,
+      resolver, aliases, from, notes: this.notes, canCreate: allowCreate && Boolean(vault) && !this.busy, pathStyle,
       headings: (path) => (path === from ? liveHeadings?.() : undefined) ?? this.index.get(path)?.headings ?? [],
     }, signal);
     return signal.aborted || entries !== this.entries || vault !== this.vault || pathStyle !== this.linkSettings.wikiPathStyle

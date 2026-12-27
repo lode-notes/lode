@@ -27,6 +27,17 @@ const lookupSliceMs = 6;
 const noteKeys = new WeakMap<WikiContext['notes'], { title: string; titleKey: string; pathKey: string }[]>();
 const aliasKeys = new WeakMap<readonly string[], string[]>();
 
+export function wikiInputAt(line: string, caret: number) {
+  const before = line.slice(0, caret);
+  const from = before.lastIndexOf('[[');
+  if (from < 0 || before[from - 1] === '!' || before[from - 1] === '[') return;
+  const query = before.slice(from + 2);
+  const escapes = /\\+$/.exec(before.slice(0, from));
+  if (/[\[\]]/.test(query) || (escapes && escapes[0].length % 2)) return;
+  const closing = /^\]{1,2}/.exec(line.slice(caret));
+  return { from, to: caret + (closing?.[0].length ?? 0), query };
+}
+
 function yieldLookup() {
   // A task boundary lets pending editor input run without the nested timer delay.
   return new Promise<void>((resolve) => {

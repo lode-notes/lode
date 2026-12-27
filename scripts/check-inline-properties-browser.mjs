@@ -124,8 +124,8 @@ Owner :lode.properties/value[owner]
   } finally { await browser?.close(); await server.close(); }
 });
 
-test('Add YAML works from a blank note and the command palette', { timeout: 60_000 }, async () => {
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+test('Add YAML works from a blank note and the command palette', { timeout: 90_000 }, async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, watch: null } });
   let browser;
   try {
     await server.listen();
@@ -137,7 +137,8 @@ test('Add YAML works from a blank note and the command palette', { timeout: 60_0
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       if (localStorage.getItem(key) === null) localStorage.setItem(key, '');
     }, key);
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'commit', timeout: 30_000 });
+    await page.getByRole('button', { name: 'Command palette', exact: true }).waitFor({ timeout: 45_000 });
     const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
     const mod = mac ? 'Meta' : 'Control';
     const editor = page.getByRole('textbox', { name: 'Markdown editor' });
@@ -186,5 +187,64 @@ test('Add YAML works from a blank note and the command palette', { timeout: 60_0
     assert.deepEqual(parse(source.split('---\n')[1]), { status: 'Draft', author: 'Sam', aliases: ['Review'] });
     assert.match(source, /status: "Draft" # keep this comment/u);
     assert.ok(source.endsWith('\n\nBody text'));
+  } finally { await browser?.close(); await server.close(); }
+});
+
+test('note properties complete and follow wikilinks in text and nested lists', { timeout: 120_000 }, async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, watch: null } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15_000);
+    const key = 'lode.sample-notes.v1.Start here.md';
+    await page.addInitScript((key) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, `---
+up: 'See [[Daily notes|Daily]]'
+relationship:
+  label: Keep this # preserve this comment
+  cites: ['[[Daily notes]]']
+"relationship.cites": literal key
+---
+
+# Start here
+`);
+      localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '---\naliases: [Link guide]\n---\n\n# Wiki links\n');
+    }, key);
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'commit', timeout: 30_000 });
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click({ timeout: 45_000 });
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Edit note properties');
+    await page.getByRole('option', { name: /^Edit note properties/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Note properties' });
+    await dialog.getByRole('link', { name: 'Daily', exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'up', exact: true }).click();
+    const text = dialog.getByRole('textbox', { name: 'Value', exact: true });
+    await text.fill('See [[Link gu]] after');
+    await text.evaluate((input) => input.setSelectionRange(13, 13));
+    await text.press('Backspace');
+    await dialog.getByRole('option', { name: /^Link guide/ }).waitFor();
+    await text.press('Enter');
+    assert.equal(await text.inputValue(), 'See [[Wiki links|Link guide]] after');
+    await dialog.getByRole('button', { name: 'Save property' }).click();
+
+    await dialog.getByRole('button', { name: 'relationship.cites', exact: true }).click();
+    const list = dialog.getByRole('textbox', { name: 'Values (one per line)' });
+    await list.fill('[[Daily notes]]\n[[Paste');
+    await dialog.getByRole('option', { name: /^Paste to Markdown/ }).click();
+    await dialog.getByRole('button', { name: 'Save property' }).click();
+    await dialog.getByRole('link', { name: 'Paste to Markdown', exact: true }).waitFor();
+    await page.waitForFunction((key) => localStorage.getItem(key)?.includes('[[Paste to Markdown]]'), key);
+    const source = await page.evaluate((key) => localStorage.getItem(key), key);
+    assert.match(source, /label: Keep this # preserve this comment/u);
+    assert.deepEqual(parse(source.split('---\n')[1]), {
+      up: 'See [[Wiki links|Link guide]] after',
+      relationship: { label: 'Keep this', cites: ['[[Daily notes]]', '[[Paste to Markdown]]'] },
+      'relationship.cites': 'literal key',
+    });
+    await dialog.getByRole('link', { name: 'Link guide', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: 'Wiki links' }).waitFor();
   } finally { await browser?.close(); await server.close(); }
 });

@@ -247,14 +247,23 @@ function scalarProperty(node: unknown): SearchProperty[] {
     (typeof value === 'number' && Number.isFinite(value)) ? [value] : [];
 }
 
-export function noteProperties(source: string) {
+export function noteProperties(source: string, includeNested = false) {
+  type Field = { name: string; parents?: string[]; value?: PropertyValue; data: SearchProperty | SearchProperty[] };
+  function fieldsIn(map: YAMLMap | undefined, parents: string[]): Field[] {
+    return map?.items.flatMap(({ key, value }) => {
+      if (!plainString(key)) return [];
+      if (includeNested && parents.length < 64 && key.value !== tagSchemaProperty && isMap(value) && !value.tag && !value.anchor) {
+        const nested = fieldsIn(value, [...parents, key.value]);
+        if (nested.length) return nested;
+      }
+      return [{ name: key.value, ...(parents.length ? { parents } : {}), value: propertyValue(value as Node | null),
+        data: isSeq(value) ? value.items.flatMap(scalarProperty) : scalarProperty(value)[0] ?? null }];
+    }) ?? [];
+  }
   const header = frontmatter(source);
   try {
     const map = header ? readMapping(header.text) : undefined;
-    const fields = map?.items.flatMap(({ key, value }) => !plainString(key) ? [] : [{
-      name: key.value, value: propertyValue(value), data: isSeq(value) ? value.items.flatMap(scalarProperty) : scalarProperty(value)[0] ?? null,
-    }]) ?? [];
-    return { fields, tags: mappingTags(map), error: '' };
+    return { fields: fieldsIn(map, []), tags: mappingTags(map), error: '' };
   } catch (error) {
     return { fields: [], tags: [], error: error instanceof Error ? error.message : String(error) };
   }
@@ -332,6 +341,15 @@ function propertyPair(map: ReturnType<typeof readMapping>, name: string) {
   return map?.items.find((item): item is typeof item & { key: StringNode } => plainString(item.key) && item.key.value === name);
 }
 
+function propertyMap(map: ReturnType<typeof readMapping>, parents: readonly string[]) {
+  for (const parent of parents) {
+    const value = propertyPair(map, parent)?.value;
+    if (!isMap(value) || value.tag || value.anchor) throw new Error('This property has changed.');
+    map = value as NonNullable<typeof map>;
+  }
+  return map;
+}
+
 export function addNoteMetadata(source: string, kind: 'alias' | 'tag', input: string) {
   const value = kind === 'tag' ? tagName(input) : input.trim();
   if (!value || (kind === 'alias' && /[\[\]#|\r\n]/u.test(value))) {
@@ -385,12 +403,13 @@ export function copyNoteProperties(source: string, destination: string) {
   return { source: next, count: missing.length };
 }
 
-export function setNoteProperty(source: string, name: string, property: PropertyValue, editing = false) {
+export function setNoteProperty(source: string, name: string, property: PropertyValue, editing = false, parents: readonly string[] = []) {
+  if (parents.length && !editing) throw new Error('Add nested properties in the source editor.');
   if (!editing) name = name.trim();
   if (!name || /[\r\n]/.test(name)) throw new Error('Enter a property name.');
   const header = frontmatter(source);
   const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
-  const map = header ? readMapping(header.text, true) : undefined;
+  const map = propertyMap(header ? readMapping(header.text, true) : undefined, parents);
   const item = propertyPair(map, name);
   if (editing !== Boolean(item)) throw new Error(item ? 'A property with that name already exists.' : 'This property has changed.');
   const current = item && propertyValue(item.value);
@@ -457,9 +476,9 @@ export function migrateNoteProperties(source: string, steps: readonly PropertyCh
   return { source: markdown };
 }
 
-export function removeNoteProperty(source: string, name: string) {
+export function removeNoteProperty(source: string, name: string, parents: readonly string[] = []) {
   const header = frontmatter(source);
-  const map = header && readMapping(header.text, true);
+  const map = propertyMap(header ? readMapping(header.text, true) : undefined, parents);
   const item = map && propertyPair(map, name);
   if (!header || !map || !item || !propertyValue(item.value) || !item.value?.range) throw new Error('Edit this property in the source editor.');
   const { text } = header;
@@ -478,8 +497,13 @@ export function removeNoteProperty(source: string, name: string) {
   } else {
     const start = text.lastIndexOf('\n', keyStart - 1) + 1;
     if (text.slice(start, keyStart).trim()) throw new Error('Edit this property in the source editor.');
-    next = text.slice(0, start) + text.slice(nodeEnd);
-    if (map.items.length === 1 && next.trim()) next += text.includes('\r\n') ? '{}\r\n' : '{}\n';
+    const emptyMap = text.includes('\r\n') ? '{}\r\n' : '{}\n';
+    if (map.items.length === 1 && parents.length) {
+      next = text.slice(0, keyStart) + emptyMap + text.slice(nodeEnd);
+    } else {
+      next = text.slice(0, start) + text.slice(nodeEnd);
+      if (map.items.length === 1 && next.trim()) next += emptyMap;
+    }
   }
   readMapping(next);
   return source.slice(0, header.start) + next + source.slice(header.start + text.length);

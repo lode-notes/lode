@@ -10272,8 +10272,11 @@
       {/await}
     {/key}
   {:else if currentModal === 'properties' && note}
-    {#key note}
-      <NoteProperties source={note.draft} schemas={model.tagSchemas} disabled={model.busy} onchange={(next) => note?.change(next)}
+    {@const document = note}
+    {#key document}
+      <NoteProperties source={document.draft} schemas={model.tagSchemas} disabled={model.busy} onchange={(next) => document.change(next)}
+        onwikisuggestions={(query, signal) => model.wikiSuggestions(document.active, query, signal, () => sections.map(({ title }) => title), false)}
+        onlink={(target) => { closeModal(); void navigate({ target, wiki: true, from: document.active }); }}
         ontag={(tag) => { closeModal(); showTag(tag); }} />
     {/key}
   {:else if currentModal === 'add-yaml' && yamlTarget}

@@ -1,38 +1,62 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
   import { tick } from 'svelte';
+  import PropertyWikiInput from './PropertyWikiInput.svelte';
   import { noteProperties, propertyTypes, removeNoteProperty, setNoteProperty } from '../lib/frontmatter';
-  import type { PropertyType, PropertyValue } from '../lib/frontmatter';
+  import type { PropertyType } from '../lib/frontmatter';
   import { footnotePlacement, footnotePlacementProperty, footnotePlacements, setFootnotePlacement } from '../lib/footnote-placement';
   import type { FootnotePlacement } from '../lib/footnote-placement';
-  import { noteMetadata } from '../lib/markdown';
+  import { noteMetadata, wikiSyntax } from '../lib/markdown';
   import { checkTagFieldInput, resolveTagFields } from '../lib/tag-schemas';
   import type { collectTagSchemas } from '../lib/tag-schemas';
+  import type { WikiSuggestion } from '../lib/wiki-completion';
 
-  let { source, schemas, disabled, onchange, ontag }: {
+  let { source, schemas, disabled, onchange, ontag, onlink, onwikisuggestions }: {
     source: string;
     schemas: ReturnType<typeof collectTagSchemas>;
     disabled: boolean;
     onchange: (next: string) => void;
     ontag: (tag: string) => void;
+    onlink: (target: string) => void;
+    onwikisuggestions: (query: string, signal: AbortSignal) => Promise<WikiSuggestion[]>;
   } = $props();
 
   const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
-  const properties = $derived(noteProperties(source));
-  const fields = $derived(properties.fields.filter(({ name }) => name !== footnotePlacementProperty));
+  const properties = $derived(noteProperties(source, true));
+  const fields = $derived(properties.fields.filter(({ name, parents }) => parents || name !== footnotePlacementProperty)
+    .map((field) => {
+      const path = [...(field.parents ?? []), field.name];
+      return { ...field, label: path.join('.'), id: JSON.stringify(path) };
+    }));
   const schema = $derived(schemas.size ? resolveTagFields(noteMetadata(source).tags, schemas) : undefined);
-  const suggestions = $derived([...(schema?.fields ?? [])].filter(([name]) => !fields.some((field) => field.name === name)));
-  const placement = $derived(footnotePlacement(properties.fields));
+  const suggestions = $derived([...(schema?.fields ?? [])].filter(([name]) =>
+    !fields.some((field) => (field.parents?.[0] ?? field.name) === name)));
+  const placement = $derived(footnotePlacement(properties.fields.filter(({ parents }) => !parents)));
   let placementError = $state('');
   let name = $state('');
   let type = $state<PropertyType>('text');
   let input = $state('');
-  let editing = $state<PropertyValue>();
+  let editing = $state<(typeof fields)[number]>();
   let error = $state('');
   let nameField = $state<HTMLInputElement>();
   let valueField = $state<HTMLElement>();
-  const defined = $derived(schema?.fields.get(editing ? name : name.trim()));
+  const defined = $derived(editing?.parents ? undefined : schema?.fields.get(editing ? editing.name : name.trim()));
   const fieldType = $derived(defined?.type ?? type);
+
+  const wikiLinks = new RegExp(wikiSyntax.source.slice(1), 'g');
+  function previewParts(text: string) {
+    const parts: { text: string; target?: string }[] = [];
+    let end = 0;
+    for (const match of text.matchAll(wikiLinks)) {
+      const target = match[2].trim();
+      if (!target) continue;
+      if (match.index > end) parts.push({ text: text.slice(end, match.index) });
+      parts.push({ text: match[3]?.trim() || target, target });
+      end = match.index + match[0].length;
+    }
+    if (end < text.length) parts.push({ text: text.slice(end) });
+    return parts;
+  }
 
   function changeFootnotePlacement(select: HTMLSelectElement) {
     placementError = '';
@@ -51,11 +75,12 @@
     error = '';
   }
 
-  async function edit(field: string, value?: PropertyValue) {
-    name = field;
+  async function edit(label: string, field?: (typeof fields)[number]) {
+    const value = field?.value;
+    name = label;
     type = value?.type ?? 'text';
     input = value?.input ?? '';
-    editing = value;
+    editing = field;
     error = '';
     await tick();
     valueField?.focus();
@@ -64,14 +89,15 @@
   function apply(remove = false) {
     if (disabled) return;
     try {
-      const current = properties.fields.find((field) => field.name === name)?.value;
-      if (editing && (!current || current.type !== editing.type || current.input !== editing.input)) {
+      const current = editing && fields.find((field) => field.id === editing?.id)?.value;
+      if (editing && (!current || current.type !== editing.value?.type || current.input !== editing.value.input)) {
         throw new Error('Property changed. Select it again to edit.');
       }
-      if (remove) onchange(removeNoteProperty(source, name));
-      else if (!editing || fieldType !== editing.type || input !== editing.input) {
+      const key = editing?.name ?? name;
+      if (remove) onchange(removeNoteProperty(source, key, editing?.parents));
+      else if (!editing || fieldType !== editing.value?.type || input !== editing.value.input) {
         checkTagFieldInput(defined, input);
-        onchange(setNoteProperty(source, name, { type: fieldType, input }, Boolean(editing)));
+        onchange(setNoteProperty(source, key, { type: fieldType, input }, Boolean(editing), editing?.parents));
       }
       clear();
       void tick().then(() => nameField?.focus());
@@ -101,15 +127,32 @@
     {#each schema?.warnings ?? [] as warning (warning)}<p class="property-error" role="status">{warning}</p>{/each}
     {#if fields.length || suggestions.length}
       <ul class="property-list">
-        {#each fields as field (field.name)}
+        {#each fields as field (field.id)}
           <li>
             {#if field.value}
               {@const value = field.value}
-              <button class="secondary" type="button" {disabled} onclick={() => edit(field.name, value)}>
-                <strong>{field.name}</strong><span class="muted">{value.input.replace(/\n/g, ', ') || labels[value.type]}</span>
-              </button>
+              {@const display = value.input || labels[value.type]}
+              {@const parts = previewParts(display)}
+              {#if parts.some(({ target }) => target)}
+                <button class="secondary property-edit" type="button" {disabled} onclick={() => edit(field.label, field)}>
+                  <strong>{field.label}</strong>
+                </button>
+                <span class="muted property-links">
+                  {#each parts as part}
+                    {#if part.target}
+                      {@const target = part.target}
+                      <a href="#note-properties" title={target} aria-disabled={disabled}
+                        onclick={(event) => { event.preventDefault(); if (!disabled) onlink(target); }}>{part.text}</a>
+                    {:else}{part.text.replace(/\n/g, ', ')}{/if}
+                  {/each}
+                </span>
+              {:else}
+                <button class="secondary" type="button" {disabled} onclick={() => edit(field.label, field)}>
+                  <strong>{field.label}</strong><span class="muted">{display.replace(/\n/g, ', ')}</span>
+                </button>
+              {/if}
             {:else}
-              <strong>{field.name}</strong><span class="muted">{t('Edit in source')}</span>
+              <strong>{field.label}</strong><span class="muted">{t('Edit in source')}</span>
             {/if}
           </li>
         {/each}
@@ -139,7 +182,9 @@
         <label>{t('Value')}<input type={fieldType === 'number' ? 'text' : 'date'} inputmode={fieldType === 'number' ? 'decimal' : undefined}
           bind:this={valueField} bind:value={input} {disabled} required /></label>
       {:else}
-        <label>{fieldType === 'list' ? 'Values (one per line)' : 'Value'}<textarea rows={fieldType === 'list' ? 4 : 2} bind:this={valueField} bind:value={input} {disabled}></textarea></label>
+        {#key editing?.id}
+          <PropertyWikiInput list={fieldType === 'list'} bind:field={valueField} bind:value={input} {disabled} onsuggest={onwikisuggestions} />
+        {/key}
       {/if}
       {#if error}<p class="property-error" role="alert">{error}</p>{/if}
       <div class="recovery-actions">

@@ -5,6 +5,7 @@ import { EditorView, keymap, repositionTooltips, showTooltip } from '@codemirror
 import type { TooltipView } from '@codemirror/view';
 import { rankEntries } from './commands';
 import type { PaletteEntry } from './commands';
+import { wikiInputAt } from './wiki-completion';
 
 export interface SlashQuery {
   from: number;
@@ -37,14 +38,8 @@ function readWikiQuery(state: EditorState): SlashQuery | undefined {
   const { main, ranges } = state.selection;
   if (state.readOnly || ranges.length !== 1 || !main.empty) return;
   const line = state.doc.lineAt(main.head);
-  const before = state.sliceDoc(line.from, main.head);
-  const start = before.lastIndexOf('[[');
-  if (start < 0 || before[start - 1] === '!' || before[start - 1] === '[') return;
-  const query = before.slice(start + 2);
-  const escapes = /\\+$/.exec(before.slice(0, start));
-  if (/[\[\]]/.test(query) || (escapes && escapes[0].length % 2)) return;
-  const closing = /^\]{1,2}/.exec(state.sliceDoc(main.head, Math.min(main.head + 2, line.to)));
-  return { from: line.from + start, to: main.head + (closing?.[0].length ?? 0), query };
+  const match = wikiInputAt(line.text, main.head - line.from);
+  if (match) return { from: line.from + match.from, to: line.from + match.to, query: match.query };
 }
 
 function readMenuQuery(state: EditorState, kind: MenuQuery['kind']): MenuQuery | undefined {
