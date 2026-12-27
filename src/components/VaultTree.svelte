@@ -55,6 +55,7 @@
   let dropOrder = $state.raw<{ path: string; after: boolean }>();
   let folderNoteClick: ReturnType<typeof setTimeout> | undefined;
   let selectionAnchor = '';
+  const rowsPerBatch = 32;
   const expanded = new SvelteSet(['Writing']);
   const byParent = $derived.by(() => {
     const tree = new Map<string, VaultEntry[]>();
@@ -94,6 +95,24 @@
   function hideNoteRow(entry: VaultEntry) {
     return entry.kind === 'note' && reveal.target !== entry.path
       && folderNote(parentPath(entry.path))?.path === entry.path;
+  }
+
+  function rowBatches(children: readonly VaultEntry[]) {
+    const batches: { key: string | number; entries: VaultEntry[] }[] = [];
+    let files: VaultEntry[] = [];
+    let batchIndex = 0;
+    for (const entry of children) {
+      if (hideNoteRow(entry)) continue;
+      if (entry.kind === 'folder') {
+        files = [];
+        batches.push({ key: entry.path, entries: [entry] });
+      } else {
+        if (files.length === rowsPerBatch) files = [];
+        if (!files.length) batches.push({ key: batchIndex++, entries: files });
+        files.push(entry);
+      }
+    }
+    return batches;
   }
 
   function toggleFolder(path: string) {
@@ -268,8 +287,7 @@
   }} />
 {/snippet}
 
-{#snippet level(parent: string, depth: number)}
-  {#each byParent.get(parent) ?? [] as entry (entry.path)}
+{#snippet row(entry: VaultEntry, depth: number)}
     {@const contextTarget = entry.path === contextPath ? '' : undefined}
     {@const revealed = entry.path === reveal.target ? '' : undefined}
     {@const dragSource = entry.path === dragging?.path ? '' : undefined}
@@ -325,7 +343,7 @@
           {@render level(entry.path, depth + 1)}
         </div>
       {/if}
-    {:else if !hideNoteRow(entry)}
+    {:else}
       {@const icon = iconFor?.(entry.path, entry.kind)}
       {#if checkboxes}
         <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selected ? '' : undefined} style:--depth={depth} title={entry.path}>
@@ -351,6 +369,20 @@
         {/snippet}
         {@render rowActions(entry.path, menu, fileRow)}
       {/if}
+    {/if}
+{/snippet}
+
+{#snippet level(parent: string, depth: number)}
+  {#each rowBatches(byParent.get(parent) ?? []) as batch (batch.key)}
+    {#if typeof batch.key === 'number'}
+      <div class="tree-row-batch" class:defer-rendering={batch.entries.length === rowsPerBatch}
+        class:touch-actions={touch && !checkboxes && !!oncontextmenu} style:--row-count={rowsPerBatch}>
+        {#each batch.entries as entry (entry.path)}
+          {@render row(entry, depth)}
+        {/each}
+      </div>
+    {:else}
+      {@render row(batch.entries[0], depth)}
     {/if}
   {/each}
 {/snippet}
@@ -380,6 +412,26 @@
 {/if}
 
 <style>
+  /* Keep offscreen rows discoverable by Tab, reveal, and range selection. */
+  .tree-row-batch {
+    --estimated-row-height: max(calc(var(--lode-tree-row-height, 27px) * var(--lode-interface-scale, 1)), calc(26 * var(--lode-ui-unit)));
+    --row-gap: var(--lode-tree-gap, 2px);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--row-gap);
+  }
+  .tree-row-batch.defer-rendering {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--row-count) * (var(--estimated-row-height) + var(--row-gap)) - var(--row-gap));
+    overflow-clip-margin: 4px;
+  }
+  :global(.mobile-workspace) .tree-row-batch {
+    --estimated-row-height: max(40px, calc(40 * var(--lode-ui-unit)));
+  }
+  .tree-row-batch.touch-actions {
+    --estimated-row-height: max(44px, calc(44 * var(--lode-ui-unit)));
+  }
   .tree-row[data-drop-position='before'] { box-shadow: inset 0 2px var(--accent); }
   .tree-row[data-drop-position='after'] { box-shadow: inset 0 -2px var(--accent); }
   .tree-plugin-badge {

@@ -2593,6 +2593,44 @@ test('Ctrl+K previews file paths, restores Trash, and opens project health repai
     assert.match(await read('images/1 - Copy.md'), /Identical notes/u);
   }));
 
+test('large Files folders preserve tab order, range selection, and offscreen reveal', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    const folder = 'Large folder';
+    const names = Array.from({ length: 160 }, (_, index) => `Note ${String(index).padStart(3, '0')}.md`);
+    await page.evaluate(({ folder, names }) => {
+      window.fixture.mkdir(folder);
+      for (const name of names) window.fixture.write(`${folder}/${name}`, '# Note\n');
+    }, { folder, names });
+    await run('Refresh project');
+    const tree = page.locator('#panel-files .vault-tree');
+    const row = (index) => tree.locator(`[data-tree-path="${folder}/${names[index]}"]`);
+    await tree.locator(`[data-tree-path="${folder}"]`).click();
+
+    await row(31).focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').getAttribute('data-tree-path'), `${folder}/${names[32]}`);
+    await row(0).click({ modifiers: ['Control'] });
+    await tree.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await row(159).click({ modifiers: ['Shift'] });
+    assert.equal(await tree.locator('[data-tree-path][data-selected]').count(), names.length);
+
+    await row(159).click();
+    await row(159).and(tree.locator('[aria-current="page"]')).waitFor();
+    await tree.evaluate((element) => { element.scrollTop = 0; });
+    await run('Reveal active file in project tree');
+    assert.equal(await page.locator(':focus').getAttribute('data-tree-path'), `${folder}/${names[159]}`);
+    assert.ok(await row(159).evaluate((element) => {
+      const row = element.getBoundingClientRect();
+      const tree = element.closest('nav').getBoundingClientRect();
+      return row.top >= tree.top && row.bottom <= tree.bottom;
+    }));
+  }));
+
 test('selects files and folders together and moves, bookmarks, copies, and trashes them', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const run = async (name) => {
