@@ -51,6 +51,7 @@ import { VaultSearchClient } from './search-client';
 import { replaceProjectText, textMatchContext, textMatches } from './find-replace';
 import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
+import { quoteSearchTerm } from './search-query';
 import type { PdfOcrOptions } from './ocr-settings';
 import { relocationPaths, sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
 import type { RecordedVaultChange, VaultArchive, VaultChange, VaultTextChange } from './vault-change';
@@ -3671,6 +3672,14 @@ export class Workspace {
       },
     };
     return { notes: communityNotes, attachments };
+  }
+
+  async searchAiAttachments(term: string, folder: string | undefined, signal: AbortSignal) {
+    const corpus = this.searchCorpusSnapshot.filter(({ path, passages }) => /\.(?:pdf|srt|vtt)$/iu.test(path)
+      && (!folder || pathInFolder(path, folder)) && passages?.length);
+    const { results } = await this.pluginSearch.run(corpus, { query: `content:${quoteSearchTerm(term)}`,
+      matchCase: false, sort: 'relevance', excludedFolders: [], limit: 5, offset: 0 }, signal);
+    return results;
   }
 
   async pluginSearchPage(input: PluginSearchOptions, signal: AbortSignal, attachmentAccess: boolean): Promise<PluginSearchPage> {

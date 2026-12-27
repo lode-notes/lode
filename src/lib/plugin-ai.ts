@@ -55,16 +55,18 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
 }
 
 type ConnectionHost = ReturnType<typeof aiConnectionHost>;
+type AiPassage = { from: number; anchor: string; anchorOffset: number; length: number };
 type ChatContext = {
-  initialScope: AiScope; path: string; folder?: string; selection: string; notes: readonly string[];
+  initialScope: AiScope; path: string; folder?: string; selection: string; selectionFrom?: number; notes: readonly string[];
   checkNote(path: string, signal: AbortSignal): Promise<void>;
   read(path: string, signal: AbortSignal): Promise<string>;
   search(term: string): readonly string[];
+  searchAttachments?(term: string, signal: AbortSignal): Promise<readonly { label: string; markdown: string; open(): Promise<void> }[]>;
   active(): boolean;
   copy(text: string): Promise<void>;
   insert?: (text: string, replaceSelection?: boolean) => boolean;
   save(title: string, text: string): Promise<boolean>;
-  openNote(path: string): Promise<void>;
+  openNote(path: string, passage?: AiPassage): Promise<void>;
 };
 type AiUi = {
   mountChat(root: HTMLElement, view: ChatContext & { host: ConnectionHost }): PluginCleanup;

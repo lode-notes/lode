@@ -347,6 +347,7 @@
     if (searchWorkerStarted) searchClient.updateCorpus(model.searchCorpusSnapshot);
   });
   let attachmentSearchProject = $state.raw<typeof model.vault>();
+  let attachmentIndexing: Promise<void> | undefined;
   const paneIndices = Array.from({ length: pluginPaneLimit }, (_, index) => index);
   const searchEmbeds: SearchEmbedContext[] = paneIndices.map((pane) => ({
     client: searchClient,
@@ -801,7 +802,7 @@
     const providers = viewers.flatMap((viewer, index) =>
       viewer.search && viewers.findIndex(({ extension }) => extension === viewer.extension) === index ? [viewer.search] : []);
     const controller = new AbortController();
-    untrack(() => { void model.indexSearchAttachments(vault, entries, ocr, controller.signal, providers); });
+    attachmentIndexing = untrack(() => model.indexSearchAttachments(vault, entries, ocr, controller.signal, providers));
     return () => controller.abort();
   });
   let ocrLanguage = $state<OcrLanguage>(rememberedOcr?.language ?? 'eng');
@@ -6793,8 +6794,23 @@
           if (!current() || !paths.has(candidate)) throw new Error(folder ? 'Choose a note from this folder.' : 'Choose a note from the active project.');
           await vault.checkPluginNotePath(candidate, false, current);
         };
+        const openSource = async (candidate: string, match?: SearchMatch) => {
+          check();
+          if (!model.entries.some(({ path, kind }) => path === candidate && kind !== 'folder')) {
+            throw new Error(t('This source is no longer in the project.'));
+          }
+          const dialog = pluginDialog;
+          if (dialog?.matches(':modal')) {
+            dialog.close();
+            dialog.classList.add('ai-source-dialog');
+            dialog.setAttribute('closedby', 'closerequest');
+            dialog.show();
+          }
+          await openSearchResult(candidate, match);
+        };
         return ui.mountChat(root, {
-          initialScope: folder ? 'project-search' : scope, path, folder, selection, notes: [...paths], active: uiActive, checkNote,
+          initialScope: folder ? 'project-search' : scope, path, folder, selection, selectionFrom: cursor?.from,
+          notes: [...paths], active: uiActive, checkNote,
           host: aiConnectionHost(plugin, uiActive, dialogSignal),
           read: async (candidate, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
             await checkNote(candidate, signal);
@@ -6806,6 +6822,23 @@
             return markdown;
           }),
           search: (term) => { check(); return model.search(term, folder).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
+          searchAttachments: vault.synced ? undefined : (term, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
+            check();
+            attachmentSearchProject = vault;
+            await tick();
+            await attachmentIndexing;
+            const { searchMatchLabel } = await import('./lib/vault-search');
+            signal.throwIfAborted();
+            check();
+            const results = await model.searchAiAttachments(term, folder, signal);
+            check();
+            return results.flatMap(({ path, matches }) => {
+              const match = matches[0];
+              if (match?.location?.kind !== 'pdf' && match?.location?.kind !== 'transcript') return [];
+              return [{ label: `${path} · ${searchMatchLabel(match)}`, markdown: match.before + match.text + match.after,
+                open: () => openSource(path, match) }];
+            });
+          }),
           copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
           insert: editor && cursor ? (text, replaceSelection) => {
             if (!uiActive() || model.busy || activePath !== path || activeEditor !== editor
@@ -6825,10 +6858,10 @@
             await select({ path: destination, kind: 'note' });
             return true;
           },
-          openNote: async (candidate) => {
-            if (!uiActive() || !paths.has(candidate)) return;
-            close();
-            await select({ path: candidate, kind: 'note' });
+          openNote: async (candidate, passage) => {
+            await checkNote(candidate, dialogSignal);
+            const match = passage && { ...passage, to: passage.from + passage.length, line: 0, text: '', before: '', after: '' };
+            await openSource(candidate, match);
           },
         });
       } }, uiActive);
@@ -9694,7 +9727,7 @@
 {#if pluginModal}
   {@const request = pluginModal}
   <dialog data-lode-part="dialog" data-dialog="trusted-modal" class:visual-workspace-dialog={request.wide} aria-labelledby="trusted-modal-title"
-    bind:this={pluginDialog} use:dismissOnBackdrop onclose={() => request.finish()}>
+    bind:this={pluginDialog} use:dismissOnBackdrop onclose={(event) => { if (!event.currentTarget.open) request.finish(); }}>
     <header class="modal-heading">
       <h2 id="trusted-modal-title">{request.title}</h2>
       <button class="icon-button" type="button" aria-label={t('Close dialog')} onclick={() => request.finish()}><X size={19} /></button>

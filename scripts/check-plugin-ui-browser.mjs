@@ -82,6 +82,8 @@ for (const mobile of [false, true]) {
           files.set(`${root}/Templates/Workday.md`, encoder.encode('# Journal {{date}}\n\n## Plan\n{{prompt: Focus}}\n'));
           files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
           files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
+          files.set(`${root}/Research/Interviews/Recording.vtt`, encoder.encode('WEBVTT\n\n00:12.500 --> 00:15.000\nDiscuss the field interview'));
+          files.set(`${root}/Research archive/Private.vtt`, encoder.encode('WEBVTT\n\n00:02.000 --> 00:04.000\nPrivate field interview'));
           for (let i = 0; i < 31; i++) files.set(`${root}/Research archive/milestone ${i}.md`, encoder.encode('Outside this folder.'));
         }
         const workbookPath = `${root}/Workbook fixture.xlsx`;
@@ -289,6 +291,7 @@ for (const mobile of [false, true]) {
                 if (args.ask.question === 'Wait for cancellation.') {
                   return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
                 }
+                if (args.ask.question === 'Cite the note and recording.') return 'The milestone is an interview [1]. It comes up in the recording [2]. Missing [3].';
                 return `Answer ${fixture.questions.length}`;
               case 'community_ai_cancel': {
                 const reject = pendingAi.get(args.request);
@@ -710,6 +713,34 @@ for (const mobile of [false, true]) {
         await folderChat.getByRole('button', { name: 'Save response as note' }).click();
         await folderChat.waitFor({ state: 'hidden' });
         assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Milestone summary.md')), `Answer ${earlierRequests + 1}`);
+
+        await page.locator('[data-tree-path="Research"]').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Ask AI about this folder…' }).click();
+        await group.getByRole('textbox', { name: 'Find notes (optional)' }).fill('field interview');
+        const attachments = group.getByRole('checkbox', { name: 'Also search PDFs and transcripts' });
+        assert.equal(await attachments.isChecked(), false);
+        await attachments.check();
+        await group.getByRole('button', { name: 'Review notes' }).click();
+        await group.getByText('[2] Research/Interviews/Recording.vtt · 0:12.500', { exact: true }).waitFor();
+        assert.equal(await group.getByText(/Private\.vtt/).count(), 0);
+        await folderChat.getByRole('textbox', { name: 'Question', exact: true }).fill('Cite the note and recording.');
+        await folderSend.click();
+        const response = folderChat.locator('.ai-turn pre').last();
+        await response.getByRole('button', { name: '[1] Research/Interviews/Notes.md', exact: true }).click();
+        await page.waitForFunction(() => {
+          const { EditorView } = window.fixture.api.codeMirror.view;
+          const view = EditorView.findFromDOM(document.querySelector('.cm-editor'));
+          const main = view?.state.selection.main;
+          return main && view.state.sliceDoc(main.from, main.to) === 'field interview';
+        });
+        await response.getByRole('button', { name: '[2] Research/Interviews/Recording.vtt · 0:12.500', exact: true }).click();
+        await page.locator('.search-passage').getByText('0:12.500', { exact: true }).waitFor();
+        assert.match(await response.innerText(), /Missing \[3\]\./);
+        assert.equal(await response.getByRole('button').count(), 2);
+        const citedRequest = await page.evaluate(() => window.fixture.questions.at(-1));
+        assert.deepEqual(citedRequest.sources.map(({ label }) => label),
+          ['Research/Interviews/Notes.md', 'Research/Interviews/Recording.vtt · 0:12.500']);
+        await folderChat.getByRole('button', { name: 'Close dialog' }).click();
 
         if (aiPackage.webview.includes('mountMcp(')) {
           await (await findCommand('Manage plugins')).click();
