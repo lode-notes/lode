@@ -8,6 +8,8 @@ Use **Open file** in the bottom toolbar or command palette to preview Markdown, 
 
 ## Quick Capture shortcuts
 
+On Android, share selected text or a link from another app and choose **Lode** in the share sheet. Review or edit the text in **Quick Capture**, then tap **Save capture**. Sharing does not save anything until you confirm.
+
 On Android, add **Lode Capture** from your home screen's widget picker. Tap **Quick Capture** to start a draft or **Today’s note** to open the current project's daily journal note. The Today shortcut uses your project's Daily Notes folder, filename, and template settings.
 
 Use these links on Android and iPhone, including in the **Open URLs** action in iOS Shortcuts.
@@ -90,6 +92,7 @@ For a physical iPhone, select an Apple development team. Use `APPLE_DEVELOPMENT_
 4. Pick an external Markdown file with **Open file** and confirm the viewer is read-only. Cancel once, then import a copy and check that the original is unchanged. Try Downloads and another storage provider on Android, and On My iPhone and iCloud Drive on iPhone. Import an attachment using the OS picker, save a copy, and export HTML. On iPhone, confirm the files are visible in Files. Open a text PDF and try the built-in tools you use on desktop.
 5. Install **Project Publish** and enable it for the project. Run **Publish project as website**, select notes including one marked `publish: false`, and export the website ZIP. Unzip it and verify the site, search, included images, and omission of the private note. Cancel the export once on Android.
 6. Run **Record audio**, try denying and allowing the prompt, and check playback from the saved note link after **Stop recording**. On Android, print a note containing an image and save it as a PDF, then verify the saved file contains the note rather than the workspace UI.
+7. On Android, share a link to **Lode** from a browser while Lode is closed. Verify Quick Capture preserves the entire URL and saves only after confirmation. With Lode already open, share selected text containing punctuation or line breaks, then cancel and confirm nothing was appended.
 
 `npm run check:mobile-browser` exercises the phone layout, project flow, printing, and recording with mocked native calls and a fake microphone. `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib project_archive` and the same command with `export_archive` check real ZIP handling. To include website export in the browser check, set `LODE_TEST_PUBLISH_PACKAGE` to a built Project Publish package.
 

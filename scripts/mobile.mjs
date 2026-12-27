@@ -75,6 +75,14 @@ if (platform === 'android') {
     manifestEntries.push('\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />');
   }
   let updated = xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join(''));
+  if (!updated.includes('android:name="android.intent.action.SEND"')) {
+    updated = updated.replace(/(<activity\b[^>]*android:name="\.MainActivity"[^>]*>[\s\S]*?)([ \t]+<\/activity>)/, `$1            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+$2`);
+  }
   if (!updated.includes('android:name=".SyncJob"')) {
     updated = updated.replace('    </application>', `        <service android:name=".SyncJob"
             android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
