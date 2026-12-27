@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { isTauri } from '@tauri-apps/api/core';
   import { t } from '../lib/i18n.svelte';
   import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import { mediaKind } from '../lib/attachments';
   import type { ContextAction } from '../lib/context-menu';
+  import { supportsExternalAttachment } from '../lib/external-attachments';
   import { fileName } from '../lib/paths';
   import type { PdfDestination } from '../lib/pdf-highlight';
   import { decodePreviewText, isTextPreview, textPreviewByteLimit } from '../lib/text-preview';
@@ -39,12 +41,12 @@
   const pdf = $derived(isPdf(path));
   const spreadsheet = $derived(/\.xlsx$/i.test(path));
   const textPreview = $derived(isTextPreview(path));
-  const canOpenSystemViewer = $derived(pdf && !mobileApp);
+  const canOpenExternally = $derived(isTauri() && !mobileApp && !vault.synced && supportsExternalAttachment(path));
   const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
 
-  async function openSystemViewer() {
+  async function openDefaultApp() {
     actionError = '';
-    try { await vault.openPdfAttachment(path); }
+    try { await vault.openAttachmentExternally(path); }
     catch (failure) { actionError = message(failure); }
   }
 
@@ -55,10 +57,7 @@
   }
 
   function attachmentContextMenu(event: MouseEvent) {
-    oncontextmenu(event, [
-      ...(canOpenSystemViewer ? [{ label: t('Open in system viewer'), run: openSystemViewer }] : []),
-      { label: t('Save a copy'), run: saveCopy },
-    ]);
+    oncontextmenu(event, [{ label: t('Save a copy'), run: saveCopy }]);
   }
 
   function seek(element: HTMLMediaElement) {
@@ -176,8 +175,8 @@
       {@const source = text}
       <button class="primary" onclick={() => onedit?.(vault, path, source, () => { textVersion += 1; })}>{t('Edit source')}</button>
     {/if}
-    {#if canOpenSystemViewer}
-      <button class="primary" onclick={openSystemViewer}><ExternalLink size={16} /> {t('Open in system viewer')}</button>
+    {#if canOpenExternally}
+      <button class={pdf ? 'primary' : 'secondary'} onclick={openDefaultApp}><ExternalLink size={16} /> {t('Open in default app')}</button>
     {/if}
     <button class="secondary" onclick={saveCopy}><ArrowDownToLine size={16} /> {t('Save a copy')}</button>
   </div>

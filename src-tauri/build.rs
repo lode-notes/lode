@@ -57,6 +57,7 @@ fn main() {
                 "system_font_families",
                 "open_pdf_attachment",
                 "show_project_in_file_manager",
+                "open_project_attachment",
                 "export_project_archive",
                 "save_print_pdf",
                 "prepare_pdf_engine",

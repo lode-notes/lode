@@ -1618,8 +1618,11 @@ function checkDesktopExport(exportPackages = []) {
       window.fixture.write('00 Home.md', '# Home\n\n#work/review\n');
       window.fixture.write('Copy.md', '---\ntags: [work/review]\n---\n# Copy\n');
       window.fixture.write('Report.pdf', '%PDF fixture');
+      window.fixture.write('Résumé final.DOCX', 'document fixture');
+      window.fixture.write('Setup.exe', 'unsupported file fixture');
       const invoke = window.__TAURI_INTERNALS__.invoke;
       const calls = window.paletteCalls = [];
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { calls.push(['clipboard', text]); } } });
       const printed = () => document.querySelector('.print-surface')?.textContent;
       window.print = () => { calls.push(['pdf', printed()]); window.dispatchEvent(new Event('afterprint')); };
       window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
@@ -1635,7 +1638,7 @@ function checkDesktopExport(exportPackages = []) {
             }
             calls.push(['pandoc', args.action]);
             return { warning: '' };
-          case 'open_pdf_attachment': calls.push(['viewer', args.path]); return;
+          case 'open_project_attachment': calls.push(['viewer', args]); return;
           case 'plugin:fs|copy_file': calls.push(['copy', args.fromPath, args.toPath]); return;
           default: return invoke(command, args, options);
         }
@@ -1793,12 +1796,31 @@ function checkDesktopExport(exportPackages = []) {
     }
 
     await tree.getByRole('button', { name: 'Report.pdf', exact: true }).click();
-    await run('Open attachment in system viewer');
+    await run('Open in default app');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'viewer'));
-    assert.deepEqual(await calls('viewer'), [['viewer', 'C:/Vault changes fixture/Report.pdf']]);
+    const root = 'C:/Vault changes fixture';
+    assert.deepEqual(await calls('viewer'), [['viewer', { root, file: `${root}/Report.pdf`, chooseApp: false }]]);
     await run('Save a copy of attachment');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'copy'));
     assert.deepEqual(await calls('copy'), [['copy', 'C:/Vault changes fixture/Report.pdf', 'C:/Exports/Report.pdf']]);
+
+    const document = 'Résumé final.DOCX';
+    await tree.getByRole('button', { name: document, exact: true }).click();
+    await run('Copy project-relative path');
+    await run('Copy absolute path');
+    assert.deepEqual(await calls('clipboard'), [['clipboard', document], ['clipboard', `${root}/${document}`]]);
+    await page.getByRole('button', { name: 'Open in default app', exact: true }).click();
+    await page.waitForFunction(() => window.paletteCalls.filter(([kind]) => kind === 'viewer').length === 2);
+    assert.deepEqual((await calls('viewer')).at(-1), ['viewer', { root, file: `${root}/${document}`, chooseApp: false }]);
+    if (await page.evaluate(() => /Win/.test(navigator.platform))) {
+      await run('Open with…');
+      await page.waitForFunction(() => window.paletteCalls.some(([kind, args]) => kind === 'viewer' && args.chooseApp));
+      assert.deepEqual((await calls('viewer')).at(-1), ['viewer', { root, file: `${root}/${document}`, chooseApp: true }]);
+    }
+    await tree.getByRole('button', { name: 'Setup.exe', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open', exact: true }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Open in default app' }).count(), 0);
+    await page.keyboard.press('Escape');
 
     if (hasPandoc) {
       await page.reload();

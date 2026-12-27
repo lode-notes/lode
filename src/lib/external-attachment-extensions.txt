@@ -1,0 +1,6 @@
+pdf
+png apng jpg jpeg gif webp avif bmp svg ico tif tiff
+mp3 wav flac m4a ogg oga opus aac
+mp4 m4v webm ogv mov mkv avi
+txt text log csv tsv json yaml yml toml
+doc docx odt rtf xls xlsx ods ppt pptx odp epub

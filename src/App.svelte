@@ -210,6 +210,7 @@
   import type { SearchEmbedContext, SearchTab } from './lib/search-embed';
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
+  import { supportsExternalAttachment } from './lib/external-attachments';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, forgetVault, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, retargetFolderSorting, selectionRoots, sortTreeChildren, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
@@ -3313,6 +3314,24 @@
     }] : [];
   }
 
+  function projectPathActions(path: string): ContextAction[] {
+    const vault = model.vault;
+    return [
+      { label: t('Copy project path'), run: () => copy(path) },
+      ...(desktopWindow && vault && !vault.synced
+        ? [{ label: t('Copy absolute path'), run: async () => copy(await vault.absoluteProjectPath(path)) }] : []),
+    ];
+  }
+
+  function externalAttachmentActions(path: string): ContextAction[] {
+    const vault = model.vault;
+    if (!desktopWindow || !vault || vault.synced || !supportsExternalAttachment(path)) return [];
+    return [
+      { label: t('Open in default app'), run: () => vault.openAttachmentExternally(path) },
+      ...(windowsDesktop ? [{ label: t('Open with…'), run: () => vault.openAttachmentExternally(path, true) }] : []),
+    ];
+  }
+
   function tabContextMenu(event: MouseEvent, index: number, tab: NoteTab) {
     if (model.busy) return;
     focusedPane = index;
@@ -3328,7 +3347,7 @@
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: t('Move tab to new window'), run: () => detachNoteTab(tab.path, index) }] : []),
     ], !tab.path.startsWith(pluginTabPrefix) ? [
       ...fileInfoActions(tab.path), { label: t('Customize icon'), run: () => openProjectIcon(tab.path) },
-    ] : [], [
+    ] : [], externalAttachmentActions(tab.path), [
       { label: t('Close tab'), run: () => activateTabs(closeTab(panes[index], tab.path), index) },
     ], trustedMenuActions('tab', tab.path, index)]);
   }
@@ -3337,7 +3356,7 @@
     if (model.busy) return;
     sidebarContextMenu(event, 'explorer', [[
       { label: match ? t("Open match") : t("Open file"), run: openResult },
-      { label: t('Copy project path'), run: () => copy(path) },
+      ...projectPathActions(path),
       ...(match ? [{ label: t('Copy excerpt'), run: () => copy(`${match.before}${match.text}${match.after}`.trim()) }] : []),
       fileBookmarkAction(path),
     ]]);
@@ -3660,7 +3679,7 @@
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
       if (kind === 'note') extra.push({ label: t('Copy note link'), run: () => copyNoteLink(path) });
-      extra.push({ label: t('Copy project path'), run: () => copy(path) });
+      extra.push(...projectPathActions(path));
       const vault = model.vault;
       if (kind === 'attachment' && vault) extra.push({ label: t('Save a copy'), run: () => saveAttachmentCopy(vault, path) });
     }
@@ -3672,8 +3691,8 @@
         const paths = model.entries.filter((entry) => entry.kind === 'note' && pathInFolder(entry.path, path)).map((entry) => entry.path);
         if (paths.length) management.push({ label: t('Export folder as PDF'), run: () => openGroupExport(paths, fileName(path)) });
       }
-      if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: t('Open in system viewer'), run: () => vault.openPdfAttachment(path) });
       if (kind === 'attachment') management.push(
+        ...externalAttachmentActions(path),
         ...(vault instanceof MobileSyncVault ? [{ label: t('Rename attachment'), run: () => openRenameDialog('rename-attachment', path) }] : []),
         { label: t('Move file'), run: () => openMoveDialog([path]) },
         { label: t('Delete attachment'), run: () => confirmAttachmentTrash(vault, [path], false) });
@@ -7984,6 +8003,10 @@
       { id: 'open-in-other-pane', title: t("Open current file in other pane"), detail: t("Workspace"), icon: Columns2,
         run: async () => { await openInOtherPane(activeItem); }, keywords: 'side by side duplicate note attachment split' },
     );
+    add(desktopOnly ?? localFiles ?? file ?? (activeItem.startsWith(pluginTabPrefix) ? t('Open a project file.') : undefined),
+      { id: 'copy-absolute-path', title: t('Copy absolute path'), detail: t('File'), icon: Copy,
+        run: async () => { if (vault) await copy(await vault.absoluteProjectPath(activeItem)); },
+        keywords: 'clipboard full filename disk location' });
     add(desktopOnly ?? project,
       { id: 'open-project-folder', title: t("Open project folder"), detail: t("Files"), icon: FolderOpen,
         keywords: 'system file manager explorer finder vault root', run: () => model.vault?.showInFileManager() });
@@ -8077,9 +8100,15 @@
       ? undefined : 'Open a project attachment in the active pane.');
     add(attachmentReason, { id: 'copy-attachment-file', title: t("Save a copy of attachment"), detail: attachmentPath || t('Attachment'),
       category: t("Attachments"), icon: Save, run: () => vault ? saveAttachmentCopy(vault, attachmentPath) : undefined, keywords: 'export download save as file' });
-    add(desktopOnly ?? attachmentReason ?? (isPdf(attachmentPath) ? undefined : 'Open a PDF attachment in the active pane.'),
-      { id: 'open-attachment-system-viewer', title: t("Open attachment in system viewer"), detail: attachmentPath || t('Attachment'), category: t("Attachments"),
-        icon: ExternalLink, run: () => vault?.openPdfAttachment(attachmentPath), keywords: 'external default PDF viewer' });
+    const externalAttachmentReason = desktopOnly ?? localFiles ?? attachmentReason
+      ?? (supportsExternalAttachment(attachmentPath) ? undefined : t('Open a supported attachment in the active pane.'));
+    add(externalAttachmentReason,
+      { id: 'open-attachment-system-viewer', title: t('Open in default app'), detail: attachmentPath || t('Attachment'), category: t('Attachments'),
+        aliases: ['Open attachment in system viewer'], icon: ExternalLink,
+        run: () => vault?.openAttachmentExternally(attachmentPath), keywords: 'external file system viewer' });
+    if (windowsDesktop) add(externalAttachmentReason,
+      { id: 'open-attachment-with', title: t('Open with…'), detail: attachmentPath || t('Attachment'), category: t('Attachments'),
+        icon: ExternalLink, run: () => vault?.openAttachmentExternally(attachmentPath, true), keywords: 'choose external app Windows' });
     add(project,
       { id: 'rename-tag', title: t("Rename tag across project"), detail: t("Project tags"), icon: Tag,
         unavailable: model.tagBranches.size ? undefined : 'The project has no indexed tags.',
@@ -9497,7 +9526,9 @@
                   <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
                     oncopy={(markdown) => copy(markdown, false)}
                      onedit={looseFileViewer && ((vault, path, text, refresh) => looseFileViewer?.editProjectText(vault, path, text, refresh))}
-                    oncontextmenu={(event, actions) => openContextMenu(event, [actions, [{ label: t('Copy project path'), run: () => copy(current.active) }]])} />
+                     oncontextmenu={(event, actions) => openContextMenu(event, [
+                       [...externalAttachmentActions(current.active), ...actions], projectPathActions(current.active),
+                     ])} />
                 {/if}
               {/key}
             {:else}

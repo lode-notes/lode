@@ -48,6 +48,79 @@ pub async fn show_project_in_file_manager(
     .map_err(|error| error.to_string())
 }
 
+fn supported_attachment(path: &Path) -> bool {
+    const EXTENSIONS: &str = include_str!("../../src/lib/external-attachment-extensions.txt");
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            EXTENSIONS
+                .split_ascii_whitespace()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
+}
+
+#[tauri::command]
+pub async fn open_project_attachment(
+    window: tauri::WebviewWindow,
+    root: String,
+    file: String,
+    choose_app: bool,
+) -> Result<(), String> {
+    let scope = window.fs_scope();
+    let original = Path::new(&file);
+    let path = project_item(Path::new(&root), Some(original), |path| {
+        scope.is_allowed(path)
+    })?;
+    if !supported_attachment(original) || !supported_attachment(&path) {
+        return Err("Select a supported project attachment.".into());
+    }
+    if choose_app {
+        #[cfg(windows)]
+        return open_with(&window, path).await;
+        #[cfg(not(windows))]
+        return Err("The app picker is available on Windows.".into());
+    }
+    window
+        .opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+async fn open_with(window: &tauri::WebviewWindow, path: PathBuf) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+    use windows::Win32::UI::Shell::{OAIF_EXEC, OPENASINFO, SHOpenWithDialog};
+    use windows::core::PCWSTR;
+
+    let (sender, mut receiver) = tauri::async_runtime::channel(1);
+    let parent = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = parent.hwnd().map_err(|error| error.to_string()).and_then(|hwnd| {
+                let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+                let info = OPENASINFO {
+                    pcszFile: PCWSTR(name.as_ptr()),
+                    oaifInFlags: OAIF_EXEC,
+                    ..Default::default()
+                };
+                // The path stays alive for the duration of the native dialog call.
+                match unsafe { SHOpenWithDialog(Some(HWND(hwnd.0)), &info) } {
+                    Err(error) if error.code() != ERROR_CANCELLED.to_hresult() => {
+                        Err(error.to_string())
+                    }
+                    _ => Ok(()),
+                }
+            });
+            let _ = sender.try_send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv()
+        .await
+        .ok_or("The app picker closed unexpectedly.")?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +148,24 @@ mod tests {
         assert!(project_item(&root, Some(&other), |_| true).is_err());
         assert!(project_item(&root, Some(&root), |_| true).is_err());
         assert!(project_item(&root, Some(&note), |path| path == root).is_err());
+    }
+
+    #[test]
+    fn external_attachment_types_exclude_programs_shortcuts_and_scripts() {
+        for file in ["Résumé final.DOCX", "diagram.png", "report.pdf", "track.mp3", "data.csv"] {
+            assert!(supported_attachment(Path::new(file)), "{file}");
+        }
+        for file in [
+            "report.pdf.exe",
+            "setup.msi",
+            "link.lnk",
+            "site.url",
+            "app.desktop",
+            "run.sh",
+            "script.js",
+            "README",
+        ] {
+            assert!(!supported_attachment(Path::new(file)), "{file}");
+        }
     }
 }

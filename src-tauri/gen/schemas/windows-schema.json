@@ -2445,6 +2445,12 @@
           "markdownDescription": "Enables the open_pdf_attachment command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_project_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-project-attachment",
+          "markdownDescription": "Enables the open_project_attachment command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_project_window command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-project-window",
@@ -2839,6 +2845,12 @@
           "type": "string",
           "const": "deny-open-pdf-attachment",
           "markdownDescription": "Denies the open_pdf_attachment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_project_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-project-attachment",
+          "markdownDescription": "Denies the open_project_attachment command without any pre-configured scope."
         },
         {
           "description": "Denies the open_project_window command without any pre-configured scope.",

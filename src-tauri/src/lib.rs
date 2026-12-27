@@ -288,6 +288,7 @@ pub fn run() {
             document_export::open_pdf_attachment,
             #[cfg(desktop)]
             project_file_manager::show_project_in_file_manager,
+            project_file_manager::open_project_attachment,
             #[cfg(desktop)]
             project_archive::export_project_archive,
             #[cfg(desktop)]

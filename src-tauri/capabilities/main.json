@@ -28,6 +28,7 @@
     "allow-system-font-families",
     "allow-open-pdf-attachment",
     "allow-show-project-in-file-manager",
+    "allow-open-project-attachment",
     "allow-export-project-archive",
     "allow-save-print-pdf",
     "allow-prepare-pdf-engine",

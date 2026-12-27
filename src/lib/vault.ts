@@ -1072,6 +1072,14 @@ export class DesktopVault {
     await invoke('open_pdf_attachment', { path: await this.checkedEntry(path, 'file') });
   }
 
+  absoluteProjectPath(path: string) {
+    return this.absolute(path);
+  }
+
+  async openAttachmentExternally(path: string, chooseApp = false) {
+    await invoke('open_project_attachment', { root: this.root, file: await this.checkedEntry(path, 'file'), chooseApp });
+  }
+
   async showInFileManager(path?: string) {
     const file = path ? await this.checkedEntry(path, 'file') : null;
     await invoke('show_project_in_file_manager', { root: this.root, file });
