@@ -45,6 +45,12 @@ Run **Open containing folder note** from the command palette to open the folder 
 
 Folder notes appear on their folder rows in **Files**. To work with the Markdown file directly, use **Reveal folder note file** from the folder menu or switch on **Select files**.
 
+## Sort files by folder
+
+The **Sort files and folders** button sets the project default. Open a folder’s menu and choose **Sort this folder** to give its immediate children a different order. For example, sort a journal by **Date created (newest)** and a reference folder by **Name A–Z**. Choose **Use project sort** to restore the default for that folder. The project root has its own **Sort project root** menu.
+
+Choose **Manual order** to arrange rows yourself. Drag to the top or bottom edge of a sibling row, or use **Move up in folder** and **Move down in folder** from the row menu. Dropping in the middle of a folder still moves the item into that folder. Lode remembers the manual order in this project’s local preferences without changing filenames or note contents. New items appear after the saved rows.
+
 ## Move, rename, or archive selected files
 
 In **Files**, Ctrl-click (Cmd-click on Mac) to add or remove files and folders. Shift-click selects the visible rows between the last clicked item and the current one. You can also use the **Select files** button to show checkboxes.

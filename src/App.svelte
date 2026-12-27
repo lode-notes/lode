@@ -210,8 +210,8 @@
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
-  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, forgetVault, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, selectionRoots, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
-  import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
+  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, forgetVault, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, retargetFolderSorting, selectionRoots, sortTreeChildren, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
+  import type { AttachmentCheckInterval, FolderSort, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
   import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
@@ -1547,23 +1547,28 @@
   });
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
-  const sortTreeByDate = $derived(treePreferences.sort.startsWith('modified-') || treePreferences.sort.startsWith('created-'));
+  const folderSorting = $derived(new Map(Object.entries(treePreferences.folders)));
+  const dateTreeSort = (sort: FolderSort) => sort.startsWith('modified-') || sort.startsWith('created-');
+  const datedTreeEntries = $derived.by(() => model.vault && model.entries.filter(({ path, kind }) =>
+    kind !== 'folder' && dateTreeSort(folderSorting.get(parentPath(path))?.sort ?? treePreferences.sort)));
   let treeDates = $state.raw<{ vault: NonNullable<typeof model.vault>; byPath: Map<string, SearchDocument> }>();
   const treeEntries = $derived.by(() => {
-    if (!model.vault || !sortTreeByDate) return visibleTree;
+    if (!model.vault || !datedTreeEntries?.length) return visibleTree;
     const dates = treeDates?.vault === model.vault ? treeDates.byPath : undefined;
-    return visibleTree.map((entry) => ({ ...entry,
-      modifiedAt: model.documents.get(entry.path)?.lastSavedAt ?? dates?.get(entry.path)?.modifiedAt,
-      createdAt: dates?.get(entry.path)?.createdAt,
-    }));
+    return visibleTree.map((entry) => {
+      if (!dateTreeSort(folderSorting.get(parentPath(entry.path))?.sort ?? treePreferences.sort)) return entry;
+      return { ...entry,
+        modifiedAt: model.documents.get(entry.path)?.lastSavedAt ?? dates?.get(entry.path)?.modifiedAt ?? entry.modifiedAt,
+        createdAt: dates?.get(entry.path)?.createdAt ?? entry.createdAt,
+      };
+    });
   });
   $effect(() => {
     const vault = model.vault;
-    if (!vault || !sortTreeByDate) { treeDates = undefined; return; }
+    if (!vault || !datedTreeEntries?.length) { treeDates = undefined; return; }
     void model.fileMetadataRevision;
-    const files = model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => ({ path }));
     const request = new AbortController();
-    void model.searchDatedCorpus(files, request.signal).then((dated) => {
+    void model.searchDatedCorpus(datedTreeEntries, request.signal).then((dated) => {
       if (!request.signal.aborted) treeDates = { vault, byPath: new Map(dated.map((entry) => [entry.path, entry])) };
     }).catch((error) => { if (!request.signal.aborted) uiError = message(error); });
     return () => request.abort();
@@ -3196,7 +3201,7 @@
     }
   }
 
-  function sidebarContextMenu(event: MouseEvent, panel: Panel, groups: ContextAction[][] = [], row?: string) {
+  function sidebarContextMenu(event: MouseEvent, panel: Panel, groups: ContextMenuItem[][] = [], row?: string) {
     if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const dock = layout.panels[panel];
     const visible = panel === 'explorer' ? explorer || autoExplorer : linksPanel || autoDetails;
@@ -3512,13 +3517,77 @@
     } catch (error) { uiError = message(error); return false; }
   }
 
-  function toggleTreeSortMenu(trigger: HTMLButtonElement) {
-    toggleButtonMenu(trigger, t('Sort files and folders'), [(Object.keys(treeSortLabels) as TreeSort[]).map((sort) => ({
+  function treeSortActions(current: FolderSort | undefined, change: (sort: TreeSort) => void): ContextAction[] {
+    return (Object.keys(treeSortLabels) as TreeSort[]).map((sort) => ({
       label: treeSortLabels[sort],
-      checked: sort === treePreferences.sort,
+      checked: sort === current,
       disabled: !model.vault && sort.startsWith('created-'),
-      run: () => setTreePreferences({ ...treePreferences, sort }),
-    }))], 'explorer');
+      run: () => change(sort),
+    }));
+  }
+
+  function toggleTreeSortMenu(trigger: HTMLButtonElement) {
+    toggleButtonMenu(trigger, t('Sort files and folders'),
+      [treeSortActions(treePreferences.sort, (sort) => setTreePreferences({ ...treePreferences, sort }))], 'explorer');
+  }
+
+  function setFolderSort(folder: string, sort?: FolderSort) {
+    if (sort === undefined) {
+      const folders = { ...treePreferences.folders };
+      delete folders[folder];
+      setTreePreferences({ ...treePreferences, folders });
+      return;
+    }
+    const previous = folderSorting.get(folder);
+    const order = previous?.order ?? (sort === 'manual'
+      ? sortTreeChildren(treeEntries.filter(({ path }) => parentPath(path) === folder), previous?.sort ?? treePreferences.sort)
+        .map(({ path }) => path)
+      : undefined);
+    setTreePreferences({ ...treePreferences, folders: { ...treePreferences.folders, [folder]: { sort, order } } });
+  }
+
+  function folderSortMenu(folder: string): ContextMenuItem {
+    const sort = folderSorting.get(folder)?.sort;
+    return {
+      label: folder ? t('Sort this folder') : t('Sort project root'),
+      actions: [
+        { label: t('Use project sort'), checked: sort === undefined, run: () => setFolderSort(folder) },
+        { label: t('Manual order'), checked: sort === 'manual', run: () => setFolderSort(folder, 'manual') },
+        ...treeSortActions(sort, (next) => setFolderSort(folder, next)),
+      ],
+    };
+  }
+
+  function reorderTreeEntry(source: string, target: string, after: boolean) {
+    const folder = parentPath(source);
+    const preference = folderSorting.get(folder);
+    if (workspaceBusy || source === target || parentPath(target) !== folder || preference?.sort !== 'manual') return;
+    const order = sortTreeChildren(model.entries.filter(({ path }) => parentPath(path) === folder), 'manual', preference.order)
+      .map(({ path }) => path);
+    const from = order.indexOf(source);
+    const to = order.indexOf(target);
+    if (from < 0 || to < 0) return;
+    const index = to + Number(after) - Number(from < to);
+    if (index === from) return;
+    order.splice(from, 1);
+    order.splice(index, 0, source);
+    setTreePreferences({ ...treePreferences, folders: { ...treePreferences.folders, [folder]: { sort: 'manual', order } } });
+  }
+
+  function treeReorderActions(path: string): ContextAction[] {
+    const folder = parentPath(path);
+    const preference = folderSorting.get(folder);
+    if (preference?.sort !== 'manual') return [];
+    const folderNote = selectionCheckboxes ? undefined : folderNotes?.get(folder)?.path;
+    const siblings = sortTreeChildren(visibleTree.filter((entry) =>
+      parentPath(entry.path) === folder && (entry.path !== folderNote || entry.path === revealFolder.target)), 'manual', preference.order);
+    const index = siblings.findIndex((entry) => entry.path === path);
+    if (index < 0) return [];
+    return ([-1, 1] as const).flatMap((step) => {
+      const neighbor = siblings[index + step];
+      return neighbor ? [{ label: step < 0 ? t('Move up in folder') : t('Move down in folder'),
+        run: () => reorderTreeEntry(path, neighbor.path, step > 0) }] : [];
+    });
   }
 
   function treeCreationActions(parent: string): ContextAction[] {
@@ -3529,7 +3598,7 @@
   }
 
   function treeRootContextMenu(event: MouseEvent) {
-    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), pluginNoteActions('', 'file-tree-root')], '');
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderSortMenu('')], pluginNoteActions('', 'file-tree-root')], '');
   }
 
   function treeSelectionActions(entries: readonly VaultEntry[]): ContextAction[] {
@@ -3619,6 +3688,7 @@
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? t("Unhide folder") : t("Hide folder"), run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
+      [...(folder ? [folderSortMenu(path)] : []), ...treeReorderActions(path)],
       [{ label: t('Customize icon'), run: () => openProjectIcon(path, kind === 'folder') }],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
@@ -5580,8 +5650,9 @@
     if (selectedFiles) selectedFiles = new Set([...selectedFiles].map(target));
     const location = treePreferences.attachments;
     const folderMoved = location.mode === 'shared' && paths.has(location.folder);
-    if (folderMoved || treePreferences.hidden.some((path) => paths.has(path))) {
-      setTreePreferences({ ...treePreferences, hidden: [...new Set(treePreferences.hidden.map(target))],
+    const folders = retargetFolderSorting(treePreferences.folders, paths);
+    if (folders !== treePreferences.folders || folderMoved || treePreferences.hidden.some((path) => paths.has(path))) {
+      setTreePreferences({ ...treePreferences, folders, hidden: [...new Set(treePreferences.hidden.map(target))],
         attachments: folderMoved ? { ...location, folder: target(location.folder) } : location });
     }
     const updated = bookmarks.map((bookmark) => {
@@ -9026,9 +9097,9 @@
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
               contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
-              {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
+               {folderSorting} {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
-              onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
+               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} onreorder={reorderTreeEntry} />
           {/key}
         </div>
         <div id="panel-search" class="sidebar-content" role="tabpanel"
@@ -9144,7 +9215,7 @@
                  {#if !desktop || model.vault}
                    {#key vaultKey}
                      <VaultTree entries={treeEntries} active={current.active} disabled={workspaceBusy} sort={treePreferences.sort}
-                       {hiddenFolders} {folderNotes}
+                        {folderSorting} {hiddenFolders} {folderNotes}
                        iconFor={projectIconFor} onselect={(entry) => openFileTab(entry.path, index, panes, 'pane')} />
                    {/key}
                  {:else}

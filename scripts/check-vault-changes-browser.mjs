@@ -2799,6 +2799,66 @@ test('keeps the editor and workspace steady while dragging notes between folders
     assert.equal(await preview.evaluate((element) => element === window.originalPreview && element.scrollTop === 600), true);
   }));
 
+test('sorts folders independently and persists manual row order without changing files', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    await page.evaluate(() => {
+      for (const folder of ['Journal', 'Reference']) {
+        window.fixture.mkdir(folder);
+        window.fixture.write(`${folder}/Copy.md`, '# Copy\n');
+        window.fixture.write(`${folder}/Kept.md`, '# Kept\n');
+      }
+    });
+    await page.reload();
+    await openProject();
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+    const menuItem = (name, role = 'menuitem') => page.getByRole(role, { name, exact: true });
+    const setSort = async (folder, sort) => {
+      await row(folder).click({ button: 'right' });
+      await menuItem('Sort this folder').click();
+      await menuItem(sort, 'menuitemradio').click();
+    };
+    const expectOrder = async (folder, names) => {
+      const rows = tree.locator(`[data-tree-path^="${folder}/"]`);
+      await rows.first().and(row(`${folder}/${names[0]}.md`)).waitFor();
+      assert.deepEqual(await rows.evaluateAll((items) => items.map((item) => item.dataset.treePath)),
+        names.map((name) => `${folder}/${name}.md`));
+    };
+    for (const folder of ['Journal', 'Reference']) await row(folder).click();
+    await setSort('Journal', 'Last edited (newest)');
+    await setSort('Reference', 'Name A–Z');
+    await expectOrder('Journal', ['Kept', 'Copy']);
+    await page.getByRole('button', { name: 'Sort files and folders' }).click();
+    await menuItem('Name Z–A', 'menuitemradio').click();
+    await expectOrder('Reference', ['Copy', 'Kept']);
+    await setSort('Reference', 'Use project sort');
+    await expectOrder('Reference', ['Kept', 'Copy']);
+
+    await setSort('Journal', 'Manual order');
+    await expectOrder('Journal', ['Kept', 'Copy']);
+    await row('Journal/Copy.md').dragTo(row('Journal/Kept.md'), { targetPosition: { x: 20, y: 3 } });
+    await expectOrder('Journal', ['Copy', 'Kept']);
+    await row('Journal/Kept.md').click({ button: 'right' });
+    await menuItem('Move up in folder').click();
+    await expectOrder('Journal', ['Kept', 'Copy']);
+    assert.equal(await read('Journal/Kept.md'), '# Kept\n');
+    assert.equal(await read('Journal/Copy.md'), '# Copy\n');
+
+    await row('Journal').click({ button: 'right' });
+    await menuItem('Rename folder').click();
+    const rename = page.getByRole('dialog', { name: 'Rename folder' });
+    await rename.getByLabel('Folder name').fill('Diary');
+    await rename.getByRole('button', { name: 'Rename' }).click();
+    await row('Diary').waitFor();
+    await page.reload();
+    await openProject();
+    await row('Diary').click();
+    await expectOrder('Diary', ['Kept', 'Copy']);
+    await row('Diary').click({ button: 'right' });
+    await menuItem('Sort this folder').click();
+    assert.equal(await menuItem('Manual order', 'menuitemradio').getAttribute('aria-checked'), 'true');
+  }));
+
 test('sorts project files by last edit, creation date, and file type', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
     const sort = page.getByRole('button', { name: 'Sort files and folders' });

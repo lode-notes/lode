@@ -135,11 +135,50 @@ export const treeSortLabels = {
   type: 'File type',
 } as const;
 export type TreeSort = keyof typeof treeSortLabels;
+export type FolderSort = TreeSort | 'manual';
+export type FolderSorting = { sort: FolderSort; order?: string[] };
+
+const treeCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+export function sortTreeChildren(children: VaultEntry[], sort: FolderSort, order?: readonly string[]) {
+  const ranks = sort === 'manual' && order ? new Map(order.map((path, index) => [path, index])) : undefined;
+  const dateField = sort.startsWith('modified-') ? 'modifiedAt' : sort.startsWith('created-') ? 'createdAt' : undefined;
+  const foldersFirst = sort !== 'name-asc' && sort !== 'name-desc' && sort !== 'manual';
+  const extension = (path: string) => /\.[^.]+$/.exec(fileName(path))?.[0] ?? '';
+  return children.sort((a, b) => {
+    const rank = (ranks?.get(a.path) ?? Number.MAX_SAFE_INTEGER) - (ranks?.get(b.path) ?? Number.MAX_SAFE_INTEGER);
+    if (rank) return rank;
+    const nameOrder = treeCollator.compare(fileName(a.path), fileName(b.path));
+    if ((a.kind === 'folder') !== (b.kind === 'folder')) return (a.kind === 'folder' ? -1 : 1) * (foldersFirst ? 1 : -1);
+    if (dateField) {
+      const left = a[dateField];
+      const right = b[dateField];
+      if (left === undefined || right === undefined) return Number(left === undefined) - Number(right === undefined) || nameOrder;
+      return (left - right) * (sort.endsWith('-desc') ? -1 : 1) || nameOrder;
+    }
+    if (sort === 'type' && a.kind !== 'folder') {
+      return treeCollator.compare(extension(a.path), extension(b.path)) || nameOrder;
+    }
+    return sort === 'name-desc' ? -nameOrder : nameOrder;
+  });
+}
+
+export function retargetFolderSorting(folders: TreePreferences['folders'], paths: ReadonlyMap<string, string>) {
+  const target = (path: string) => paths.get(path) ?? path;
+  const entries = Object.entries(folders);
+  if (!entries.some(([folder, { order }]) => paths.has(folder) || order?.some((path) => paths.has(path)))) return folders;
+  return Object.fromEntries(entries.map(([folder, { sort, order }]) => {
+    const destination = target(folder);
+    return [destination, { sort, order: order?.map(target).filter((path) => parentPath(path) === destination) }];
+  }));
+}
+
 export const attachmentCheckIntervals = [0, 1, 5, 15, 30, 60] as const;
 export type AttachmentCheckInterval = typeof attachmentCheckIntervals[number];
 
 export interface TreePreferences {
   sort: TreeSort;
+  folders: Record<string, FolderSorting>;
   hidden: string[];
   attachments: AttachmentLocation;
   attachmentCheckMinutes: AttachmentCheckInterval;
@@ -167,8 +206,17 @@ export function storedTreeVaults(): (string | null)[] {
 
 export function normalizeTreePreferences(value: unknown): TreePreferences {
   const saved = value as Partial<TreePreferences> | null;
+  const folders = Object.entries(saved?.folders ?? {}).flatMap(([folder, preference]) => {
+    if ((folder && !safeRelative(folder)) || !preference) return [];
+    const { sort, order } = preference;
+    if (sort !== 'manual' && (typeof sort !== 'string' || !Object.hasOwn(treeSortLabels, sort))) return [];
+    const paths = Array.isArray(order) ? [...new Set(order.filter((path) =>
+      typeof path === 'string' && safeRelative(path) && parentPath(path) === folder))] : undefined;
+    return [[folder, { sort, order: paths }] as const];
+  });
   return {
     sort: saved?.sort && Object.hasOwn(treeSortLabels, saved.sort) ? saved.sort : 'name-asc',
+    folders: Object.fromEntries(folders),
     hidden: Array.isArray(saved?.hidden) ? saved.hidden.filter((path) => typeof path === 'string' && safeRelative(path)) : [],
     attachments: normalizeAttachmentLocation(saved?.attachments),
     attachmentCheckMinutes: attachmentCheckIntervals.find((minutes) => minutes === saved?.attachmentCheckMinutes) ?? 0,
