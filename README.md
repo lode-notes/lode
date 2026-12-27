@@ -4,7 +4,7 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and
 
 **[Download Lode](https://lodenotes.com/download/)** · [Documentation](https://docs.lodenotes.com/) · [Plugins](#plugins) · [Features](#features) · [Get help](#get-help)
 
-![Lode's editor with a project file tree, a Markdown note with an embedded map, and a heading outline](docs/readme/workspace.webp)
+![Lode in Graphite Dark showing a Live Preview note with colored text, a table, a small-caps citation in a footnote, and a nested heading outline](docs/readme/workspace.webp)
 
 ## Quick start
 
