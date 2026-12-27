@@ -830,6 +830,39 @@ export function noteBlocks(source: string) {
   }));
 }
 
+export function selectedNoteListItems(source: string, range: { from: number; to: number }) {
+  const selection = source.slice(range.from, range.to);
+  if (!selection.trim()) return;
+  const start = range.from + selection.length - selection.trimStart().length;
+  const end = range.from + selection.trimEnd().length;
+  const { text, offset } = noteSourceOffsets(source);
+  const lists = new Map<Tokens.List, { from: number; to: number; prefix: string; body: string }[]>();
+  indexMarkdownBlocks(markdown.lexer(text), text, ({ from, to, list, item }) => {
+    from = offset(from);
+    to = offset(to);
+    if (from >= end || to <= start) return;
+    const line = source.lastIndexOf('\n', from - 1) + 1;
+    const marker = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?=[ \t\n]|$)/.exec(source.slice(line, to));
+    const task = item.task && /^[ \t]+\[[ xX]\]/.exec(source.slice(line + (marker?.[0].length ?? 0), to));
+    const prefix = marker && from <= line + marker[0].length - marker[0].trimStart().length &&
+      marker[0].trimStart() === item.raw.trimStart().split(/\s/, 1)[0]
+      ? marker[0].slice(from - line) + (task ? task[0] : '') + ' ' : '';
+    const entry = { from, to, prefix, body: item.text };
+    const items = lists.get(list);
+    if (items) items.push(entry);
+    else lists.set(list, [entry]);
+  });
+  for (const items of lists.values()) {
+    let next = start;
+    if (items.every(({ from, to, prefix, body }) => {
+      const markerStart = from + (source.slice(from, to).match(/^[ \t]*/)?.[0].length ?? 0);
+      if (!prefix || !body.trim() || markerStart < next || to > end || source.slice(next, markerStart).trim()) return false;
+      next = to;
+      return true;
+    }) && next === end) return items;
+  }
+}
+
 export function noteBlockRanges(source: string) {
   const { text, offset } = noteSourceOffsets(source);
   return [...indexMarkdownBlocks(markdown.lexer(text), text)].map(([id, { from, to }]) =>

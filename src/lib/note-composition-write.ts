@@ -11,7 +11,7 @@ interface CompositionWriter {
 interface CompositionChanges {
   updates: NoteUpdate[];
   originals: ReadonlyMap<string, string>;
-  destination: NoteContent;
+  destinations: NoteContent[];
   create?: boolean;
   createParents?: boolean;
 }
@@ -20,18 +20,18 @@ export async function writeNoteComposition(vault: CompositionWriter, changes: Co
   recover: (path: string, text: string) => Promise<void>) {
   for (const [path, text] of changes.originals) await recover(path, text);
   const applied: NoteUpdate[] = [];
-  let created: NoteContent | undefined;
+  const created: NoteContent[] = [];
   try {
-    if (changes.create) {
-      await vault.create(changes.destination.path, changes.destination.markdown, { createParents: changes.createParents ?? true });
-      created = changes.destination;
+    if (changes.create) for (const destination of changes.destinations) {
+      await vault.create(destination.path, destination.markdown, { createParents: changes.createParents ?? true });
+      created.push(destination);
     }
     for (const update of changes.updates) {
       await vault.save(update.path, update.previous, update.markdown);
       applied.push(update);
     }
-    if (await vault.readNote(changes.destination.path) !== changes.destination.markdown) {
-      throw new Error('The destination note changed outside Lode.');
+    for (const { path, markdown } of changes.destinations) {
+      if (await vault.readNote(path) !== markdown) throw new Error('The destination note changed outside Lode.');
     }
   } catch (error) {
     const unrestored: string[] = [];
@@ -39,12 +39,15 @@ export async function writeNoteComposition(vault: CompositionWriter, changes: Co
       try { await vault.save(update.path, update.markdown, update.previous); }
       catch { unrestored.push(update.path); }
     }
-    if (created && !unrestored.length) {
-      try { await vault.trashNote(created.path, created.markdown); created = undefined; }
-      catch { /* Keep the extracted text if another process changed the new file or trash is unavailable. */ }
+    const remaining = [...unrestored];
+    for (const { path, markdown } of created.reverse()) {
+      if (unrestored.length) remaining.push(path);
+      else {
+        try { await vault.trashNote(path, markdown); }
+        catch { remaining.push(path); }
+      }
     }
     const detail = error instanceof Error ? error.message : String(error);
-    const remaining = [...unrestored, ...(created ? [created.path] : [])];
     if (remaining.length) throw new Error(`Could not finish the operation. Check ${remaining.join(', ')}. Original versions are in File Recovery. ${detail}`);
     throw new Error(`Could not finish the operation. Original versions are in File Recovery. ${detail}`);
   }

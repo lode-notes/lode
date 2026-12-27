@@ -1,8 +1,8 @@
 import { frontmatter } from './frontmatter';
-import { findHeading, headingId, headingLinkFragments, noteBlockAnchors, noteHeadings } from './markdown';
+import { findHeading, headingId, headingLinkFragments, noteBlockAnchors, noteHeadings, selectedNoteListItems, stripMarkdownFormatting } from './markdown';
 import { markdownNoteLink, markdownReferences, preserveReferenceLinks, resolvedLinkRewriter } from './note-relocation';
 import type { LinkDestination } from './note-relocation';
-import { LinkResolver, linkFragment } from './paths';
+import { isReservedFileName, LinkResolver, linkFragment, newNotePath, noteTitle, parentPath } from './paths';
 import type { DesktopVault } from './vault';
 import type { VaultChange } from './vault-change';
 
@@ -154,6 +154,59 @@ export function planExtraction(files: readonly string[], origin: string, source:
     throw new Error('Select Markdown text or a heading section to extract.');
   }
   return planSelection(new LinkResolver(files, aliases), new LinkResolver([...files, destination], aliases), origin, source, range, destination, '', true);
+}
+
+export function planListExtraction(entries: readonly { path: string; kind: string }[], origin: string, source: string, range: NoteRange) {
+  const items = selectedNoteListItems(source, range);
+  if (!items) throw new Error('Select complete items from one Markdown list.');
+  const key = (path: string) => path.normalize('NFC').toLowerCase();
+  const taken = new Set(entries.map(({ path }) => key(path)));
+  const folder = parentPath(origin);
+  const drafts = items.map((item) => {
+    const firstLine = item.body.split('\n', 1)[0].replace(/[ \t]+\^[a-z\d-]+[ \t]*$/i, '');
+    const plain = stripMarkdownFormatting(firstLine).replace(/[<>:"/\\|?*#[\]\p{Cc}]/gu, ' ').trim();
+    let title = [...plain].slice(0, 60).join('').replace(/\.md$/i, '').replace(/^[. ]+|[. ]+$/g, '');
+    if (!title || isReservedFileName(title) || title.toLowerCase() === 'lode trash') title = 'List item';
+    let path = newNotePath(title, folder);
+    for (let copy = 2; taken.has(key(path)); copy++) path = newNotePath(`${title} (${copy})`, folder);
+    taken.add(key(path));
+    return { ...item, path };
+  });
+
+  const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
+  const before = new LinkResolver(files);
+  const after = new LinkResolver([...files, ...drafts.map(({ path }) => path)]);
+  const references = markdownReferences(source);
+  const moved = new Map<string, string>();
+  const anchors = noteBlockAnchors(source);
+  const firstAnchors = new Map(anchors.slice().reverse().map((anchor) => [anchor.id, anchor.idFrom]));
+  let remaining = '';
+  let offset = 0;
+  for (const { path, from, to, prefix, body } of drafts) {
+    const target = after.wikiTarget(origin, path);
+    // A new link must not resolve to an older note when passed through the link rewriter.
+    const link = target && !before.resolve(origin, { target, wiki: true }) ? `[[${target}]]`
+      : /[\[\]#|]/.test(path) ? markdownNoteLink(origin, path) : `[[/${path}|${noteTitle(path)}]]`;
+    remaining += source.slice(offset, from) + prefix + link;
+    offset = to;
+    const ids = new Set(noteBlockAnchors(body).map(({ id }) => id));
+    for (const { id, idFrom } of anchors) {
+      if (idFrom >= from && idFrom < to && firstAnchors.get(id) === idFrom && ids.has(id)) moved.set(id, path);
+    }
+  }
+  remaining += source.slice(offset);
+
+  const rewrite = resolvedLinkRewriter(before, after, (path, fragment) => {
+    const anchor = linkFragment(fragment);
+    const destination = path === origin && anchor.startsWith('^') && moved.get(anchor.slice(1));
+    return destination ? { path: destination, fragment } : undefined;
+  });
+  return {
+    destinations: drafts.map(({ path, body }) => ({
+      path, markdown: rewrite(preserveReferenceLinks(body, references), origin, path),
+    })),
+    rewrite: (text: string, path: string) => rewrite(path === origin ? preserveReferenceLinks(remaining, references) : text, path),
+  };
 }
 
 function headingSuffix(markdown: string, suffix: string) {

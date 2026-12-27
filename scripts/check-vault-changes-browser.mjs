@@ -456,6 +456,24 @@ test('relationship graph arranges notes, connects a reference, and creates a lin
     await graph.waitFor({ state: 'hidden' });
   }));
 
+test('editor selection becomes linked notes through the command palette', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+Home');
+    await editor.press('Control+Shift+End');
+    await page.keyboard.insertText('- First topic\n  - Child item\n- Second topic');
+    await editor.press('Control+Home');
+    await editor.press('Control+Shift+End');
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill('>Turn list items into linked notes');
+    await palette.getByRole('option', { name: /Turn list items into linked notes/u }).click();
+    await page.getByText('Created 2 linked notes', { exact: true }).waitFor();
+    assert.equal(await read('00 Home.md'), '- [[First topic]]\n- [[Second topic]]');
+    assert.equal(await read('First topic.md'), 'First topic\n- Child item');
+    assert.equal(await read('Second topic.md'), 'Second topic');
+  }));
+
 test('autosave accepts an outside rewrite of the note line endings and BOM', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const path = '00 Home.md';

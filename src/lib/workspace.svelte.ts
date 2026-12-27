@@ -2130,7 +2130,7 @@ export class Workspace {
     if (updates.length) {
       const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
       try {
-        await writeNoteComposition(vault, { destination, create: true, createParents, updates, originals }, (path, previous) =>
+        await writeNoteComposition(vault, { destinations: [destination], create: true, createParents, updates, originals }, (path, previous) =>
           this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
       } catch (error) {
         await this.reconcileVaultChange(vault);
@@ -2407,7 +2407,7 @@ export class Workspace {
   private async writeExistingNoteUpdates(vault: DesktopVault, updates: LinkUpdate[]) {
     const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
     try {
-      await writeNoteComposition(vault, { destination: updates[0], updates, originals }, (path, previous) =>
+      await writeNoteComposition(vault, { destinations: [updates[0]], updates, originals }, (path, previous) =>
         this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
     } catch (error) {
       await this.refreshDocuments(vault).catch(() => undefined);
@@ -2908,7 +2908,23 @@ export class Workspace {
       const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
       const plan = planExtraction(files, origin, expected, range, destination);
       const create = { path: destination, markdown: diskText(this.newNoteMarkdown(plan.markdown), raw) };
-      await this.commitExtraction(vault, entries, plan, new Map([[origin, raw]]), create);
+      await this.commitExtraction(vault, entries, plan, new Map([[origin, raw]]), [create]);
+    });
+  }
+
+  async extractListNotes(origin: string, expected: string, range: NoteRange) {
+    return this.manageNote(origin, async (vault) => {
+      const entries = await this.compositionEntries(vault);
+      if (!entries.some(({ path, kind }) => path === origin && kind === 'note')) throw new Error('The source note is no longer available.');
+      const raw = await vault.readNote(origin);
+      if (editorText(raw) !== expected) throw new Error('The source note changed. Select the text again before extracting it.');
+      const { planListExtraction } = await import('./note-composition');
+      const plan = planListExtraction(entries, origin, expected, range);
+      const destinations = plan.destinations.map(({ path, markdown }) => ({
+        path, markdown: diskText(this.newNoteMarkdown(markdown), raw),
+      }));
+      await this.commitExtraction(vault, entries, plan, new Map([[origin, raw]]), destinations);
+      return destinations.length;
     });
   }
 
@@ -3050,8 +3066,8 @@ export class Workspace {
     return entries;
   }
 
-  private async commitExtraction(vault: DesktopVault, entries: VaultEntry[], plan: NoteComposition, originals: Map<string, string>,
-    destination: { path: string; markdown: string }) {
+  private async commitExtraction(vault: DesktopVault, entries: VaultEntry[], plan: Pick<NoteComposition, 'rewrite'>,
+    originals: Map<string, string>, destinations: { path: string; markdown: string }[]) {
     const affected = entries.filter(({ kind }) => kind === 'note');
     const updates: LinkUpdate[] = [];
     for (let offset = 0; offset < affected.length; offset += 8) {
@@ -3070,7 +3086,7 @@ export class Workspace {
     for (const { path, previous } of updates) originals.set(path, previous);
 
     try {
-      await writeNoteComposition(vault, { destination, create: true, updates, originals }, (path, text) =>
+      await writeNoteComposition(vault, { destinations, create: true, createParents: false, updates, originals }, (path, text) =>
         this.saveRecovery(vault, path, [{ kind: 'previous', text }]));
     } catch (error) {
       try {
@@ -3083,10 +3099,12 @@ export class Workspace {
       throw error;
     }
 
-    this.entries = [...entries, { path: destination.path, kind: 'note',
-      syncItem: vault instanceof MobileSyncVault ? vault.itemAt(destination.path) : undefined }];
-    this.indexNote(destination.path, destination.markdown);
-    this.onPluginEvent?.(vault, { type: 'file-create', path: destination.path, kind: 'note' });
+    this.entries = [...entries, ...destinations.map(({ path }): VaultEntry => ({ path, kind: 'note',
+      syncItem: vault instanceof MobileSyncVault ? vault.itemAt(path) : undefined }))];
+    for (const { path, markdown } of destinations) {
+      this.indexNote(path, markdown);
+      this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'note' });
+    }
     for (const { path, markdown, previous } of updates) {
       const document = this.documents.get(path);
       if (document && !document.matchesDisk(markdown)) document.applyFileChange(path, markdown);

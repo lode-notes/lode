@@ -6,7 +6,9 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');
-const { insertNoteSelection, moveNoteSelection, planExtraction, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { insertNoteSelection, moveNoteSelection, planExtraction, planListExtraction, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { writeNoteComposition } = await server.ssrLoadModule('/src/lib/note-composition-write.ts');
+const { selectedNoteListItems } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocation.ts');
@@ -247,6 +249,57 @@ test('links follow moved and extracted headings and blocks while retained anchor
 
   const extract = planExtraction(files, 'Origin.md', source, range, 'Extract.md');
   assert.equal(extract.rewrite('[[Origin#Same-1]] ![[Origin#^id]]', 'Index.md'), '[[Extract#same]] ![[Extract#^id]]');
+});
+
+test('list extraction preserves numbering, task status, child content, and links without overwriting notes', () => {
+  const origin = 'Notes/Outline.md';
+  const source = '# Outline\n\n3. [x] **Topic** ^topic\n   - Child ^child\n4. Topic\n5. Keep\n\n';
+  const entries = [origin, 'Notes/topic.md', 'Index.md'].map((path) => ({ path, kind: 'note' }));
+  const plan = planListExtraction(entries, origin, source, { from: source.indexOf('3.'), to: source.indexOf('5.') });
+  assert.deepEqual(plan.destinations, [
+    { path: 'Notes/Topic (2).md', markdown: '**Topic** ^topic\n- Child ^child' },
+    { path: 'Notes/Topic (3).md', markdown: 'Topic' },
+  ]);
+  assert.equal(plan.rewrite(source, origin), '# Outline\n\n3. [x] [[Topic (2)]]\n4. [[Topic (3)]]\n5. Keep\n\n');
+  assert.equal(plan.rewrite('[[Outline#^topic]] [[Outline#^child]]', 'Index.md'),
+    '[[Topic (2)#^topic]] [[Topic (2)#^child]]');
+});
+
+test('list extraction requires complete siblings and keeps nested list indentation', () => {
+  const source = '- Parent\n  - First\n  - Second\n- Other';
+  const from = source.indexOf('  - First');
+  const to = source.indexOf('- Other');
+  const origin = 'Outline.md';
+  const plan = planListExtraction([{ path: origin, kind: 'note' }], origin, source, { from, to });
+  assert.equal(plan.rewrite(source, origin), '- Parent\n  - [[First]]\n  - [[Second]]\n- Other');
+  assert.equal(selectedNoteListItems(source, { from, to: source.length }), undefined);
+  assert.equal(selectedNoteListItems(source, { from, to: to - 3 }), undefined);
+  assert.equal(selectedNoteListItems('```\n- Code\n```', { from: 4, to: 10 }), undefined);
+});
+
+test('a failed batch creation rolls back new notes before changing the outline', async () => {
+  const files = new Map([['Outline.md', '- First\n- Second']]);
+  const originals = new Map(files);
+  const vault = {
+    create: async (path, markdown) => {
+      if (path === 'Second.md') throw new Error('File already exists');
+      files.set(path, markdown);
+    },
+    readNote: async (path) => files.get(path),
+    save: async (path, previous, markdown) => {
+      assert.equal(files.get(path), previous);
+      files.set(path, markdown);
+    },
+    trashNote: async (path, previous) => {
+      assert.equal(files.get(path), previous);
+      files.delete(path);
+    },
+  };
+  const destinations = [{ path: 'First.md', markdown: 'First' }, { path: 'Second.md', markdown: 'Second' }];
+  const updates = [{ path: 'Outline.md', previous: files.get('Outline.md'), markdown: '- [[First]]\n- [[Second]]' }];
+  await assert.rejects(writeNoteComposition(vault, { destinations, updates, originals, create: true }, async () => {}),
+    /File already exists/);
+  assert.deepEqual(files, originals);
 });
 
 test('normalizes compatible property types while retaining comments and rejecting ambiguous values', () => {

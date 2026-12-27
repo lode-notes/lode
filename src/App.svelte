@@ -253,7 +253,7 @@
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import { addRelationship, type EditableRelationship } from './plugins/note-relationships/edit';
   import { projectGitAccess, type ProjectGitAccess } from './lib/plugin-project-git';
-  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
+  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, selectedNoteListItems, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import { footnotePromptKey, loadNewFootnotePlacement, newFootnotePlacementKey } from './lib/footnote-placement';
@@ -3504,6 +3504,9 @@
     const moveSelection: ContextAction[] = selection && draft.slice(selection.from, selection.to).trim()
       ? [{ label: t('Move selection to another note'), run: () => openSelectionTransfer('move') }] : [];
     const extract: ContextAction[] = model.vault && selection ? [{ label: t('Extract selection to a new note'), run: () => openExtraction(selection) }] : [];
+    if (model.vault && selection && selectedNoteListItems(draft, selection)) {
+      extract.push({ label: t('Turn list items into linked notes'), run: () => extractListNotes(selection) });
+    }
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: t('Focus block'), run: () => focusMarkdownBlock(context.position, index) },
       { label: t('Bookmark block'), run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
@@ -5076,6 +5079,21 @@
     const shown = showModal('extract-note');
     newTitle = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 170).trim();
     return shown;
+  }
+
+  async function extractListNotes(range = activeEditor?.selectedRange()) {
+    if (!model.vault || model.busy || !activePath || !range) return;
+    if (!selectedNoteListItems(draft, range)) return notify(t('Select complete items from one Markdown list.'));
+    const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
+    try {
+      const count = await model.extractListNotes(activePath, draft, range);
+      notify(count === 1 ? t('Created 1 linked note') : t('Created {count} linked notes', { count }));
+    } catch (error) { uiError = message(error); }
+    finally {
+      panes.forEach(({ active }, index) => {
+        if (revisions[index] !== model.documents.get(active)?.documentRevision) paneUI[index].reset();
+      });
+    }
   }
 
   function chooseProjectNote(title: string, choose: (path: string) => void | Promise<void>, origin?: string) {
@@ -8290,6 +8308,8 @@
     add(project ?? editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
       { id: 'extract-selection', title: t("Extract selection to a new note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'split selected text separate', run: () => openExtraction(activeEditor?.selectedRange()) },
+      { id: 'extract-list-notes', title: t('Turn list items into linked notes'), detail: t('Note composer'), icon: Scissors,
+        keywords: 'split outline extract batch wikilinks', run: () => extractListNotes() },
       { id: 'save-selection-template', title: t("Save selection as template"), detail: t("Templates"), icon: FileText, editorOnly: true,
         keywords: 'create reusable Markdown snippet from selected text', run: openSelectionTemplate });
     add(project ?? editor, ...availableTemplates.map((path): PaletteEntry => ({
