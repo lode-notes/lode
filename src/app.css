@@ -658,6 +658,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-body span.inline-image img, .live-editor .cm-live-asset img { display: inline-block; vertical-align: middle; margin: 0; }
 .markdown-body .mermaid-block > img { background: #fff; padding: 10px; }
 .mermaid-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65em; color: var(--muted); font-size: .85em; }
+.equation-edit-button { margin-inline-start: .5em; font-size: .8em; }
 .mermaid-stage { position: fixed; visibility: hidden; pointer-events: none; inset: 0 auto auto 0; }
 .inline-media { display: block; margin-top: 6px; }
 :is(.inline-media, .attachment-pane) audio { width: min(100%, 420px); vertical-align: top; }

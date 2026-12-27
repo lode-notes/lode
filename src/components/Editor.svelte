@@ -95,7 +95,8 @@
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
   import { defaultTableColumns, editTableCell, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
   import type { Table, TableCellRange, TableCommand } from '../lib/markdown-tables';
-  import { wikiSyntax } from '../lib/markdown';
+  import { sanitizeMarkdown, wikiSyntax } from '../lib/markdown';
+  import { displayMathAt, inlineMathAt, renderEquation } from '../lib/markdown-math';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import type { WatchMarkdownNote } from '../lib/markdown-embeds';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
@@ -303,6 +304,23 @@
   let styleValue = $state('');
   let styleError = $state('');
   let colorContext: CanvasRenderingContext2D | null | undefined;
+  let equationDialog: HTMLDialogElement;
+  let equationTarget = $state.raw<{ doc: EditorState['doc']; path: string; from: number; markdown: string; display: boolean; text: string }>();
+  let equationValue = $state('');
+  let equationPreview = $derived.by(() => {
+    const target = equationTarget;
+    if (!target) return;
+    const text = equationValue.trim();
+    const start = target.markdown.indexOf(target.text, target.markdown.indexOf('$') + (target.display ? 2 : 1));
+    const body = target.display && !target.markdown.includes('\n') && text.includes('\n') ? `\n${text}\n` : text;
+    const markdown = target.markdown.slice(0, start) + body + target.markdown.slice(start + target.text.length);
+    const parsed = target.display ? displayMathAt(markdown) : inlineMathAt(markdown);
+    if (parsed?.raw !== markdown || parsed.text !== text) {
+      return { error: target.display ? t('Enter an equation without the surrounding $$ delimiters.') : t('Enter a single-line equation without the surrounding $ delimiters.') };
+    }
+    try { return { markdown, html: sanitizeMarkdown(renderEquation(text, target.display)) }; }
+    catch (error) { return { error: String(error).slice(0, 300) }; }
+  });
   const controlsDisabled = $derived(fileChangePending && !quietFileChange);
   const toolbarDisabled = $derived(controlsDisabled || !tableState || tableState.selection.ranges.length !== 1);
   const scrollContext = $derived(distractionFree && typewriter ? writingContext : undefined);
@@ -318,6 +336,7 @@
     () => !readonly && !fileChangePending,
     pasteLiveTable,
     (number, returning) => returning ? t('Back to text for footnote {number}', { number }) : t('Footnote {number}', { number }),
+    openEquation,
   );
   const autoFootnotes = automaticFootnotes(() => newFootnotePlacement, () => !readonly && !fileChangePending, () => showFootnotePrompt);
   const footnotePrompt = footnoteEditPrompt(() => t('Edit footnote'));
@@ -931,6 +950,34 @@
         !plan.addedRows && !plan.addedColumns) {
       view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
     } else previewTablePaste(view, plan);
+  }
+
+  function openEquation(view: EditorView, from: number, markdown: string, display: boolean) {
+    if (view !== editableView() || view.state.sliceDoc(from, from + markdown.length) !== markdown) return;
+    const equation = display ? displayMathAt(markdown) : inlineMathAt(markdown);
+    if (!equation) return;
+    flushSync(() => {
+      equationTarget = { doc: view.state.doc, path, from, markdown, display, text: equation.text };
+      equationValue = equation.text;
+    });
+    equationDialog.showModal();
+  }
+
+  function applyEquation() {
+    const view = editableView();
+    const target = equationTarget;
+    const markdown = equationPreview?.markdown;
+    if (!target || markdown === undefined) return;
+    equationDialog.close();
+    if (!view || view.state.doc !== target.doc || path !== target.path) {
+      oncommanderror(new Error(t('The note changed. Reopen the equation to edit it.')));
+      return;
+    }
+    if (markdown !== target.markdown) {
+      view.dispatch({ changes: { from: target.from, to: target.from + target.markdown.length, insert: markdown },
+        annotations: isolateHistory.of('full'), userEvent: 'input.equation' });
+    }
+    view.focus();
   }
 
   function applyTablePaste() {
@@ -1929,6 +1976,26 @@
     </div>
   {/if}
 </dialog>
+<dialog class="equation-dialog" bind:this={equationDialog} aria-label={t('Edit equation')}
+  onclose={() => { if (!equationDialog.open) equationTarget = undefined; }}>
+  {#if equationTarget}
+    <header class="modal-heading"><h2>{t('Edit equation')}</h2></header>
+    <div class="modal-form">
+      <label>{t('LaTeX')}<textarea bind:value={equationValue} rows={equationTarget.display ? 5 : 2} dir="ltr"></textarea></label>
+      <div class="markdown-body equation-preview" aria-label={t('Equation preview')}>
+        {#if equationPreview?.error}
+          <p role="status">{equationPreview.error}</p>
+        {:else if equationPreview?.html}
+          {@html equationPreview.html}
+        {/if}
+      </div>
+      <form method="dialog" class="modal-actions">
+        <button value="cancel" class="secondary">{t('Cancel')}</button>
+        <button type="button" class="primary" onclick={applyEquation} disabled={!equationPreview?.markdown}>{t('Apply equation')}</button>
+      </form>
+    </div>
+  {/if}
+</dialog>
 {#if !readonly}
   <dialog class="format-style-dialog" bind:this={styleDialog} aria-label={styleTarget && styleLabels[styleTarget.field]}
     onclose={() => { if (!styleDialog?.open) styleTarget = undefined; }}>
@@ -2009,6 +2076,9 @@
 
 <style>
   .format-style-dialog { width: min(390px, calc(100vw - 36px)); }
+  .equation-dialog { width: min(540px, calc(100vw - 36px)); }
+  .equation-dialog textarea { display: block; width: 100%; resize: vertical; font-family: var(--mono); }
+  .equation-preview { min-height: 3em; overflow: auto; }
   .table-paste-dialog { width: min(640px, calc(100vw - 36px)); }
   .table-paste-scroll { max-height: 50vh; overflow: auto; }
   .table-paste-scroll table { width: 100%; border-collapse: collapse; }

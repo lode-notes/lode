@@ -24,13 +24,17 @@ export function displayMathAt(source: string) {
   if (closing && text) return { raw: source.slice(0, opening.length + 1 + closing.index + closing[0].length), text };
 }
 
+export function renderEquation(text: string, displayMode: boolean) {
+  if (text.length > 12_000) throw new Error('This equation is too long to render.');
+  return temml.renderToString(text, {
+    displayMode, trust: false, throwOnError: true, maxExpand: 500, maxSize: [20, 20],
+  });
+}
+
 function mathMarkup(text: string, displayMode: boolean) {
   const delimiters = displayMode ? '$$' : '$';
   try {
-    if (text.length > 12_000) throw new Error('This equation is too long to render.');
-    const math = temml.renderToString(text, {
-      displayMode, trust: false, throwOnError: true, maxExpand: 500, maxSize: [20, 20],
-    });
+    const math = renderEquation(text, displayMode);
     return displayMode ? `<div class="math-block">${math}</div>\n` : math;
   } catch (error) {
     const message = escape(String(error)).slice(0, 300);

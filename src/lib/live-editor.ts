@@ -8,6 +8,7 @@ import { mediaKind } from './attachments';
 import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
+import { t } from './i18n.svelte';
 import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import { calloutHeader, followRenderedFootnote } from './markdown-obsidian';
@@ -432,7 +433,7 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
 }
 
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void,
-  footnoteLabel: FootnoteLabel): DecorationSet {
+  footnoteLabel: FootnoteLabel, editEquation: EditEquation): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
   const { end: headerEnd } = state.field(frontmatterBoundary);
@@ -553,7 +554,8 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
         parent.from === from && parent.to === to;
       if (!standaloneImage && (!view.hasFocus || !selectionTouches(state, from, to))) {
-        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), name === 'InlineMath' ? 'math' : 'asset', hydrate) }), from, to);
+        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), name === 'InlineMath' ? 'math' : 'asset', hydrate,
+          defaultPluginRendering, undefined, name === 'InlineMath' && !state.readOnly ? editEquation : undefined) }), from, to);
       }
       return false;
     } else if (name === 'WikiLink') {
@@ -637,11 +639,28 @@ function destroyLiveMarkdown(element: HTMLElement) {
   liveMarkdownCleanup.delete(element);
 }
 
+type EditEquation = (view: EditorView, from: number, markdown: string, display: boolean) => void;
+
+function equationButton(view: EditorView, widget: HTMLElement, markdown: string, display: boolean, edit: EditEquation) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary equation-edit-button';
+  button.textContent = t('Edit equation');
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    edit(view, view.posAtDOM(widget), markdown, display);
+  });
+  widget.append(button);
+}
+
 class RenderedInline extends WidgetType {
   constructor(readonly markdown: string, readonly kind: 'asset' | 'math' | 'directive',
-    readonly hydrate: Hydrate, readonly rendering = defaultPluginRendering, readonly navigate?: (link: VaultLink) => void) { super(); }
+    readonly hydrate: Hydrate, readonly rendering = defaultPluginRendering, readonly navigate?: (link: VaultLink) => void,
+    readonly editEquation?: EditEquation) { super(); }
   eq(other: RenderedInline) {
-    return this.markdown === other.markdown && this.kind === other.kind && this.rendering === other.rendering;
+    return this.markdown === other.markdown && this.kind === other.kind && this.rendering === other.rendering && this.editEquation === other.editEquation;
   }
   toDOM(view: EditorView) {
     const span = document.createElement('span');
@@ -655,6 +674,7 @@ class RenderedInline extends WidgetType {
       const content = template.content.querySelector(this.kind === 'asset' ? '.inline-image, [data-plugin-renderer]' : 'math, .math-error');
       span.append(content ?? this.markdown);
     }
+    if (this.kind === 'math' && !view.state.readOnly && this.editEquation) equationButton(view, span, this.markdown, false, this.editEquation);
     queueMicrotask(() => this.hydrate(span));
     span.addEventListener('click', (event) => {
       if (this.kind === 'directive' && event.target instanceof Element) {
@@ -695,9 +715,10 @@ class RenderedBlock extends WidgetType {
   constructor(readonly markdown: string,
     readonly rendering: PluginMarkdownRendering, readonly tasks: boolean, readonly listPattern: readonly OrderedListMarker[] | undefined,
     readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask,
-    readonly tableOffsets: readonly number[]) { super(); }
+    readonly tableOffsets: readonly number[], readonly editEquation?: EditEquation) { super(); }
   eq(other: RenderedBlock) {
     return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown && this.listPattern === other.listPattern &&
+      this.editEquation === other.editEquation &&
       this.tableOffsets.length === other.tableOffsets.length && this.tableOffsets.every((offset, index) => offset === other.tableOffsets[index]);
   }
 
@@ -711,6 +732,7 @@ class RenderedBlock extends WidgetType {
       if (tables.length === this.tableOffsets.length) tables.forEach((table, index) => { table.dataset.tableOffset = String(this.tableOffsets[index]); });
     }
     if (!view.state.readOnly) {
+      if (this.editEquation) equationButton(view, container, this.markdown, true, this.editEquation);
       container.tabIndex = 0;
       container.setAttribute('aria-label', 'Formatted block. Press Enter to edit Markdown.');
       const edit = (target?: EventTarget | null) => {
@@ -762,7 +784,7 @@ class RenderedBlock extends WidgetType {
 type FootnoteLabel = (number: number, returning?: boolean) => string;
 
 export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean,
-  pasteCells: TableRendering['pasteCells'], footnoteLabel: FootnoteLabel) {
+  pasteCells: TableRendering['pasteCells'], footnoteLabel: FootnoteLabel, editEquation: EditEquation) {
   const tableRenderings = new WeakMap<PluginMarkdownRendering, TableRendering>();
   const tableRendering = (rendering: PluginMarkdownRendering) => {
     let options = tableRenderings.get(rendering);
@@ -776,7 +798,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
   };
   const inline = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
-    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate, footnoteLabel); }
+    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate, footnoteLabel, editEquation); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         update.startState.field(footnoteState, false) !== update.state.field(footnoteState, false) ||
@@ -786,7 +808,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         update.startState.facet(liveListPattern) !== update.state.facet(liveListPattern) ||
         update.startState.facet(liveFoldArrows) !== update.state.facet(liveFoldArrows) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
-        this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate, footnoteLabel);
+        this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate, footnoteLabel, editEquation);
       }
     }
   }, { decorations: (plugin) => plugin.decorations });
@@ -862,7 +884,8 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         if (child.name === 'Table') { tableOffsets.push(child.from - start); return false; }
       });
       const widget = new RenderedBlock(state.doc.sliceString(start, to),
-        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableOffsets);
+        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableOffsets,
+        math && !state.readOnly ? editEquation : undefined);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
     return { decorations: RangeSet.of(decorations, true), tables: RangeSet.of(tables, true), headings: RangeSet.of(headings, true) };

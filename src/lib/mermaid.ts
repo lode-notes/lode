@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import DOMPurify from 'dompurify';
 import { isMap, parseDocument } from 'yaml';
+import { diagramExportControls } from './mermaid-export';
 
 type Engine = {
   initialize: (config: Record<string, unknown>) => void;
@@ -157,7 +158,8 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
         image.addEventListener('load', release, { once: true });
         image.addEventListener('error', release, { once: true });
         image.src = url;
-        block.replaceChildren(image);
+        status.textContent = '';
+        block.replaceChildren(image, diagramExportControls(svg, status));
       } catch (error) {
         status.textContent = `Could not render Mermaid: ${(error instanceof Error ? error.message : String(error)).slice(0, 220)}`;
         onLoaded?.();
