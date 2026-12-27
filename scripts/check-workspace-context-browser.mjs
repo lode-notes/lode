@@ -558,6 +558,11 @@ function installWatchFixture() {
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
           fileReads.set(path, (fileReads.get(path) ?? 0) + 1);
+  const sort = sizes.getByLabel('Sort by');
+  await sort.selectOption('date');
+  assert.deepEqual(await sizes.getByRole('list', { name: 'Attachments', exact: true }).locator('strong').allTextContents(),
+    ['Notes/small.zip', 'Notes/big.zip', 'Notes/undated.zip']);
+  await sort.selectOption('size');
           if (path === heldNotePath) await new Promise((resolve) => { releaseNoteRead = resolve; });
           return new TextEncoder().encode(entries.get(path));
         case 'save_project_text': {

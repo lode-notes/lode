@@ -5,7 +5,7 @@ import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename
 import type { NoteInfo, PluginProjectFile } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
 import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectFileDestination, requirePortableProjectPath, safeRelative } from './paths';
-import { fingerprintFile } from './file-fingerprint';
+import { checksumFile, fingerprintFile } from './file-fingerprint';
 import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 
@@ -770,19 +770,34 @@ export class DesktopVault {
     return this.save(path, expected, markdown);
   }
 
-  async attachmentIdentity(path: string, signal = new AbortController().signal) {
+  async attachmentIdentity(path: string, signal = new AbortController().signal, expectedSize?: number) {
     if (!await this.changeFileExists(path)) throw new Error(`“${path}” is no longer available.`);
     const file = await this.openAttachmentReadOnly(path);
     try {
       const before = await file.stat();
-      const digest = await fingerprintFile(before.size, (buffer) => file.read(buffer), signal);
+      const changed = () => new Error(`“${path}” changed while reading it.`);
+      if (!before.isFile || (expectedSize !== undefined && before.size !== expectedSize)) throw changed();
+      const digest = await calculate(before.size, (buffer) => file.read(buffer), signal);
       const after = await file.stat();
-      if (after.size !== before.size || after.mtime?.getTime() !== before.mtime?.getTime()) throw new Error(`“${path}” changed while reading it.`);
-      return `${before.size}:${digest}`;
+      if (after.size !== before.size || after.mtime?.getTime() !== before.mtime?.getTime()) throw changed();
+      signal.throwIfAborted();
+      return { size: before.size, digest };
     } finally { await file.close(); }
   }
 
   async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>, originalPath = path) {
+    const { size, digest } = await this.digestAttachment(path, signal, fingerprintFile, expectedSize);
+    return `${size}:${digest}`;
+  }
+
+  async attachmentChecksum(path: string, signal: AbortSignal) {
+    if (isMarkdown(path)) throw new Error('Choose a project attachment.');
+    await this.fileInfo(path, signal);
+    return (await this.digestAttachment(path, signal, checksumFile)).digest;
+  }
+
+  private async digestAttachment(path: string, signal: AbortSignal, calculate: typeof fingerprintFile, expectedSize?: number) {
+    signal.throwIfAborted();
     return this.transferChangeArchive(path, stored, restore, false, verify, originalPath);
   }
 
@@ -984,7 +999,7 @@ export class DesktopVault {
       signal.throwIfAborted();
       const batch = await Promise.allSettled(files.slice(offset, offset + 16).map(async ({ path, kind }) => {
         const { size, mtime } = await this.fileInfo(path, signal);
-        return { path, kind, size, modifiedAt: mtime };
+        return { path, kind, size, modifiedAt: mtime && Number.isFinite(mtime.getTime()) ? mtime : null };
       }));
       signal.throwIfAborted();
       for (const result of batch) {

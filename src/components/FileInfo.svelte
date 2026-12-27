@@ -1,21 +1,26 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
-  import { parentPath } from '../lib/paths';
+  import { fileName, isMarkdown, parentPath } from '../lib/paths';
   import { t } from '../lib/i18n.svelte';
+  import AttachmentThumbnail from './AttachmentThumbnail.svelte';
 
-  let { vault, path, folder, busy, onreveal, onopen }: {
+  let { vault, path, folder, gallery = false, busy, onreveal, onopen, oninfo, onarchive, oncopy }: {
     vault: DesktopVault;
     path: string;
     folder: boolean;
+    gallery?: boolean;
     busy: boolean;
     onreveal: (path: string) => void;
     onopen: (path: string) => void;
+    oninfo: (path: string) => void;
+    onarchive: (path: string) => void;
+    oncopy: (value: string) => Promise<void>;
   } = $props();
 
   const bytes = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'byte', unitDisplay: 'long' });
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const formatDate = (value: Date | null) => value ? date.format(value) : t('Unavailable');
+  const formatDate = (value: Date | null) => value && Number.isFinite(value.getTime()) ? date.format(value) : t('Unavailable');
   const pageSize = 50;
   let info = $state.raw<Awaited<ReturnType<DesktopVault['fileInfo']>>>();
   let report = $state.raw<Awaited<ReturnType<DesktopVault['scanFolderSizes']>>>();
@@ -27,6 +32,13 @@
   let maxSize = $state<number>();
   let modifiedFrom = $state('');
   let modifiedThrough = $state('');
+  let view = $state<'grid' | 'details'>(untrack(() => gallery ? 'grid' : 'details'));
+  let sort = $state<'size' | 'date'>('size');
+  let tileSize = $state(144);
+  let checksumJob: AbortController | undefined;
+  let checking = $state(false);
+  let checksum = $state('');
+  let checksumStatus = $state('');
 
   const minBytes = $derived((minSize ?? 0) * 1024);
   const maxBytes = $derived((maxSize ?? Infinity) * 1024);
@@ -38,14 +50,16 @@
   const invalidDates = $derived(startTime >= endTime);
   const matches = $derived.by(() => {
     if (!report || invalidSize || invalidDates) return [];
-    if (!hasFilters) return report.attachments;
-    return report.attachments.filter(({ size, modifiedAt }) => {
+    const items = hasFilters ? report.attachments.filter(({ size, modifiedAt }) => {
       if (size < minBytes || size > maxBytes) return false;
       if (!filterByDate) return true;
       if (!modifiedAt) return false;
       const time = modifiedAt.getTime();
       return time >= startTime && time < endTime;
-    });
+    }) : report.attachments;
+    if (sort === 'size') return items;
+    return [...items].sort((a, b) =>
+      (b.modifiedAt?.getTime() ?? -Infinity) - (a.modifiedAt?.getTime() ?? -Infinity) || a.path.localeCompare(b.path));
   });
 
   function resetPage() {
@@ -58,8 +72,11 @@
     resetPage();
   }
 
-  $effect(() => {
-    if (folder) return;
+  onMount(() => {
+    if (folder) {
+      if (gallery) void scanSizes();
+      return;
+    }
     const job = new AbortController();
     void vault.fileInfo(path, job.signal).then((result) => {
       if (!job.signal.aborted) info = result;
@@ -69,7 +86,36 @@
     return () => job.abort();
   });
 
-  onDestroy(() => scan?.abort());
+  onDestroy(() => {
+    scan?.abort();
+    checksumJob?.abort();
+  });
+
+  async function calculateChecksum() {
+    const job = checksumJob = new AbortController();
+    checking = true;
+    checksum = checksumStatus = '';
+    try {
+      const value = await vault.attachmentChecksum(path, job.signal);
+      if (!job.signal.aborted) checksum = value;
+    } catch {
+      if (!job.signal.aborted) checksumStatus = t('Could not calculate the checksum.');
+    } finally {
+      if (checksumJob === job) {
+        checksumJob = undefined;
+        checking = false;
+      }
+    }
+  }
+
+  async function copyChecksum() {
+    try {
+      await oncopy(checksum);
+      checksumStatus = t('Checksum copied.');
+    } catch {
+      checksumStatus = t('Could not copy the checksum.');
+    }
+  }
 
   async function scanSizes() {
     const job = scan = new AbortController();
@@ -98,7 +144,7 @@
   <p><strong>{path || vault.name}</strong></p>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if folder}
-    <p class="muted">{t('Scan project files in this folder and its subfolders. Attachments are listed largest first.')}</p>
+    <p class="muted">{t('Browse attachments in this folder and its subfolders.')}</p>
     {#if scan}
       <p role="status">{t('Scanning folder sizes…')}</p>
       <button class="secondary" onclick={cancelScan}>{t('Cancel scan')}</button>
@@ -113,6 +159,21 @@
           folders: report.skippedFolders, files: report.skippedFiles,
         })}</p>
       {/if}
+      <div class="view-controls">
+        <div class="view-buttons" role="group" aria-label={t('Attachment view')}>
+          <button class="secondary" aria-pressed={view === 'grid'} onclick={() => { view = 'grid'; resetPage(); }}>{t('Grid')}</button>
+          <button class="secondary" aria-pressed={view === 'details'} onclick={() => { view = 'details'; resetPage(); }}>{t('Details')}</button>
+        </div>
+        <label>{t('Sort by')}
+          <select bind:value={sort} onchange={resetPage}>
+            <option value="size">{t('Size (largest first)')}</option>
+            <option value="date">{t('Modified date (newest first)')}</option>
+          </select>
+        </label>
+        {#if view === 'grid'}
+          <label>{t('Tile size')}<input type="range" min="96" max="240" step="12" bind:value={tileSize} /></label>
+        {/if}
+      </div>
       <fieldset class="attachment-filters">
         <legend>{t('Filter attachments')}</legend>
         <label>{t('Minimum size (KiB)')}
@@ -135,13 +196,21 @@
           {#if invalidDates}<p class="modal-error">{t('The end date must be on or after the start date.')}</p>{/if}
         </div>
       {:else if matches.length}
-        <ol aria-label={t('Largest Attachments')}>
-          {#each matches.slice(0, limit) as item (item.path)}
-            <li><button class="backlink" disabled={busy} onclick={() => onopen(item.path)}>
-              <span><strong>{item.path}</strong><small>{bytes.format(item.size)} · {formatDate(item.modifiedAt)}</small></span>
-            </button></li>
-          {/each}
-        </ol>
+        {#key report}
+          <ol class:grid={view === 'grid'} style:--tile-size={`${tileSize}px`}
+            aria-label={gallery || sort === 'date' || view === 'grid' ? t('Attachments') : t('Largest Attachments')}>
+            {#each matches.slice(0, limit) as item (item.path)}
+              <li>
+                <button class="backlink" disabled={busy} onclick={() => onopen(item.path)} title={item.path}>
+                  {#if view === 'grid'}<AttachmentThumbnail {vault} path={item.path} size={item.size} />{/if}
+                  <span><strong>{view === 'grid' ? fileName(item.path) : item.path}</strong><small>{bytes.format(item.size)} · {formatDate(item.modifiedAt)}</small></span>
+                </button>
+                <button class="secondary info-button" disabled={busy} onclick={() => oninfo(item.path)}
+                  aria-label={t('File Info for {path}', { path: item.path })}>{t('File Info')}</button>
+              </li>
+            {/each}
+          </ol>
+        {/key}
         {#if limit < matches.length}
           <button class="secondary" onclick={() => { limit += pageSize; }}>{t('Show more')}</button>
         {/if}
@@ -161,6 +230,20 @@
         <dt>{t('Read-only')}</dt><dd>{info.readonly ? t('Yes') : t('No')}</dd>
       {/if}
     </dl>
+    {#if info && !isMarkdown(path)}
+      <div class="view-controls">
+        {#if vault.storageCapabilities.fingerprintAttachments}
+          <button class="secondary" disabled={busy || checking} onclick={calculateChecksum}>{t('Calculate SHA-256')}</button>
+        {/if}
+        <button class="secondary" disabled={busy} onclick={() => onarchive(path)}>{t('Review archive')}</button>
+      </div>
+      {#if checking}<p class="muted" role="status">{t('Calculating checksum…')}</p>{/if}
+      {#if checksum}
+        <p>{t('SHA-256')}: <code>{checksum}</code></p>
+        <button class="secondary" onclick={copyChecksum}>{t('Copy checksum')}</button>
+      {/if}
+      {#if checksumStatus}<p role="status">{checksumStatus}</p>{/if}
+    {/if}
     {#if !info && !error}<p class="muted" role="status">{t('Reading file information…')}</p>{/if}
   {/if}
 </div>
@@ -173,6 +256,15 @@
   .attachment-filters label { display: grid; gap: 4px; min-width: 0; }
   .attachment-filters button { grid-column: 1 / -1; }
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; min-width: 0; }
+  .view-controls, .view-buttons { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+  .view-controls label { display: grid; gap: 4px; }
+  [aria-pressed='true'] { border-color: var(--accent); background: var(--highlight); }
+  .grid { grid-template-columns: repeat(auto-fill, min(100%, var(--tile-size))); gap: 10px; }
+  .grid li { grid-template-columns: minmax(0, 1fr); align-content: start; padding: 4px; border: 1px solid var(--line); border-radius: 7px; }
+  .grid .backlink { display: grid; grid-template-columns: minmax(0, 1fr); justify-self: stretch; padding: 0; overflow: hidden; }
+  .grid .backlink > span { padding: 4px; }
+  .info-button { font-size: 0.85em; }
   button { justify-self: start; }
   .backlink :is(strong, small) { white-space: normal; overflow-wrap: anywhere; }
 </style>

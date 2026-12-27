@@ -2202,6 +2202,58 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     assert.equal(await read('Board.canvas'), board);
   }));
 
+test('attachment gallery loads thumbnails on scroll, copies a checksum, and opens duplicate review', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const pdf = '%PDF identical attachment';
+    const openInspector = async () => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Attachment inspector');
+      await page.getByRole('option', { name: 'Attachment inspector Attachments', exact: true }).click();
+    };
+    await page.evaluate((content) => {
+      window.fixture.write('First.pdf', content);
+      window.fixture.write('Second.pdf', content);
+      for (let index = 0; index < 32; index++) window.fixture.write(`padding-${index}.zip`, 'x'.repeat(200));
+      window.fixture.write('z-preview.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async (text) => { window.copiedChecksum = text; } });
+    }, pdf);
+    await openInspector();
+    const inspector = page.getByRole('dialog', { name: 'Attachment inspector' });
+    await inspector.getByRole('button', { name: 'Attachment Gallery' }).click();
+    const gallery = page.getByRole('dialog', { name: 'Attachment Gallery' });
+    const preview = gallery.getByRole('button', { name: /^z-preview\.svg/u }).locator('img');
+    await gallery.getByText('z-preview.svg', { exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await preview.count(), 0);
+    const tile = gallery.getByRole('slider', { name: 'Tile size' });
+    await tile.press('End');
+    assert.equal(await tile.inputValue(), '240');
+    await gallery.getByText('z-preview.svg', { exact: true }).scrollIntoViewIfNeeded();
+    await preview.waitFor();
+    await gallery.getByRole('button', { name: 'Details', exact: true }).click();
+    assert.equal(await gallery.locator('img').count(), 0);
+    await gallery.getByRole('button', { name: 'File Info for First.pdf', exact: true }).click();
+    const info = page.getByRole('dialog', { name: 'File Info' });
+    await info.getByRole('button', { name: 'Calculate SHA-256' }).click();
+    await info.getByRole('button', { name: 'Copy checksum' }).click();
+    await info.getByText('Checksum copied.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.copiedChecksum), createHash('sha256').update(pdf).digest('hex'));
+    await info.getByRole('button', { name: 'Review archive' }).click();
+    const archive = page.getByRole('dialog', { name: 'Archive files' });
+    await archive.getByRole('list', { name: 'Destination paths' }).getByText('Archive/First.pdf').waitFor();
+    assert.equal(await read('First.pdf'), pdf);
+    await archive.getByRole('button', { name: 'Close dialog' }).click();
+
+    await openInspector();
+    await inspector.getByRole('button', { name: 'Check now' }).click();
+    await inspector.getByRole('button', { name: /Duplicate attachment groups/u }).click();
+    const group = inspector.locator('.duplicate-group').filter({ hasText: 'Second.pdf' });
+    await group.getByRole('button', { name: 'Review consolidation' }).click();
+    const review = page.getByRole('dialog', { name: 'Consolidate duplicate attachments' });
+    await review.getByRole('button', { name: 'Preview changes' }).click();
+    await review.getByText(/Move Second\.pdf to Lode Trash/u).waitFor();
+    assert.equal(await read('Second.pdf'), pdf);
+  }));
+
 test('project Markdown formatting previews saved rules and updates only included notes', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const run = async (name) => {

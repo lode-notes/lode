@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { createServer } from 'vite';
 
@@ -10,6 +11,8 @@ const server = await createServer({
 after(() => server.close());
 const { scanAttachments } = await server.ssrLoadModule('/src/lib/attachment-inspector.ts');
 const { normalizeTreePreferences } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
+const { DesktopVault } = await server.ssrLoadModule('/src/lib/vault.ts');
+const { checksumFile } = await server.ssrLoadModule('/src/lib/file-fingerprint.ts');
 
 function fixture(notes, attachments, { unreadableFolders = [], onRead, fingerprintAttachments = true } = {}) {
   const sized = [];
@@ -17,6 +20,9 @@ function fixture(notes, attachments, { unreadableFolders = [], onRead, fingerpri
   const closed = [];
   return {
     sized, opened, closed,
+    attachmentIdentity: DesktopVault.prototype.attachmentIdentity,
+    digestAttachment: DesktopVault.prototype.digestAttachment,
+    async changeFileExists(path) { return attachments[path] != null; },
     storageCapabilities: { writeBases: true, recordAudio: true, fingerprintAttachments },
     async list() {
       return {
@@ -33,7 +39,7 @@ function fixture(notes, attachments, { unreadableFolders = [], onRead, fingerpri
     },
     async attachmentSize(path) {
       sized.push(path);
-      if (attachments[path] === null) throw new Error('Missing image');
+      if (attachments[path] === null) throw new Error('Missing attachment');
       return attachments[path].length;
     },
     async openAttachmentReadOnly(path) {
@@ -98,7 +104,7 @@ example: "![[property.png]]"
   assert.equal(report.notes, 3);
   assert.equal(report.attachments, 5);
   assert.deepEqual(report.unused, ['assets/unused.txt']);
-  assert.deepEqual(report.skipped, { folders: 0, notes: 0, images: 0 });
+  assert.deepEqual(report.skipped, { folders: 0, notes: 0, attachments: 0 });
   assert.deepEqual(report.broken.map(({ path, target, reason, count }) => [path, target, reason, count]), [
     ['Notes/Start.md', 'Target#No heading', 'Heading not found', 1],
     ['Notes/Start.md', 'Target#^no-block', 'Block not found', 1],
@@ -106,19 +112,28 @@ example: "![[property.png]]"
   ]);
 });
 
-test('groups byte-identical images across folders and reports incomplete coverage', async () => {
+test('groups byte-identical attachments across folders, but only offers eligible copies for consolidation', async () => {
   const bytes = Buffer.alloc(512 * 1024 + 30, 3);
   const different = Buffer.from(bytes);
   different[different.length - 1] = 4;
   const vault = fixture({ 'Unreadable.md': null }, {
     'A/first.png': bytes, 'B/second.webp': bytes, 'C/different.png': different,
-    'D/single.png': Buffer.from('small'), 'E/missing.png': null, 'F/file.txt': bytes,
+    'D/single.png': Buffer.from('small'), 'E/missing.zip': null, 'F/file.txt': bytes,
+    'G/report.pdf': Buffer.from('pdf'), 'H/report.pdf': Buffer.from('pdf'),
+    'I/archive.zip': Buffer.alloc(1024 * 1024, 1), 'J/archive.zip': Buffer.alloc(1024 * 1024, 1),
   }, { unreadableFolders: ['Private'] });
   const report = await scanAttachments(vault, new Map(), new AbortController().signal);
   assert.equal(report.duplicatesChecked, true);
-  assert.deepEqual(report.duplicates, [{ size: bytes.length, paths: ['A/first.png', 'B/second.webp'] }]);
-  assert.deepEqual(report.skipped, { folders: 1, notes: 1, images: 1 });
-  assert.deepEqual(vault.opened, ['A/first.png', 'B/second.webp', 'C/different.png']);
+  assert.deepEqual(report.duplicates, [
+    { size: 1024 * 1024, paths: ['I/archive.zip', 'J/archive.zip'], keep: 'I/archive.zip' },
+    { size: bytes.length, paths: ['A/first.png', 'B/second.webp', 'F/file.txt'], keep: undefined },
+    { size: 3, paths: ['G/report.pdf', 'H/report.pdf'], keep: 'G/report.pdf' },
+  ]);
+  assert.deepEqual(report.skipped, { folders: 1, notes: 1, attachments: 1 });
+  assert.deepEqual(vault.opened, [
+    'A/first.png', 'B/second.webp', 'C/different.png', 'F/file.txt',
+    'G/report.pdf', 'H/report.pdf', 'I/archive.zip', 'J/archive.zip',
+  ]);
   assert.deepEqual(vault.closed, vault.opened);
 });
 
@@ -131,7 +146,7 @@ test('keeps checking references when storage cannot fingerprint attachments', as
   assert.deepEqual(report.duplicates, []);
   assert.deepEqual(report.broken.map(({ target }) => target), ['Missing.png']);
   assert.deepEqual(report.unused, ['B.png']);
-  assert.deepEqual(report.skipped, { folders: 0, notes: 0, images: 0 });
+  assert.deepEqual(report.skipped, { folders: 0, notes: 0, attachments: 0 });
   assert.deepEqual(vault.sized, []);
   assert.deepEqual(vault.opened, []);
 });
@@ -160,4 +175,14 @@ test('saved project settings preserve a valid interval and default to manual', (
   assert.equal(normalizeTreePreferences(null).attachmentCheckMinutes, 0);
   assert.equal(normalizeTreePreferences({ attachmentCheckMinutes: 15 }).attachmentCheckMinutes, 15);
   assert.equal(normalizeTreePreferences({ attachmentCheckMinutes: '15' }).attachmentCheckMinutes, 0);
+});
+
+test('checksums match standard SHA-256 for empty and multi-chunk files', async () => {
+  for (const data of [Buffer.alloc(0), Buffer.alloc(1024 * 1024 + 13, 42)]) {
+    const vault = fixture({}, { 'file.pdf': data });
+    const file = await vault.openAttachmentReadOnly('file.pdf');
+    assert.equal(await checksumFile(data.length, file.read, new AbortController().signal),
+      createHash('sha256').update(data).digest('hex'));
+    await file.close();
+  }
 });

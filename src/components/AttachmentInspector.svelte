@@ -6,7 +6,7 @@
   import type { AttachmentCheckInterval } from '../lib/vault-organization';
   import { t } from '../lib/i18n.svelte';
 
-  let { project, report, interval, scanning, busy, oninterval, oncheck, onopen, onlargest }: {
+  let { project, report, interval, scanning, busy, oninterval, oncheck, onopen, ongallery, onlargest, onconsolidate }: {
     project: string;
     report?: AttachmentReport;
     interval: AttachmentCheckInterval;
@@ -15,11 +15,13 @@
     oninterval: (minutes: AttachmentCheckInterval) => void;
     oncheck: () => void;
     onopen: (path: string) => void;
+    ongallery?: () => void;
     onlargest?: () => void;
+    onconsolidate: (keep: string) => void;
   } = $props();
 
-  const categories = { broken: t('Broken embeds'), duplicates: t('Duplicate image groups'), unused: t('Potentially unused files') };
-  const empty = { broken: t('No broken embeds.'), duplicates: t('No identical images.'), unused: t('No unlinked attachments.') };
+  const categories = { broken: t('Broken embeds'), duplicates: t('Duplicate attachment groups'), unused: t('Potentially unused files') };
+  const empty = { broken: t('No broken embeds.'), duplicates: t('No identical attachments.'), unused: t('No unlinked attachments.') };
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const count = new Intl.NumberFormat();
   const bytes = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'byte' });
@@ -42,6 +44,9 @@
       </select>
     </label>
     <button class="primary" disabled={busy || scanning} onclick={oncheck}><RefreshCw size={15} /> {t('Check now')}</button>
+    {#if ongallery}
+      <button class="secondary" disabled={busy} onclick={ongallery}>{t('Attachment Gallery')}</button>
+    {/if}
     {#if onlargest}
       <button class="secondary" disabled={busy} onclick={onlargest}>{t('Largest Attachments')}</button>
     {/if}
@@ -55,11 +60,11 @@
 
   {#if report}
     {@const skipped = report.skipped}
-    {#if skipped.folders || skipped.notes || skipped.images}
+    {#if skipped.folders || skipped.notes || skipped.attachments}
       <p class="incomplete">{t('Partial results: could not check {items}.', { items: [
         skipped.folders && t('{count} folders', { count: skipped.folders }),
         skipped.notes && t('{count} notes', { count: skipped.notes }),
-        skipped.images && t('{count} images', { count: skipped.images }),
+        skipped.attachments && t('{count} attachments', { count: skipped.attachments }),
       ].filter(Boolean).join(', ') })}</p>
     {/if}
     <div class="filters" role="group" aria-label={t('Attachment findings')}>
@@ -73,7 +78,7 @@
     </div>
     {#if category === 'unused'}<p class="muted">{t('No scanned notes link to these files. They may be used elsewhere.')}</p>{/if}
     {#if category === 'duplicates' && !report.duplicatesChecked}
-      <p class="muted">{t('Checking for identical images requires a local project folder.')}</p>
+      <p class="muted">{t('Checking for identical attachments requires a local project folder.')}</p>
     {:else if !report[category].length}
       <p class="muted">{empty[category]}</p>
     {:else if category === 'broken'}
@@ -92,6 +97,10 @@
           <li class="duplicate-group">
             <p>{t('{count} identical files · {size} each', { count: count.format(group.paths.length), size: bytes.format(group.size) })}</p>
             <ul>{#each group.paths as path (path)}<li>{@render file(path)}</li>{/each}</ul>
+            {#if group.keep}
+              {@const keep = group.keep}
+              <button class="secondary" disabled={busy} onclick={() => onconsolidate(keep)}>{t('Review consolidation')}</button>
+            {/if}
           </li>
         {/each}
       </ul>

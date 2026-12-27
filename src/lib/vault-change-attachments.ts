@@ -48,7 +48,7 @@ export async function findAttachmentCopies(vault: Pick<DesktopVault, 'attachment
     const matchingBytes = new Map<string, string[]>();
     for (const path of paths) {
       let identity: string;
-      try { identity = await vault.attachmentIdentity(path, signal); }
+      try { identity = await vault.attachmentIdentity(path, signal, size); }
       catch (failure) {
         signal.throwIfAborted();
         if (!onUnreadable) throw failure;

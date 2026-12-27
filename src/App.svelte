@@ -523,7 +523,7 @@
   });
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
-    'file-info': 'File Info', 'largest-attachments': 'Largest Attachments',
+    'file-info': 'File Info', 'largest-attachments': 'Largest Attachments', 'attachment-gallery': 'Attachment Gallery',
     'project-writing-stats': 'Project writing statistics', 'project-link-alias': 'Set project link alias',
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
@@ -767,7 +767,7 @@
   let attachmentJob = $state.raw<AbortController>();
   let attachmentReport = $state.raw<AttachmentReport>();
   let attachmentScanError = $state('');
-  let fileInfoTarget = $state.raw<{ vault: DesktopVault; path: string }>();
+  let fileInfoTarget = $state.raw<{ vault: DesktopVault; path: string; folder: boolean; gallery: boolean }>();
   $effect(() => {
     const vault = model.vault;
     const minutes = attachmentCheckMinutes;
@@ -4188,11 +4188,11 @@
     else modalError = model.error || 'Could not open the file. Close a tab or refresh the project and try again.';
   }
 
-  function openFileInfo(path: string, folder = false) {
+  function openFileInfo(path: string, folder = false, gallery = false) {
     const vault = model.vault;
     if (!vault || vault.synced || model.busy) return;
-    fileInfoTarget = { vault, path };
-    return showModal(folder ? 'largest-attachments' : 'file-info');
+    fileInfoTarget = { vault, path, folder, gallery };
+    return showModal(gallery ? 'attachment-gallery' : folder ? 'largest-attachments' : 'file-info');
   }
 
   function revealContainingFolder(path: string) {
@@ -8015,7 +8015,7 @@
         keywords: 'show current note attachment in explorer finder containing folder', run: () => model.vault?.showInFileManager(activeItem) });
     add(localFiles ?? file ?? (activeItem.startsWith(pluginTabPrefix) ? t('Open a project file.') : undefined),
       { id: 'file-info', title: t('File Info'), detail: t('Files'), icon: FileText,
-        keywords: 'properties size dates read-only containing folder', run: () => openFileInfo(activeItem) });
+        keywords: 'properties size dates read-only containing folder checksum sha256', run: () => openFileInfo(activeItem) });
     add(localFiles,
       { id: 'largest-attachments', title: t('Largest Attachments'), detail: t('Files'), icon: Paperclip,
         keywords: 'disk usage folder size large files', run: () => openFileInfo('', true) });
@@ -8185,7 +8185,7 @@
         run: () => showModal('import-pdf'), keywords: 'extract scanned document OCR re-OCR' },
       { id: 'attachment-settings', title: t("Attachment settings"), detail: t("Attachments"), icon: Paperclip, run: openAttachmentSettings, keywords: 'folder location screenshots files media' },
       { id: 'attachment-inspector', title: t("Attachment inspector"), detail: t("Attachments"), icon: Paperclip,
-        run: () => showModal('attachment-inspector'), keywords: 'scan check broken embeds duplicate images unused orphan files' },
+        run: () => showModal('attachment-inspector'), keywords: 'scan check broken embeds duplicate images pdfs unused orphan files' },
       { id: 'timestamped-note', title: t("New timestamped note"), detail: t("Project"), icon: Plus, run: createTimestampedNote, keywords: 'create markdown timestamp scratch note' },
       { id: 'new-folder', title: t("New folder"), detail: t("Project"), icon: FolderPlus, run: () => openNewFolderDialog() },
       { id: 'create-missing-folder-notes', title: t("Create missing folder notes"), detail: t("Project"), icon: FolderPlus,
@@ -8403,6 +8403,9 @@
       .sort((a, b) => a.from - b.from).map(({ entry }) => entry);
   }
 
+    add(localFiles,
+      { id: 'attachment-gallery', title: t('Attachment Gallery'), detail: t('Attachments'), icon: Paperclip,
+        keywords: 'browse images photos thumbnails grid storage', run: () => openFileInfo('', true, true) });
   let shownPaletteScope = $state<PaletteScope>('all');
   let linkedNotes = $state.raw<PaletteEntry[]>([]);
   let linkedNotesStatus = $state('');
@@ -9870,7 +9873,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:plugin-browser-dialog={currentModal === 'plugins' || currentModal === 'community-plugins'}
-  class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'largest-attachments' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
+   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'largest-attachments' || currentModal === 'attachment-gallery' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal'}
   class:sync-dialog={currentModal === 'lode-sync' && desktopWindow}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
@@ -10163,17 +10166,18 @@
     {:catch}
       <p class="modal-error" role="alert">{t("Could not load the attachment inspector.")}</p>
     {/await}
-  {:else if (currentModal === 'file-info' || currentModal === 'largest-attachments') && fileInfoTarget && model.vault === fileInfoTarget.vault}
-    {#key fileInfoTarget}
-      {#await import('./components/FileInfo.svelte')}
-        <p class="modal-form muted" role="status">{t('Loading…')}</p>
-      {:then { default: FileInfo }}
-        <FileInfo vault={fileInfoTarget.vault} path={fileInfoTarget.path} folder={currentModal === 'largest-attachments'}
-          busy={model.busy} onreveal={revealContainingFolder} onopen={openInspectionFile} />
-      {:catch}
-        <p class="modal-error" role="alert">{t('Could not load file information.')}</p>
-      {/await}
-    {/key}
+  {:else if (currentModal === 'file-info' || currentModal === 'largest-attachments' || currentModal === 'attachment-gallery') && fileInfoTarget && model.vault === fileInfoTarget.vault}
+    {#await import('./components/FileInfo.svelte')}
+      <p class="modal-form muted" role="status">{t('Loading…')}</p>
+    {:then { default: FileInfo }}
+      {#key fileInfoTarget}
+        <FileInfo vault={fileInfoTarget.vault} path={fileInfoTarget.path} folder={fileInfoTarget.folder} gallery={fileInfoTarget.gallery}
+          busy={model.busy} onreveal={revealContainingFolder} onopen={openInspectionFile} oninfo={openFileInfo}
+          onarchive={(path) => openMoveDialog([path], 'archive-files')} oncopy={(value) => copy(value, false)} />
+      {/key}
+    {:catch}
+      <p class="modal-error" role="alert">{t('Could not load file information.')}</p>
+    {/await}
   {:else if currentModal === 'rename-tag'}
     <form class="modal-form" onsubmit={submitTagRename}>
       <label for="tag-new-name">{t("New name for #")}{renameTagFrom}</label>
@@ -10559,6 +10563,8 @@
       {#if recoveryPath}
         <p class="muted">{t("Versions for")} {recoveryPath}</p>
         <button class="secondary" disabled={loadingRecovery || model.busy} onclick={() => openRecovery()}>{t("Show all project versions")}</button>
+        ongallery={model.vault.synced ? undefined : () => openFileInfo('', true, true)}
+        onconsolidate={(keep) => openVaultMaintenance('consolidate-attachments', keep)}
       {/if}
       {#if loadingRecovery}
         <p class="muted">{t("Opening File Recovery…")}</p>
