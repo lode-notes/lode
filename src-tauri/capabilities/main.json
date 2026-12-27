@@ -22,6 +22,8 @@
     "allow-set-tray-preferences",
     "allow-open-sample-project",
     "allow-save-project-text",
+    "allow-loose-file",
+    "allow-save-loose-file",
     "allow-move-project-file",
     "allow-system-font-families",
     "allow-open-pdf-attachment",
