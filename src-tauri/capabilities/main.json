@@ -37,6 +37,7 @@
     "allow-recognize-pdf-page",
     "allow-search-embeddings",
     "allow-take-capture-request",
+    "allow-open-capture-window",
     "allow-take-plugin-launches",
     "allow-graphics-settings",
     "allow-offline-mode",

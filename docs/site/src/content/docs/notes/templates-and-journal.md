@@ -84,6 +84,8 @@ Run **Append to today’s note**, **Append to this week’s note**, **Append to 
 
 **Quick capture** (**Ctrl+Shift+Enter** or **⌘⇧Enter**) appends to `Quick Capture.md` at the project root. If no project is open, pick one in the dialog. On Windows, **Save Quick Capture shortcut** creates a launcher that works when Lode is closed.
 
+On desktop, choose **Open in separate window** from an empty Quick Capture dialog, or run **Open Quick Capture window** from the command palette. Turn on **Always on top** to keep the capture window visible over other apps. The pin starts off each time you open a new capture window. The window shows which project will receive your capture and stays open after saving.
+
 On Android, add the **Lode Capture** home-screen widget to open Quick Capture or today’s note. On Android and iPhone, `lode://today` or `lode://daily` opens today’s journal note. Use `lode://capture?text=Call%20Sam` to prefill a draft or add `&path=Inbox%2FCalls.md` to propose a destination inside the project. In iOS Shortcuts, enable **Show in Share Sheet** for text, apply **URL Encode** to **Shortcut Input**, then pass the resulting link to **Open URLs**. Review or edit the draft in Lode, then tap **Save capture**.
 
 To customize a Windows shortcut, append `"--to=Inbox/Meeting Notes.md" "--text=Follow up on the budget"` after `--capture` in its **Target** field. Use a project-relative Markdown path with `/` between folders. Lode creates the note and any missing folders when you save. You can edit the destination and text in the dialog before saving.

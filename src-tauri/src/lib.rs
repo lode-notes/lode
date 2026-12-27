@@ -175,6 +175,7 @@ pub fn run() {
                     window.state::<loose_file::LooseFiles>().close_window(window.label());
                     window.state::<terminal::Terminals>().close_window(window.label());
                     tray::forget_window(window.app_handle(), window.label());
+                    capture::close_capture_window(window);
                 }
             }
         });
@@ -277,6 +278,8 @@ pub fn run() {
             #[cfg(desktop)]
             tray::set_tray_preferences,
             capture::take_capture_request,
+            #[cfg(desktop)]
+            capture::open_capture_window,
             #[cfg(desktop)]
             capture::take_plugin_launches,
             #[cfg(windows)]

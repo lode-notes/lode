@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture-window",
+  "platforms": ["windows", "macOS", "linux"],
+  "description": "Quick Capture can message its workspace and toggle its window pin.",
+  "windows": ["capture-*"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-set-always-on-top"
+  ]
+}

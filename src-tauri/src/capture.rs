@@ -151,6 +151,43 @@ pub fn take_capture_request(
         .unwrap_or_default()
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn open_capture_window(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let owner = window.label();
+    if owner != "main" && !owner.starts_with("project-") && !owner.starts_with("note-") {
+        return Err("Quick Capture requires a workspace window.".into());
+    }
+    let label = format!("capture-{owner}");
+    if let Some(capture) = window.get_webview_window(&label) {
+        return capture.set_focus().map_err(|error| error.to_string());
+    }
+    WebviewWindowBuilder::new(window.app_handle(), label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(440.0, 340.0)
+        .min_inner_size(350.0, 280.0)
+        .maximizable(false)
+        .minimizable(false)
+        .disable_drag_drop_handler()
+        .build()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(desktop)]
+pub fn close_capture_window(window: &tauri::Window) {
+    use tauri::Manager;
+
+    let owner = window.label();
+    if owner == "main" || owner.starts_with("project-") || owner.starts_with("note-") {
+        if let Some(capture) = window.get_webview_window(&format!("capture-{owner}")) {
+            let _ = capture.destroy();
+        }
+    }
+}
+
 #[cfg(windows)]
 pub fn portable_profile() -> Option<std::path::PathBuf> {
     let executable = std::env::current_exe().ok()?;

@@ -50,6 +50,7 @@ fn main() {
                 "save_loose_file",
                 "move_project_file",
                 "take_capture_request",
+                "open_capture_window",
                 "take_plugin_launches",
                 "graphics_settings",
                 "offline_mode",

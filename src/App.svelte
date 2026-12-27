@@ -3,7 +3,8 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { listen } from '@tauri-apps/api/event';
+  import { emitTo, listen } from '@tauri-apps/api/event';
+  import { captureWindowPrefix, captureWindowReply, captureWindowRequest, type CaptureWindowRequest, type CaptureWindowReply } from './lib/capture-window';
   import { confirm } from './lib/confirm-dialog';
   import { backupStorageKey, loadBackupSettings, shortensSnapshotRetention } from './lib/backup-settings';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -795,6 +796,9 @@
   let captureLaunch = $state<{ text: string; path?: string }>();
   let capture = $derived(captureLaunch ?? captureDraft);
   let captureRequests = $state<CaptureLaunch[]>([]);
+  let captureWindowOpened = $state(false);
+  let openingCaptureWindow = $state(false);
+  let captureWindowListener: Promise<() => void> | undefined;
   let mobileStartupPending = $state(mobileApp);
   let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
@@ -2506,6 +2510,7 @@
       unlistenPluginLaunches?.();
       unlistenMcpCitations?.();
       disposed = true;
+      void captureWindowListener?.then((stop) => stop()).catch(() => undefined);
       unlisten?.();
       unlistenCapture?.();
       unlistenTrayQuit?.();
@@ -5381,6 +5386,52 @@
     return showModal('capture');
   }
 
+  function sendCaptureWindowReply(payload: CaptureWindowReply) {
+    return emitTo(`${captureWindowPrefix}${getCurrentWindow().label}`, captureWindowReply, payload);
+  }
+
+  function captureWindowDestination() {
+    const vault = model.vault;
+    return vault ? { key: vault.root, name: vault.name } : null;
+  }
+
+  $effect(() => {
+    if (!captureWindowOpened) return;
+    const destination = captureWindowDestination();
+    void sendCaptureWindowReply({ destination }).catch(() => undefined);
+  });
+
+  async function handleCaptureWindowRequest(request: CaptureWindowRequest) {
+    if (!request) return sendCaptureWindowReply({ destination: captureWindowDestination() });
+    const { id, project, text } = request;
+    let reply: CaptureWindowReply;
+    try {
+      if (project !== model.vault?.root) throw new Error(t('The active project changed. Check the destination and try again.'));
+      if (!text.trim()) throw new Error(t('Enter text to capture.'));
+      reply = { id, path: await model.saveQuickCapture(text, new Date()) };
+    } catch (error) { reply = { id, error: message(error) }; }
+    await sendCaptureWindowReply(reply);
+  }
+
+  async function openCaptureWindow() {
+    if (!model.vault || openingCaptureWindow) return;
+    openingCaptureWindow = true;
+    try {
+      await (captureWindowListener ??= getCurrentWindow().listen<CaptureWindowRequest>(captureWindowRequest, ({ payload }) => {
+        void handleCaptureWindowRequest(payload).catch((error) => { uiError = message(error); });
+      }).catch((error) => {
+        captureWindowListener = undefined;
+        throw error;
+      }));
+      await invoke('open_capture_window', { title: t('Quick capture') });
+      captureWindowOpened = true;
+      if (currentModal === 'capture') closeModal();
+    } catch (error) {
+      if (currentModal === 'capture') modalError = message(error);
+      else uiError = message(error);
+    } finally { openingCaptureWindow = false; }
+  }
+
   function chooseCaptureProject() {
     if (!mobileApp) return switchVault(recentVaults[0]);
     shortcutProject = 'capture';
@@ -7945,6 +7996,8 @@
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: t("Quick capture"), detail: quickCapturePath, category: t("Journal"), icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
+    if (desktopWindow) add(project, { id: 'quick-capture-window', title: t('Open Quick Capture window'), detail: quickCapturePath,
+      category: t('Journal'), icon: Inbox, run: openCaptureWindow, keywords: 'pin always on top floating inbox' });
     entries.push({ id: 'plugins', title: t("Manage plugins"), detail: t("Official plugins"), icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
     addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined,
       { id: 'project-icon', title: t("Customize current file icon"), detail: t("Project Icons"), icon: Palette,
@@ -10873,6 +10926,9 @@
         <div class="recovery-actions">
           <button class="primary" type="submit" disabled={model.busy || !capture.text.trim()}><Inbox size={16} /> {t("Save capture")}</button>
           <span class="muted">{model.vault.name}{capture.path === undefined ? ` / ${quickCapturePath}` : ''}</span>
+          {#if desktopWindow && !capture.text && capture.path === undefined}
+            <button class="secondary" type="button" disabled={openingCaptureWindow || model.busy} onclick={openCaptureWindow}>{t('Open in separate window')}</button>
+          {/if}
         </div>
       {:else}
          <button class="secondary" type="button" disabled={model.busy} onclick={chooseCaptureProject}><FolderOpen size={16} /> {t("Choose project")}</button>

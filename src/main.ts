@@ -2,6 +2,7 @@ import { mount, unmount } from 'svelte';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import App from './App.svelte';
+import { captureWindowPrefix } from './lib/capture-window';
 import { initializeNetworkSettings } from './lib/network-settings.svelte';
 import FirstLaunchLanguage from './components/FirstLaunchLanguage.svelte';
 import './app.css';
@@ -24,8 +25,13 @@ applyTheme(loadTheme());
 loadInterfaceLanguage();
 
 async function start() {
-  await initializeNetworkSettings().catch(console.error);
   const target = document.getElementById('app')!;
+  if (isTauri() && getCurrentWindow().label.startsWith(captureWindowPrefix)) {
+    const { default: QuickCaptureWindow } = await import('./components/QuickCaptureWindow.svelte');
+    mount(QuickCaptureWindow, { target });
+    return;
+  }
+  await initializeNetworkSettings().catch(console.error);
   if (!savedInterfaceLanguage() && isTauri() && /Win/.test(navigator.platform) && getCurrentWindow().label === 'main') {
     const initial = await invoke<string | null>('first_launch_language').catch(() => null);
     if (initial === 'portable') {
