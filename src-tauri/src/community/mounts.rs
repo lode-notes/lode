@@ -280,6 +280,34 @@ fn read(dir: &Dir, name: &str, limit: usize) -> Result<Vec<u8>> {
     read_limited(file, limit)
 }
 
+fn file_info(path: &str, metadata: &cap_std::fs::Metadata) -> Result<Value> {
+    let modified = metadata.modified().map_err(error)?.into_std();
+    let (sign, elapsed) = match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => (1i64, elapsed),
+        Err(problem) => (-1, problem.duration()),
+    };
+    let size = metadata.len();
+    Ok(json!({
+        "path": path,
+        "size": size,
+        "modified": sign * elapsed.as_millis() as i64,
+        "stamp": format!(
+            "{size}:{}:{}:{sign}:{}:{}",
+            metadata.dev(),
+            metadata.ino(),
+            elapsed.as_secs(),
+            elapsed.subsec_nanos()
+        ),
+    }))
+}
+
+fn check_external(project: &Path, folder: &Path) -> Result<()> {
+    if project.starts_with(folder) || folder.starts_with(project) {
+        return Err("Choose a folder outside the project that does not contain the project.".into());
+    }
+    Ok(())
+}
+
 fn write(dir: &Dir, name: &str, data: &[u8]) -> Result<()> {
     match dir.symlink_metadata(name) {
         Ok(info) if !info.is_file() => return Err("Select a regular mounted file.".into()),
@@ -305,6 +333,8 @@ pub enum Action {
     Stop,
     Request {
         write: bool,
+        #[serde(default)]
+        outside_project: bool,
     },
     Grants,
     Entries {
@@ -312,6 +342,15 @@ pub enum Action {
         path: String,
         offset: usize,
         limit: usize,
+    },
+    Files {
+        id: Uuid,
+        offset: usize,
+        limit: usize,
+    },
+    Stat {
+        id: Uuid,
+        path: String,
     },
     Read {
         id: Uuid,
@@ -342,7 +381,11 @@ pub async fn community_mount(
         state.preview.stop(label, &token)?;
         return Ok(Value::Null);
     }
-    let selected = if let Action::Request { write } = action {
+    let selected = if let Action::Request {
+        write,
+        outside_project,
+    } = action
+    {
         let identity = {
             let _guard = state.store.lock().map_err(error)?;
             session(&app, &state, label, &token)?.0
@@ -369,6 +412,9 @@ pub async fn community_mount(
             return Ok(Value::Null);
         };
         let folder = dunce::canonicalize(choice.into_path().map_err(error)?).map_err(error)?;
+        if outside_project {
+            check_external(&identity.project, &folder)?;
+        }
         let profile = dunce::canonicalize(root(&app)?).map_err(error)?;
         if folder.starts_with(&profile) || profile.starts_with(&folder) {
             return Err("Choose a folder outside Lode's profile.".into());
@@ -467,6 +513,51 @@ pub async fn community_mount(
                     .collect(),
             ))
         }
+        Action::Files { id, offset, limit } => {
+            if !(1..=200).contains(&limit) {
+                return Err("Choose a page size between 1 and 200.".into());
+            }
+            let (grant, dir) = open(id)?;
+            check_external(&identity.project, &grant.folder)?;
+            let mut files = Vec::new();
+            for entry in dir.entries().map_err(error)? {
+                let entry = entry.map_err(error)?;
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if valid_segment(&name) && entry.file_type().map_err(error)?.is_file() {
+                    files.push(name);
+                    if files.len() > 20_000 {
+                        return Err("This folder contains too many files for a saved mount.".into());
+                    }
+                }
+            }
+            files.sort_unstable();
+            let end = offset.saturating_add(limit);
+            let next = (end < files.len()).then_some(end);
+            let mut page = Vec::new();
+            for name in files.into_iter().skip(offset).take(limit) {
+                match dir.symlink_metadata(&name) {
+                    Ok(metadata) if metadata.is_file() => page.push(file_info(&name, &metadata)?),
+                    Ok(_) => continue,
+                    Err(problem) if problem.kind() == io::ErrorKind::NotFound => continue,
+                    Err(problem) => return Err(error(problem)),
+                }
+            }
+            Ok(json!({ "files": page, "nextOffset": next }))
+        }
+        Action::Stat { id, path } => {
+            let (grant, dir) = open(id)?;
+            check_external(&identity.project, &grant.folder)?;
+            if !valid_segment(&path) {
+                return Err("Choose a file directly inside the mounted folder.".into());
+            }
+            let metadata = dir.symlink_metadata(&path).map_err(error)?;
+            if !metadata.is_file() {
+                return Err("Select a regular mounted file.".into());
+            }
+            file_info(&path, &metadata)
+        }
         Action::Read { id, path } => {
             let (_, root) = open(id)?;
             Ok(json!(
@@ -554,6 +645,9 @@ mod tests {
         let mut stored = grants(&grants_file).unwrap();
         let entry = stored.pop().unwrap();
         assert!(entry.belongs_to(&identity));
+        assert!(check_external(&identity.project, &folder).is_ok());
+        assert!(check_external(&identity.project, &identity.project.join("inside")).is_err());
+        assert!(check_external(&identity.project, &base).is_err());
         assert!(!entry.belongs_to(&Identity {
             sha256: digest(b"new release"),
             ..identity.clone()
@@ -565,7 +659,12 @@ mod tests {
         let dir = open_root(&folder).unwrap();
         write(&dir, "example.txt", b"content").unwrap();
         assert_eq!(read(&dir, "example.txt", FILE_LIMIT).unwrap(), b"content");
+        let before = file_info("example.txt", &dir.symlink_metadata("example.txt").unwrap()).unwrap();
+        assert_eq!(before["path"], "example.txt");
+        assert_eq!(before["size"], 7);
         write(&dir, "example.txt", b"replacement").unwrap();
+        let after = file_info("example.txt", &dir.symlink_metadata("example.txt").unwrap()).unwrap();
+        assert_ne!(before["stamp"], after["stamp"]);
         assert_eq!(
             read(&dir, "example.txt", FILE_LIMIT).unwrap(),
             b"replacement"

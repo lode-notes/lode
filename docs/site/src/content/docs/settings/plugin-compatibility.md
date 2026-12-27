@@ -27,7 +27,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Sandboxed attachment viewers, including mobile | `vault:read` and `attachments:read` |
 | Indexed attachment paths for a trusted plugin’s file picker | `app:trusted` and `attachments:read` |
 | Custom project trash restore destinations and restart-resumable jobs | the corresponding file grants or `process:run` |
-| Revocable saved external folders with read or read-write access | Desktop with `app:trusted` |
+| Revocable saved external folders with read or read-write access, and file stamps for polling folders outside the project | Desktop with `app:trusted` |
 | Multiple releases per catalog and coordinated update plans across catalogs | Catalog format 2 for multiple releases |
 | Pane and tab management, project and file windows, searchable suggestion dialogs, scoped hotkeys, and file-tree badges and drop targets | Desktop with `app:trusted` |
 | Nestable namespaced Markdown blocks with Markdown or literal bodies | `editor:extensions` |

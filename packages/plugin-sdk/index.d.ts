@@ -634,6 +634,10 @@ export interface PluginSavedMountInfo {
 
 export interface PluginSavedMount extends PluginSavedMountInfo {
   list(folder?: string, offset?: number, limit?: number): ReturnType<PluginExternalMount['list']>;
+  /** List regular files directly in a mount outside the project, with size and modification stamps. */
+  listFiles?(offset?: number, limit?: number): Promise<{ files: readonly PluginProjectFile[]; nextOffset: number | null }>;
+  /** Get the current stamp of a regular file directly in a mount outside the project. */
+  stat?(path: string): Promise<PluginProjectFile>;
   read(path: string): Promise<Uint8Array>;
   write(path: string, data: Uint8Array): Promise<void>;
   close(): void;
@@ -641,7 +645,7 @@ export interface PluginSavedMount extends PluginSavedMountInfo {
 
 export interface PluginSavedMounts {
   /** Opens a native folder picker. The default grant is read-only. */
-  request(access?: PluginSavedMountInfo['access']): Promise<PluginSavedMountInfo | null>;
+  request(access?: PluginSavedMountInfo['access'], options?: { outsideProject?: boolean }): Promise<PluginSavedMountInfo | null>;
   list(): Promise<readonly PluginSavedMountInfo[]>;
   open(id: string): Promise<PluginSavedMount>;
 }

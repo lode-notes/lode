@@ -373,6 +373,8 @@ The profile stores queued work across restarts. Dispatch runs while the matching
 
 Use `TrustedPluginContextV15` from a trusted desktop entry point. `api.files.mounts.request()` opens a native consent prompt and folder picker. It requests read access by default. Pass `"read-write"` for a workflow that writes files. The result contains an opaque grant ID. Use `mounts.list()` to find grants for this project and exact release, then `mounts.open(id)` to obtain a handle. Use `list(folder, offset, limit)` for pages of up to 200 entries and `read(path)` or `write(path, bytes)` for files up to 16 MiB. Close the handle when finished. The app closes handles when the trusted plugin unloads.
 
+To poll a folder outside the project, call `request('read', { outsideProject: true })`. Compatible desktop builds expose `mount.listFiles(offset, limit)` and `mount.stat(path)` for regular files immediately inside such mounts. Use the returned `nextOffset` until it is `null`. Compare `stamp` across polls and recheck it around reads to detect edits. These methods do not follow symlinks or provide native watch events.
+
 Saved mount paths are relative to the selected folder. Lode checks the project, release, physical directory identity, and access mode on each request. Users can revoke grants for any release under **Installed → Project access → Saved external folders**. The `files.mount()` picker continues to provide session mounts with native watch support.
 
 ### Porting existing plugins

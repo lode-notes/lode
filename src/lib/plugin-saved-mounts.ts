@@ -11,9 +11,9 @@ export function savedPluginMounts(token: string, active: () => boolean, dispose:
   };
   const list = () => call<PluginSavedMountInfo[]>({ type: 'grants' });
   return {
-    request(access = 'read') {
+    request(access = 'read', options) {
       if (access !== 'read' && access !== 'read-write') throw new Error('Choose read or read-write mount access.');
-      return call({ type: 'request', write: access === 'read-write' });
+      return call({ type: 'request', write: access === 'read-write', outside_project: options?.outsideProject ?? false });
     },
     list,
     async open(id) {
@@ -26,6 +26,14 @@ export function savedPluginMounts(token: string, active: () => boolean, dispose:
         async list(path = '', offset = 0, limit = 100) {
           check();
           return call({ type: 'entries', id, path, offset, limit });
+        },
+        async listFiles(offset = 0, limit = 100) {
+          check();
+          return call({ type: 'files', id, offset, limit });
+        },
+        async stat(path) {
+          check();
+          return call({ type: 'stat', id, path });
         },
         async read(path) {
           check();
