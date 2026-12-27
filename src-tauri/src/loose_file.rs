@@ -60,11 +60,23 @@ fn is_markdown(extension: &str) -> bool {
     matches!(extension, "md" | "markdown")
 }
 
-fn is_text(extension: &str) -> bool {
+fn is_editable_text(extension: &str) -> bool {
     is_markdown(extension)
         || matches!(
             extension,
             "txt" | "csv" | "tsv" | "json" | "yaml" | "yml" | "log" | "ini" | "toml"
+        )
+}
+
+// Keep the loose-file preview allowlist aligned with text-preview.ts.
+fn is_text(extension: &str) -> bool {
+    is_editable_text(extension)
+        || matches!(
+            extension,
+            "text" | "properties" | "cfg" | "conf" | "xml" | "html" | "htm" | "xhtml"
+                | "css" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx"
+                | "py" | "rs" | "sh" | "bash" | "zsh" | "sql" | "c" | "h" | "cpp" | "cc"
+                | "hpp" | "java" | "cs" | "go" | "rb"
         )
 }
 
@@ -162,6 +174,14 @@ mod tests {
         let (opened, path) = readable_file(&note).unwrap();
         assert!(matches!(opened.preview, Preview::Markdown { text: actual } if actual == text));
         assert_eq!(path, dunce::canonicalize(&note).unwrap());
+
+        let source = dir.path().join("main.RS");
+        std::fs::write(&source, "fn main() {}").unwrap();
+        assert!(matches!(
+            readable_file(&source).unwrap().0.preview,
+            Preview::Text { text } if text == "fn main() {}"
+        ));
+        assert!(!is_editable_text(&extension(&source)));
 
         let binary = dir.path().join("binary.txt");
         std::fs::write(&binary, [0xff]).unwrap();
@@ -386,7 +406,7 @@ pub async fn save_loose_file(
             .get(window.label())
             .and_then(|files| files.open.clone())
             .ok_or_else(|| "Open the loose file first.".to_owned())?;
-        if !is_text(&extension(&path)) {
+        if !is_editable_text(&extension(&path)) {
             return Err("This file cannot be edited in Lode.".to_owned().into());
         }
         save_text(&path, &previous, &text, Some(TEXT_LIMIT), || {}).map(|outside| outside.is_none())

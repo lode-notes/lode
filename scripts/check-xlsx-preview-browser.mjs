@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 import { utils, write } from 'xlsx';
 
-test('XLSX attachments render a bounded grid with access to every row and column', { timeout: 90_000 }, async () => {
+test('workbook and text previews render through the project and loose-file viewers', { timeout: 120_000 }, async () => {
   const workbook = utils.book_new();
   const sheet = utils.aoa_to_sheet(Array.from({ length: 20_000 }, (_, index) => [`Item ${index + 1}`]));
   sheet.B1 = { t: 'n', v: 42, f: '6*7' };
@@ -16,7 +16,9 @@ test('XLSX attachments render a bounded grid with access to every row and column
   utils.book_append_sheet(workbook, utils.aoa_to_sheet([]), 'Empty');
   const bytes = write(workbook, { type: 'buffer', bookType: 'xlsx', compression: true }).toString('base64');
   const outDir = process.env.LODE_TEST_XLSX_DIST;
-  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } }) : await createServer({ server: { port: 0 } });
+  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } }) : await createServer({
+    server: { port: 4182, strictPort: false, hmr: false, watch: null },
+  });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -30,24 +32,51 @@ test('XLSX attachments render a bounded grid with access to every row and column
     await page.addInitScript((content) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Workbook preview';
+      const encode = (text) => new TextEncoder().encode(text);
+      const inventory = '\ufeffsku,name,expression\r\n00123,"Café, large",=1+2\r\n';
       const files = new Map([
-        [root + '/00 Readme.md', new TextEncoder().encode('# Readme\n\n[[Workbook.XLSX]]\n')],
+        [root + '/00 Readme.md', encode('# Readme\n\n[[Workbook.XLSX]]\n')],
         [root + '/Workbook.XLSX', Uint8Array.from(atob(content), (char) => char.charCodeAt(0))],
         [root + '/Broken.xlsx', new Uint8Array([0x50, 0x4b, 0x03, 0x04])],
+        [root + '/inventory.csv', encode(inventory + '00456,Other,TRUE\r\n'.repeat(100))],
+        [root + '/table.tsv', encode('id\tvalue\n00008\t"one\ntwo"\t')],
+        [root + '/settings.yaml', encode('settings:\n  # retain this comment\n  rows: 00123\n')],
+        [root + '/settings.json', encode('{\n  "settings": {\n    "rows": 123\n  }\n}\n')],
+        [root + '/app.log', encode('unfamiliar message\n2026-12-27T12:00:00Z ERROR something failed\n[WARN] try again\n')],
+        [root + '/config.toml', encode('[theme]\nname = "default"\n')],
+        [root + '/invalid.txt', new Uint8Array([0xff])],
       ]);
       const handles = new Map();
       let nextHandle = 0;
+      const callbacks = new Map();
+      let pending;
       const stat = (path) => ({ isFile: files.has(path), isDirectory: path === root, isSymlink: false,
         size: files.get(path)?.length ?? 0, mtime: '2026-01-01T00:00:00Z' });
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' } },
-        transformCallback: () => 1,
+        transformCallback: (callback) => {
+          const id = callbacks.size + 1;
+          callbacks.set(id, callback);
+          return id;
+        },
         invoke: async (command, args = {}) => {
           const { path, rid } = args;
           switch (command) {
             case 'select_project_folder': return root;
-            case 'plugin:event|listen': return 1;
+            case 'plugin:event|listen':
+              if (args.event === 'loose-file-requested') window.openLooseCsv = () => {
+                pending = { kind: 'text', name: 'loose.csv', text: inventory };
+                return callbacks.get(args.handler)({ payload: null });
+              };
+              return args.handler;
+            case 'loose_file':
+              if (args.request.action === 'launch') {
+                const next = pending;
+                pending = undefined;
+                return next;
+              }
+              return null;
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:fs|read_dir': return path === root ? [...files.keys()].map((file) => ({ ...stat(file), name: file.slice(root.length + 1) })) : [];
             case 'plugin:fs|exists': return path === root || files.has(path);
@@ -72,7 +101,7 @@ test('XLSX attachments render a bounded grid with access to every row and column
       };
     }, bytes);
 
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(server.resolvedUrls.local[0], { timeout: 45_000 });
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     const workbookFile = page.locator('button[data-tree-path="Workbook.XLSX"]');
@@ -120,6 +149,61 @@ test('XLSX attachments render a bounded grid with access to every row and column
     await grid.getByRole('cell', { name: 'Item 1', exact: true }).waitFor();
     await page.locator('button[data-tree-path="Broken.xlsx"]').click();
     await previewError.waitFor();
+
+    const open = (path) => page.locator(`button[data-tree-path="${path}"]`).click();
+    await open('inventory.csv');
+    const csv = page.getByRole('table', { name: 'inventory.csv' });
+    await csv.getByRole('columnheader', { name: 'sku', exact: true }).waitFor();
+    await csv.getByRole('cell', { name: '00123', exact: true }).waitFor();
+    await csv.getByRole('cell', { name: 'Café, large', exact: true }).waitFor();
+    await csv.getByRole('cell', { name: '=1+2', exact: true }).waitFor();
+    await csv.evaluate((node) => { node.parentElement.scrollTop = 1000; });
+    assert.ok(await csv.getByRole('columnheader', { name: 'sku', exact: true }).evaluate((cell) =>
+      Math.abs(cell.getBoundingClientRect().top - cell.closest('.worksheet-scroll').getBoundingClientRect().top) < 2));
+    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    const source = page.locator('.text-source .cm-content');
+    await source.getByText('00123,"Café, large",=1+2', { exact: true }).waitFor();
+    assert.equal(await source.getAttribute('contenteditable'), 'false');
+    await page.getByRole('button', { name: 'Grid', exact: true }).click();
+    await csv.getByRole('cell', { name: '00123', exact: true }).waitFor();
+
+    await open('table.tsv');
+    await page.getByRole('columnheader', { name: 'C', exact: true }).waitFor();
+    await page.getByRole('cell', { name: '00008', exact: true }).waitFor();
+    assert.equal(await page.getByRole('cell', { name: 'one two', exact: true }).getAttribute('title'), 'one\ntwo');
+    await open('settings.yaml');
+    await source.locator('span', { hasText: '# retain this comment' }).waitFor();
+    await page.locator('.cm-lineNumbers').getByText('2', { exact: true }).waitFor();
+    await page.locator('.cm-foldGutter [title="Fold line"]').first().click();
+    await source.locator('[aria-label="Folded section"]').waitFor();
+    await source.focus();
+    await page.keyboard.press('Control+f');
+    await page.getByRole('textbox', { name: 'Find', exact: true }).fill('retain');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await source.locator('.cm-searchMatch-selected', { hasText: 'retain' }).waitFor();
+
+    await open('settings.json');
+    await source.locator('span', { hasText: '"settings"' }).waitFor();
+    await page.locator('.cm-foldGutter [title="Fold line"]').first().click();
+    await source.locator('[aria-label="Folded section"]').waitFor();
+    await open('app.log');
+    await source.getByText('unfamiliar message', { exact: true }).waitFor();
+    await source.locator('.text-log-error', { hasText: 'ERROR' }).waitFor();
+    await source.locator('.text-log-warning', { hasText: 'WARN' }).waitFor();
+    await page.getByRole('checkbox', { name: 'Wrap lines' }).check();
+    assert.match(await page.locator('.text-source .cm-content').getAttribute('class'), /cm-lineWrapping/);
+    await open('config.toml');
+    await source.locator('span', { hasText: '"default"' }).waitFor();
+    await open('invalid.txt');
+    await page.getByRole('alert').getByText('This file is not UTF-8 text.').waitFor();
+    await page.getByRole('button', { name: 'Save a copy', exact: true }).waitFor();
+
+    await page.evaluate(() => window.openLooseCsv());
+    const loose = page.getByRole('dialog', { name: 'loose.csv' });
+    await loose.getByRole('cell', { name: '00123', exact: true }).waitFor();
+    await loose.getByRole('button', { name: 'Edit original', exact: true }).click();
+    await loose.getByRole('button', { name: 'Enable editing', exact: true }).click();
+    await loose.getByRole('textbox', { name: 'File contents', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

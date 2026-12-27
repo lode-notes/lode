@@ -8,6 +8,7 @@
   import { renderMarkdownMarkup } from '../lib/markdown';
   import { portableProjectPath } from '../lib/paths';
   import { emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
+  import { decodePreviewText, isEditableLooseText, isTextPreview, textPreviewByteLimit } from '../lib/text-preview';
   import { diskText, editorText, message, type Workspace } from '../lib/workspace.svelte';
 
   type LooseFile = { path?: string; name: string } & (
@@ -34,6 +35,7 @@
   let launchPending = false;
   let startup: Promise<unknown> = Promise.resolve();
   const original = $derived(file?.kind === 'text' || file?.kind === 'markdown' ? file.text : undefined);
+  const canEdit = $derived(file?.kind === 'markdown' || (file?.kind === 'text' && isEditableLooseText(file.name)));
   const dirty = $derived(original !== undefined && draft !== editorText(original));
   const folders = $derived(model.entries.filter(({ kind, path }) => kind === 'folder' && portableProjectPath(path))
     .map(({ path }) => path).sort((a, b) => a.localeCompare(b)));
@@ -116,15 +118,10 @@
     const name = selected.name;
     const unsupported: LooseFile = { name, kind: 'external' };
     const markdown = /\.(md|markdown)$/i.test(name);
-    if (markdown || /\.(txt|csv|tsv|json|ya?ml|log|ini|toml)$/i.test(name)) {
-      if (selected.size > 2 * 1024 * 1024) return unsupported;
-      const bytes = await selected.arrayBuffer();
-      try {
-        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-        return text.includes('\0') ? unsupported : { name, kind: markdown ? 'markdown' : 'text', text };
-      } catch {
-        return unsupported;
-      }
+    if (markdown || isTextPreview(name)) {
+      if (selected.size > textPreviewByteLimit) return unsupported;
+      const text = decodePreviewText(await selected.arrayBuffer());
+      return text === undefined ? unsupported : { name, kind: markdown ? 'markdown' : 'text', text };
     }
     if (selected.size > 16 * 1024 * 1024 || !/\.(jpe?g|png|webp|gif)$/i.test(name)) return unsupported;
     const bytes = await selected.arrayBuffer();
@@ -273,13 +270,19 @@
     {/if}
   </header>
   {#if file}
-    <section class="loose-file-content">
+    <section class="loose-file-content" class:text-preview={file.kind === 'text' && !editing}>
       {#if editing}
         <textarea aria-label={t('File contents')} bind:value={draft} readonly={busy} spellcheck="false" dir="auto"></textarea>
       {:else if file.kind === 'markdown'}
         <article class="markdown-body" data-lode-part="markdown" dir="auto">{@html preview}</article>
       {:else if file.kind === 'text'}
-        <pre dir="auto">{draft}</pre>
+        {#await import('./TextFileViewer.svelte')}
+          <p role="status">{t('Opening text preview…')}</p>
+        {:then { default: TextFileViewer }}
+          {#key file}<TextFileViewer name={file.name} text={file.text} />{/key}
+        {:catch}
+          <pre dir="auto">{draft}</pre>
+        {/await}
       {:else if file.kind === 'image'}
         <img src={file.url} alt={file.name} onerror={() => error = t('This image could not be previewed.')} />
       {:else}
@@ -316,7 +319,7 @@
       {#if editing}
         <button class="primary" disabled={busy || !dirty || changedOutside} onclick={save}>{t('Save original')}</button>
         <button class="secondary" disabled={busy} onclick={() => load('reload')}>{t('Reload from disk')}</button>
-      {:else if !mobile && original !== undefined && !confirming}
+      {:else if !mobile && canEdit && !confirming}
         <button class="secondary" disabled={busy} onclick={() => skipConfirmation ? enableEditing() : confirming = true}>{t('Edit original')}</button>
       {/if}
       {#if file.kind === 'markdown' && !importing}
@@ -329,7 +332,7 @@
       {#if !mobile && !editing}
         <button class={file.kind === 'external' ? 'primary' : 'secondary'} disabled={busy} onclick={openDefault}>{t('Open in default app')}</button>
       {/if}
-      {#if !mobile && skipConfirmation && original !== undefined}
+      {#if !mobile && skipConfirmation && canEdit}
         <button class="secondary" disabled={busy} onclick={() => {
           localStorage.removeItem(skipConfirmationKey);
           skipConfirmation = false;
@@ -347,6 +350,7 @@
   }
   h2, p, pre { margin: 0; overflow-wrap: anywhere; }
   .loose-file-content { min-height: 8rem; overflow: auto; }
+  .loose-file-content.text-preview { display: flex; flex-direction: column; height: min(55dvh, 38rem); }
   img { display: block; max-width: 100%; max-height: 58vh; object-fit: contain; margin-inline: auto; }
   pre { white-space: pre-wrap; }
   textarea { display: block; width: 100%; height: min(50vh, 34rem); font: inherit; font-family: monospace; resize: vertical; }

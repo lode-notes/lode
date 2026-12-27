@@ -7,6 +7,7 @@
   import type { ContextAction } from '../lib/context-menu';
   import { fileName } from '../lib/paths';
   import type { PdfDestination } from '../lib/pdf-highlight';
+  import { decodePreviewText, isTextPreview, textPreviewByteLimit } from '../lib/text-preview';
   import { imageType, isPdf } from '../lib/vault';
   import type { DesktopVault } from '../lib/vault';
   import { searchMatchLabel } from '../lib/vault-search';
@@ -26,12 +27,16 @@
   let error = $state('');
   let actionError = $state('');
   let loading = $state(false);
+  let text = $state<string>();
+  let textLoading = $state(false);
+  let textError = $state('');
   let exportStatus = $state('');
   let pane = $state<HTMLDivElement>();
   let player = $state<HTMLMediaElement>();
   const media = $derived(mediaKind(path));
   const pdf = $derived(isPdf(path));
   const spreadsheet = $derived(/\.xlsx$/i.test(path));
+  const textPreview = $derived(isTextPreview(path));
   const canOpenSystemViewer = $derived(pdf && !mobileApp);
   const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
 
@@ -63,6 +68,25 @@
   $effect(() => { if (player) seek(player); });
 
   $effect(() => {
+    text = undefined;
+    textError = '';
+    textLoading = textPreview;
+    if (!textPreview) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void vault.readAttachmentWithin(path, textPreviewByteLimit, signal).then((bytes) => {
+      if (signal.aborted) return;
+      text = decodePreviewText(bytes);
+      if (text === undefined) textError = t('This file is not UTF-8 text.');
+    }).catch((failure) => {
+      if (!signal.aborted) textError = message(failure);
+    }).finally(() => {
+      if (!signal.aborted) textLoading = false;
+    });
+    return () => controller.abort();
+  });
+
+  $effect(() => {
     const file = path;
     const playable = media;
     const load = playable ? vault.media(file) : imageType(file) ? vault.image(file) : undefined;
@@ -90,7 +114,7 @@
   });
 </script>
 
-<div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet}
+<div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet} class:text-attachment={textPreview}
   bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
     <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
@@ -111,6 +135,20 @@
     {:catch}
       <p role="alert">{t('Could not load the spreadsheet viewer.')}</p>
     {/await}
+  {:else if textPreview}
+    {#if textLoading}
+      <p role="status">{t('Opening text preview…')}</p>
+    {:else if text !== undefined}
+      {#await import('./TextFileViewer.svelte')}
+        <p role="status">{t('Opening text preview…')}</p>
+      {:then { default: TextFileViewer }}
+        {#key path}<TextFileViewer name={fileName(path)} {text} />{/key}
+      {:catch}
+        <p role="alert">{t('Could not load the text viewer.')}</p>
+      {/await}
+    {:else if textError}
+      <div class="empty-state"><Paperclip size={30} /><h1>{fileName(path)}</h1><p role="alert">{textError}</p></div>
+    {/if}
   {:else if url && media}
     <div class="empty-state"><h1>{fileName(path)}</h1></div>
     {#if media === 'audio'}
@@ -139,6 +177,8 @@
 </div>
 
 <style>
+  .text-attachment { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .text-attachment .recovery-actions { align-self: center; }
   .search-passage { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   .search-passage strong { margin-inline-end: .4em; }
   mark { background: var(--highlight-mark, #e9b84e70); color: var(--text); }
