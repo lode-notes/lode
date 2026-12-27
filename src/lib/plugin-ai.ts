@@ -65,6 +65,7 @@ type ChatContext = {
   active(): boolean;
   copy(text: string): Promise<void>;
   insert?: (text: string, replaceSelection?: boolean) => boolean;
+  reviewInEditor?: (text: string) => boolean;
   save(title: string, text: string): Promise<boolean>;
   openNote(path: string, passage?: AiPassage): Promise<void>;
 };

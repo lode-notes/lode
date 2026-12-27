@@ -304,6 +304,7 @@ for (const mobile of [false, true]) {
                   return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
                 }
                 if (args.ask.question === 'Cite the note and recording.') return 'The milestone is an interview [1]. It comes up in the recording [2]. Missing [3].';
+                if (args.ask.question === 'Rewrite this label on two lines.') return '@approved\nNext line';
                 return `Answer ${fixture.questions.length}`;
               case 'community_ai_cancel': {
                 const reject = pendingAi.get(args.request);
@@ -699,6 +700,49 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('alert').filter({ hasText: 'AI request cancelled.' }).waitFor();
         assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
         await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+        if (aiPackage.webview.includes('Review in editor')) {
+          await (await findCommand('Manage plugins')).click();
+          const official = page.getByRole('dialog', { name: 'Official plugins' });
+          await official.getByRole('button', { name: /^Installed/ }).click();
+          await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
+          await official.getByRole('button', { name: 'Settings for Lode AI' }).click();
+          const reviewMode = official.getByLabel('Replacement review');
+          assert.equal(await reviewMode.inputValue(), 'side-by-side');
+          await reviewMode.selectOption('inline');
+          await official.getByRole('button', { name: 'Close dialog' }).click();
+
+          const readMarkdown = () => editor.evaluate((content) =>
+            window.fixture.api.codeMirror.view.EditorView.findFromDOM(content.closest('.cm-editor')).state.doc.toString());
+          const original = await readMarkdown();
+          for (const action of ['Discard', 'Accept', 'Move selection']) {
+            await launch.click();
+            assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
+            await question.fill('Rewrite this label on two lines.');
+            await send.click();
+            await dialog.getByRole('button', { name: 'Review in editor' }).click();
+            await dialog.waitFor({ state: 'hidden' });
+            const actions = editor.getByRole('group', { name: 'Review AI replacement' });
+            await actions.waitFor();
+            assert.equal(await readMarkdown(), original);
+            assert.equal(await editor.locator('.cm-ai-removed').textContent(), 'review-');
+            assert.equal(await editor.locator('.cm-ai-added').textContent(), 'approved\nNext line');
+            if (action === 'Move selection') {
+              await page.keyboard.press('ArrowRight');
+            } else {
+              await page.keyboard.press('Tab');
+              if (action === 'Discard') await page.keyboard.press('Tab');
+              assert.equal(await actions.getByRole('button', { name: action }).evaluate((button) => document.activeElement === button), true);
+              await page.keyboard.press('Enter');
+            }
+            await actions.waitFor({ state: 'hidden' });
+            if (action === 'Accept') {
+              assert.equal(await readMarkdown(), original.replace('@review-', '@approved\nNext line'));
+              await page.keyboard.press('Control+z');
+            }
+            assert.equal(await readMarkdown(), original);
+          }
+        }
 
         await page.locator('[data-tree-path="Research"]').click({ button: 'right' });
         await page.getByRole('menuitem', { name: 'Ask AI about this folder…' }).click();

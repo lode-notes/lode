@@ -4,6 +4,7 @@ import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLin
 import type { DecorationSet, Tooltip, ViewUpdate } from '@codemirror/view';
 import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
+import { aiReview } from './editor-ai-review';
 import { mediaKind } from './attachments';
 import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import type { NoteFootnote } from './markdown';
@@ -435,6 +436,7 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void,
   footnoteLabel: FootnoteLabel, editEquation: EditEquation): DecorationSet {
   const { state, viewport } = view;
+  const focused = view.hasFocus || Boolean(state.field(aiReview, false));
   const doc = state.doc;
   const { end: headerEnd } = state.field(frontmatterBoundary);
   const colors = state.facet(liveHeadingColors)[0];
@@ -451,7 +453,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     if (!references.length || (label && !definition)) continue;
     number++;
     for (const { from, to } of references) {
-      if (to < viewport.from || from > viewport.to || (view.hasFocus && selectionTouches(state, from, to))) continue;
+      if (to < viewport.from || from > viewport.to || (focused && selectionTouches(state, from, to))) continue;
       const first = doc.lineAt(from);
       const widget = new FootnoteJump(number, footnoteLabel(number), definition?.from, from, false, text);
       add(Decoration.replace({ widget }), from, Math.min(to, first.to));
@@ -478,7 +480,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     if (name === 'Table') return false;
     const first = doc.lineAt(from);
     const last = doc.lineAt(to);
-    const active = view.hasFocus && selectionTouches(state, first.from, last.to);
+    const active = focused && selectionTouches(state, first.from, last.to);
     const heading = headingName.exec(name);
     if (heading) {
       const color = colors?.get(first.from);
@@ -511,7 +513,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'TextAttributes') {
       const suffix = node.getChild('TextAttributeSuffix')!;
       const label = node.getChild('TextAttributeLabel');
-      const attributesActive = label ? active : view.hasFocus && selectionTouches(state, from, to);
+      const attributesActive = label ? active : focused && selectionTouches(state, from, to);
       if (label) {
         const attributes = textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes;
         if (attributes) add(textAttributeMark(attributes), label.from, label.to);
@@ -524,7 +526,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const token = pluginInlineAt(source, rendering.rules);
       if (token) {
         const custom = token.markdown || rendering.serializers.some(({ kind, name }) => kind === 'inline' && name === token.name);
-        if (custom && (!view.hasFocus || !selectionTouches(state, from, to))) {
+        if (custom && (!focused || !selectionTouches(state, from, to))) {
           add(Decoration.replace({ widget: new RenderedInline(source, 'directive', hydrate, rendering, navigate) }), from, to);
         } else {
           const content = from + token.start;
@@ -553,7 +555,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const parent = node.parent;
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
         parent.from === from && parent.to === to;
-      if (!standaloneImage && (!view.hasFocus || !selectionTouches(state, from, to))) {
+      if (!standaloneImage && (!focused || !selectionTouches(state, from, to))) {
         add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), name === 'InlineMath' ? 'math' : 'asset', hydrate,
           defaultPluginRendering, undefined, name === 'InlineMath' && !state.readOnly ? editEquation : undefined) }), from, to);
       }
@@ -561,7 +563,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'WikiLink') {
       const match = wikiSyntax.exec(doc.sliceString(from, to));
       if (match) {
-        const linkActive = view.hasFocus && selectionTouches(state, from, to);
+        const linkActive = focused && selectionTouches(state, from, to);
         const label = match[3] === undefined ? from + 2 : to - 2 - match[3].length;
         add(linkMark(match[2].trim(), true), linkActive ? from : label, linkActive ? to : to - 2);
         if (!linkActive) { add(hide, from, label); add(hide, to - 2, to); }
@@ -572,7 +574,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const marks = node.getChildren('LinkMark');
       if (first.number !== last.number) return;
       const suffix = node.parent?.name === 'TextAttributes' ? node.parent.getChild('TextAttributeSuffix') : null;
-      const linkActive = view.hasFocus && selectionTouches(state, from, suffix?.to ?? to);
+      const linkActive = focused && selectionTouches(state, from, suffix?.to ?? to);
       const attributes = suffix ? textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes : undefined;
       if (attributes && marks.length >= 2) {
         const target = url ? doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') : undefined;
@@ -598,13 +600,13 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const list = item?.parent;
       const task = item?.getChild('Task')?.getChild('TaskMarker');
       if (task) {
-        if (!view.hasFocus || !selectionTouches(state, from, task.to)) {
+        if (!focused || !selectionTouches(state, from, task.to)) {
           const checked = /x/i.test(doc.sliceString(task.from, task.to));
           add(Decoration.replace({ widget: new TaskCheckbox(task.from + 1, checked, setTask) }), from, task.to);
         }
       } else if (item && list?.name === 'OrderedList') {
         const label = orderedItemLabel(doc, item, pattern, ordinals);
-        if (!label.explicit && view.hasFocus && selectionTouches(state, from, to)) return;
+        if (!label.explicit && focused && selectionTouches(state, from, to)) return;
         if (label.text !== doc.sliceString(from, to)) {
           add(Decoration.replace({ widget: new Glyph(label.text, true) }), from, to);
         }
@@ -802,6 +804,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         update.startState.field(footnoteState, false) !== update.state.field(footnoteState, false) ||
+        update.startState.field(aiReview, false) !== update.state.field(aiReview, false) ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         foldedRanges(update.startState) !== foldedRanges(update.state) || update.startState.readOnly !== update.state.readOnly ||
         update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
@@ -824,7 +827,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     const selection = state.selection.main.head;
     let selectedTable = tree.resolveInner(selection, -1);
     while (selectedTable.parent && selectedTable.name !== 'Table') selectedTable = selectedTable.parent;
-    const focused = state.field(focusState, false);
+    const focused = state.field(focusState, false) || Boolean(state.field(aiReview, false));
     const editingBlock = (from: number, to: number) =>
       (focused && selectionTouches(state, from, to)) ||
       (!state.readOnly && selectedTable.name === 'Table' && from <= selectedTable.from && selectedTable.to <= to);
@@ -895,6 +898,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     create: renderBlocks,
     update(previous, transaction) {
       return transaction.docChanged || transaction.selection || transaction.effects.some((effect) => effect.is(focusEffect)) ||
+        transaction.startState.field(aiReview, false) !== transaction.state.field(aiReview, false) ||
         syntaxTree(transaction.startState) !== syntaxTree(transaction.state) || transaction.startState.readOnly !== transaction.state.readOnly
         || transaction.startState.facet(livePluginMarkdown) !== transaction.state.facet(livePluginMarkdown)
         || transaction.startState.facet(liveListPattern) !== transaction.state.facet(liveListPattern)

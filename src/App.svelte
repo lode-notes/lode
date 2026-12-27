@@ -7012,6 +7012,8 @@
       const ui = await loadLodeAiUi(uiPlugin, abort.signal);
       if (!active() || !uiActive() || currentModal) return;
       const paths = new Set(model.notes.map((entry) => entry.path).filter((candidate) => !folder || pathInFolder(candidate, folder)));
+      const canEditHere = () => uiActive() && !model.busy && !settingsTransferBusy && view !== 'read'
+        && activePath === path && activeEditor === editor;
       void openTrustedModal({ title: folder ? 'Ask AI about this folder' : 'Ask AI', mount(root, { signal: dialogSignal, close }) {
         const check = () => {
           dialogSignal.throwIfAborted();
@@ -7070,8 +7072,13 @@
           }),
           copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
           insert: editor && cursor ? (text, replaceSelection) => {
-            if (!uiActive() || model.busy || activePath !== path || activeEditor !== editor
-              || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
+            if (!canEditHere() || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
+            close();
+            editor.focus();
+            return true;
+          } : undefined,
+          reviewInEditor: editor && cursor && selection ? (text) => {
+            if (!canEditHere() || !editor.reviewAiResult(cursor, text, canEditHere)) return false;
             close();
             editor.focus();
             return true;

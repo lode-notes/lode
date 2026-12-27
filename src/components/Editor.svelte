@@ -17,6 +17,7 @@
   import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import type { ViewUpdate } from '@codemirror/view';
   import { markdownSnapshot } from '../lib/editor-text';
+  import { clearAiReview, showAiReview } from '../lib/editor-ai-review';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
@@ -210,7 +211,10 @@
   let pasteRequest = 0;
   let lastPaste: { doc: EditorState['doc']; options: PasteOptions } | undefined;
   $effect(() => {
-    if (editor && (readonly || fileChangePending)) pasteMenu.dismiss(editor);
+    if (editor && (readonly || fileChangePending)) {
+      pasteMenu.dismiss(editor);
+      clearAiReview(editor);
+    }
   });
   let tablePasteDialog: HTMLDialogElement;
   let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste> }>();
@@ -735,13 +739,23 @@
 
   export function insertAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string, replaceSelection = false) {
     const view = editor;
-    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.doc !== target.document) return false;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly ||
+      view.compositionStarted || view.state.doc !== target.document) return false;
     if (replaceSelection && target.from === target.to) return false;
     const from = replaceSelection ? target.from : target.to;
     const insert = view.state.toText(markdown);
     view.dispatch({ changes: { from, to: target.to, insert }, selection: { anchor: from + insert.length },
       annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.ai' });
     return true;
+  }
+
+  export function reviewAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string, active: () => boolean) {
+    const view = editor;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly ||
+      view.compositionStarted || view.state.doc !== target.document || target.from === target.to) return false;
+    return showAiReview(view, target.from, target.to, view.state.toText(markdown).toString(), () => {
+      if (active() && editor === view) insertAiResult(target, markdown, true);
+    });
   }
 
   export function setTask(source: string, offset: number, checked: boolean) {
