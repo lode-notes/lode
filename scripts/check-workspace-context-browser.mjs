@@ -47,6 +47,41 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('folder previews show direct notes, refresh after save, and open notes', { timeout: 60000 }, () => withApp(async (page) => {
+  const toggle = page.getByRole('button', { name: 'Folder previews', exact: true });
+  const previews = page.getByRole('region', { name: 'Folder previews' });
+  const files = page.getByRole('navigation', { name: 'Project files' });
+  await previews.waitFor({ state: 'hidden' });
+  await toggle.click();
+  await previews.getByText('Root needle.', { exact: true }).waitFor();
+  const [tree, list] = await Promise.all([files.boundingBox(), previews.boundingBox()]);
+  assert.ok(list.x >= tree.x + tree.width, 'Preview list should sit beside Files on a wide window');
+  await previews.getByRole('button', { name: /Start here/ }).waitFor();
+  assert.equal(await previews.getByRole('button').count(), 1);
+
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.press('Control+a');
+  await page.keyboard.insertText('Saved preview text.');
+  await editor.press('Control+s');
+  await previews.getByText('Saved preview text.').waitFor();
+  await previews.locator('time[datetime]').waitFor();
+
+  await files.locator('[data-tree-path="Writing"]').click();
+  await previews.getByText('Folder needle.').waitFor();
+  assert.equal(await previews.getByRole('button').count(), 2);
+  assert.equal(await previews.getByText('status: Draft').count(), 0);
+  await previews.getByRole('button', { name: /^Guide/ }).click();
+  await page.getByRole('tab', { name: 'Guide', exact: true, selected: true }).waitFor();
+  await toggle.click();
+  await previews.waitFor({ state: 'hidden' });
+}, () => {
+  localStorage.setItem('lode.sample-project.v1', JSON.stringify([
+    { id: 'Start here.md', path: 'Start here.md', kind: 'note', markdown: 'Root needle.' },
+    { id: 'Writing/Paste to Markdown.md', path: 'Writing/Guide.md', kind: 'note', markdown: '---\nstatus: Draft\n---\nFolder needle.' },
+    { id: 'Daily notes.md', path: 'Archive/Daily notes.md', kind: 'note', markdown: 'Archive needle.' },
+  ]));
+}));
+
 test('workspace tools show action names and current shortcuts on hover and keyboard focus', { timeout: 60000 }, () => withApp(async (page) => {
   const rail = page.getByRole('navigation', { name: 'Workspace tools' });
   const palette = rail.getByRole('button', { name: 'Command palette', exact: true });

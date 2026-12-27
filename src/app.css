@@ -190,6 +190,11 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .tree-branch::after {
   content: ''; position: absolute; inset-block: 2px; inset-inline-start: var(--branch-line-start);
   border-inline-start: 1px solid color-mix(in srgb, var(--muted) 26%, transparent); pointer-events: none;
+.files-browser { display: contents; }
+.files-browser.with-previews { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.files-browser.with-previews > #folder-previews { border-block-start: 1px solid var(--line); }
+.files-browser.previews-beside { grid-template-columns: minmax(0, 1fr) var(--folder-preview-width); grid-template-rows: minmax(0, 1fr); }
+.files-browser.previews-beside > #folder-previews { border-block-start: 0; border-inline-start: 1px solid var(--line); }
 }
 .vault-tree-branch {
   --branch-line-start: calc(13 * var(--lode-ui-unit) + var(--branch-depth) * var(--tree-indent));

@@ -173,6 +173,7 @@
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import EmojiPicker from './components/EmojiPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
+  import FolderPreviews from './components/FolderPreviews.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
     PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions, TrustedPluginContextV15 } from '@lode/plugin-sdk';
   import { Workspace, editorText, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
@@ -798,6 +799,7 @@
   let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
   const rememberedOcr = desktop ? loadPdfOcr() : undefined;
+  let folderPreview = $state.raw<{ vault: typeof model.vault; path: string }>();
   let pdfOcr = $state<PdfOcrOptions | undefined>(rememberedOcr);
   $effect(() => {
     if (layout.explorerTab === 'search') attachmentSearchProject = model.vault;
@@ -920,7 +922,13 @@
   const railSpace = $derived(!singlePane && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
   const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
-  const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${widths[id]}px`).join(' ')}`);
+  const previewOpen = $derived(layout.explorerTab === 'files' && folderPreview !== undefined && folderPreview.vault === model.vault);
+  const previewColumn = 220;
+  const previewWidth = $derived(previewOpen && !compact && (autoExplorer
+    || viewportWidth - railSpace - widths.explorer - (order.some((id) => id === 'details') ? widths.details : 0) >= 364 + previewColumn)
+    ? previewColumn : 0);
+  const explorerWidth = $derived(widths.explorer + previewWidth);
+  const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${id === 'explorer' ? explorerWidth : widths[id]}px`).join(' ')}`);
   const documentStart = $derived(railSpace + order.slice(0, documentDockIndex)
     .reduce((offset, id) => offset + (id === 'document' ? 0 : widths[id]), 0));
   const activeItem = $derived(pane.active);
@@ -1616,6 +1624,8 @@
   const existingWorkspace = $derived(vaultWorkspaces.find(({ name }) => name.toLowerCase() === workspaceName.trim().toLowerCase()));
   const projectBookmarks = $derived(bookmarks.filter((bookmark) => bookmark.vault === vaultKey));
   const currentBookmarks = $derived(projectBookmarks.filter((bookmark): bookmark is Bookmark => bookmark.kind !== 'group'));
+  const previewFolder = $derived(previewOpen && visibleTree.some(({ path, kind }) => kind === 'folder' && path === folderPreview?.path)
+    ? folderPreview!.path : '');
   const bookmarkIds = $derived(new Set(currentBookmarks.map(bookmarkId)));
   const bookmarkedSections = $derived(new Set(currentBookmarks.flatMap((bookmark) =>
     bookmark.kind === 'heading' && bookmark.path === activePath ? [bookmark.section] : [])));
@@ -3635,7 +3645,7 @@
   }
 
   function treeRootContextMenu(event: MouseEvent) {
-    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderSortMenu(''), ...fileInfoActions('', true)],
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderPreviewAction(''), folderSortMenu(''), ...fileInfoActions('', true)],
       terminalHereActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
@@ -3665,7 +3675,8 @@
       sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries), selectedFiles.size === 1 ? terminal : []], path);
       return;
     }
-    const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }, fileBookmarkAction(path, 'folder')]
+    const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle },
+      folderPreviewAction(path), fileBookmarkAction(path, 'folder')]
       : [{ label: t('Open'), run: () => selectFromTree(entry) },
         { label: t('Open in other pane'), run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
     if (folder && folderNotes && !selectionCheckboxes) {
@@ -3881,6 +3892,14 @@
     modalError = '';
     try { favoriteVaults = toggleFavoriteVault(root); }
     catch (error) { modalError = `Could not save project favorites. ${message(error)}`; }
+  function showFolderPreview(path: string) {
+    folderPreview = { vault: model.vault, path };
+  }
+
+  function folderPreviewAction(path: string): ContextAction {
+    return { label: t('Preview notes in folder'), run: () => showFolderPreview(path) };
+  }
+
   }
 
   function openRecentProjectActions(event: MouseEvent, project: DesktopVault) {
@@ -9105,6 +9124,7 @@
                 disabled={workspaceBusy || settingsTransferBusy}
                 onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
                   : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
+    if (previewOpen) showFolderPreview(entry.path);
                 {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
               </button>
             {/each}
@@ -9178,7 +9198,7 @@
       class:editor-edge={editorEdgeDocks.includes('explorer')}
       class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('explorer')}
       class:revealed={explorer || menuRequest?.surface === 'explorer'} class:edge-top={sharedAutoEdge}
-      style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label={t('Project sidebar')}
+       style:--dock-width={`${compact ? 290 : layout.panels.explorer.width + previewWidth}px`} aria-label={t('Project sidebar')}
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
       {#if !desktop || model.vault}
@@ -9229,13 +9249,23 @@
               <button class="icon-button small" title={t('Clear selection')} aria-label={t('Clear selection')} disabled={workspaceBusy} onclick={() => changeTreeSelection()}><X size={15} /></button>
             </div>
           {/if}
-          {#key vaultKey}
-            <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
-              contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
-               {folderSorting} {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
-              badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
-               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} onreorder={reorderTreeEntry} />
-          {/key}
+          <div class="files-browser" class:with-previews={previewOpen} class:previews-beside={previewWidth > 0} style:--folder-preview-width={`${previewWidth}px`}>
+            {#key vaultKey}
+              <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
+                contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
+                {folderSorting} {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
+                badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
+                onselect={selectFromTree} onfolder={previewOpen ? showFolderPreview : undefined}
+                oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} onreorder={reorderTreeEntry} />
+            {/key}
+            {#if previewOpen}
+              {#key previewFolder}
+                <FolderPreviews folder={previewFolder} rootName={projectName} entries={treeEntries} {model}
+                  sort={folderSorting.get(previewFolder)?.sort ?? treePreferences.sort} order={folderSorting.get(previewFolder)?.order}
+                  active={activeItem} disabled={workspaceBusy} onopen={selectFromTree} />
+              {/key}
+            {/if}
+          </div>
         </div>
         <div id="panel-search" class="sidebar-content" role="tabpanel"
           aria-labelledby={explorer ? 'tab-search' : undefined} aria-label={explorer ? undefined : explorerLabels.search} hidden={layout.explorerTab !== 'search'}>
@@ -9614,6 +9644,9 @@
                 <div class="sidebar-content">
                   {#if document}
                     {@const paneSections = document.outline ?? []}
+            <button type="button" class="icon-button small" aria-label={t('Folder previews')} data-tooltip={t('Folder previews')}
+              aria-pressed={previewOpen} aria-controls={previewOpen ? 'folder-previews' : undefined}
+              onclick={() => previewOpen ? folderPreview = undefined : showFolderPreview(parentPath(activeItem))}><Rows2 size={16} /></button>
                     <Outline sections={paneSections} source={layout.outlineWordCounts ? document.draftSnapshot : undefined} readonly
                       updating={document.outlineUpdating} selected={headingAtCursor(paneSections, ui.cursor)}
                       onjump={(section, headingIndex) => { if (!model.busy) jumpFromDocumentOutline(section, headingIndex, document, ui); }} />

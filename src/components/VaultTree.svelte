@@ -19,7 +19,7 @@
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
   let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, folderSorting, hiddenFolders, folderNotes, reveal = { path: '' },
-    badges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, oncontextmenu, onrootmenu, onmove, onreorder }: {
+    badges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, onfolder, oncontextmenu, onrootmenu, onmove, onreorder }: {
     entries: readonly VaultEntry[];
     active: string;
     rootName?: string;
@@ -41,6 +41,7 @@
     onselect: (entry: VaultEntry) => void;
     oncontextmenu?: (event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) => void;
     onrootmenu?: (event: MouseEvent) => void;
+    onfolder?: (path: string) => void;
     onmove?: (entry: VaultEntry, folder: string) => void;
     onreorder?: (source: string, target: string, after: boolean) => void;
   } = $props();
@@ -132,6 +133,11 @@
 
   function clickRow(event: MouseEvent, path: string, open: () => void) {
     const additive = event.ctrlKey || event.metaKey;
+  function browseFolder(path: string) {
+    toggleFolder(path);
+    onfolder?.(path);
+  }
+
     if (onselection && event.shiftKey) {
       const visible = [...tree.querySelectorAll<HTMLElement>('[data-tree-path]')].map((row) => row.dataset.treePath!);
       const end = visible.indexOf(path);
@@ -306,7 +312,7 @@
           data-drag-source={dragSource} data-drop-target={dropTarget} data-drop-position={dropPosition} data-revealed={revealed} data-selected={selected ? '' : undefined}
           data-active={current ? '' : undefined} class:current style:--depth={depth}>
           <button class="tree-folder-toggle" aria-expanded={open} aria-label={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: fileName(entry.path) })}
-            {disabled} onclick={(event) => checkboxes ? toggle() : clickRow(event, entry.path, toggle)} oncontextmenu={menu}>
+             {disabled} onclick={(event) => checkboxes ? toggle() : clickRow(event, entry.path, () => browseFolder(entry.path))} oncontextmenu={menu}>
             {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           </button>
           {#if note}
@@ -317,7 +323,7 @@
                 clearTimeout(folderNoteClick);
                 clickRow(event, entry.path, () => clickFolderNote(event, entry.path, note));
               }}
-              ondblclick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) toggle(); }} oncontextmenu={menu}>
+               ondblclick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) browseFolder(entry.path); }} oncontextmenu={menu}>
               {@render folderLabel(entry.path, open, note.path)}
             </button>
           {:else}
@@ -331,7 +337,7 @@
         <button class="tree-row" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget} style:--depth={depth} aria-expanded={open} title={entry.path} {disabled}
           data-drag-source={dragSource} data-drop-target={dropTarget} data-drop-position={dropPosition} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
           data-selected={selected ? '' : undefined} aria-pressed={selectedFiles ? selected : undefined}
-          onclick={(event) => clickRow(event, entry.path, toggle)} oncontextmenu={menu}>
+           onclick={(event) => clickRow(event, entry.path, () => browseFolder(entry.path))} oncontextmenu={menu}>
           {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           {@render folderLabel(entry.path, open)}
         </button>

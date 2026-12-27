@@ -162,8 +162,8 @@ export class NoteDocument {
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private draftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; result: Promise<NoteAnalysis>; running: boolean };
   private raw = $state('');
-  private savedDocument = Text.empty;
-  private get saved() { return markdownSnapshot(this.savedDocument); }
+  private savedDocument = $state.raw(Text.empty);
+  get saved() { return markdownSnapshot(this.savedDocument); }
   private timer?: ReturnType<typeof setTimeout>;
   private snapshotTimer?: ReturnType<typeof setTimeout>;
   private pendingSave?: Promise<void>;
@@ -1091,6 +1091,15 @@ export class Workspace {
     if (vault !== this.vault) return;
     return this.documents.get(path)?.draft ?? (signal ? this.index.get(path)?.source : undefined)
       ?? (vault ? (signal ? vault.readNoteWithin(path, 512 * 1024, signal) : vault.readNote(path)) : this.sampleText(path));
+  }
+
+  folderPreviewSource(path: string) {
+    return this.documents.get(path)?.saved ?? this.index.get(path)?.source;
+  }
+
+  folderPreviewStamp(path: string) {
+    void this.fileMetadataRevision;
+    if (this.vault) return this.readFileMetadata(this.vault, path);
   }
 
   indexedAttachmentPassages(path: string) {

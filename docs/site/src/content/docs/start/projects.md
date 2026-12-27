@@ -45,6 +45,10 @@ Run **Open containing folder note** from the command palette to open the folder 
 
 Folder notes appear on their folder rows in **Files**. To work with the Markdown file directly, use **Reveal folder note file** from the folder menu or switch on **Select files**.
 
+## Browse notes with folder previews
+
+Turn on **Folder previews** in the **Files** toolbar, or right-click a folder and choose **Preview notes in folder**. The list shows the notes directly in that folder, with a short excerpt and the last modified date when available. Click a note to open it. On narrow windows, previews appear below the file tree.
+
 ## Sort files by folder
 
 The **Sort files and folders** button sets the project default. Open a folder’s menu and choose **Sort this folder** to give its immediate children a different order. For example, sort a journal by **Date created (newest)** and a reference folder by **Name A–Z**. Choose **Use project sort** to restore the default for that folder. The project root has its own **Sort project root** menu.
