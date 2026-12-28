@@ -488,6 +488,45 @@ test('relationship graph arranges notes, connects a reference, and creates a lin
     await graph.waitFor({ state: 'hidden' });
   }));
 
+test('new attachments use per-note folders until the setting is switched off', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    const openProjectFiles = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
+    };
+    const pasteImage = async (name) => {
+      const editor = page.locator('.document-pane[data-active] .cm-content');
+      await editor.press('Control+End');
+      await editor.evaluate((element, name) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(new File(['image bytes'], name, { type: 'image/png' }));
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      }, name);
+    };
+    const perNote = page.getByRole('switch', { name: 'Use a subfolder for each note' });
+    const closeSettings = page.getByRole('button', { name: 'Close dialog' });
+
+    await openProjectFiles();
+    await page.getByLabel('Save new attachments').selectOption('shared');
+    assert.equal(await perNote.isChecked(), false);
+    await perNote.check();
+    await closeSettings.click();
+    await page.reload();
+    await openProject();
+
+    await pasteImage('Per note.png');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('Attachments/00%20Home/Per%20note.png'));
+    assert.notEqual(await read('Attachments/00 Home/Per note.png'), null);
+
+    await openProjectFiles();
+    await perNote.uncheck();
+    await closeSettings.click();
+    await pasteImage('Shared again.png');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('Attachments/Shared%20again.png'));
+    assert.notEqual(await read('Attachments/Shared again.png'), null);
+    assert.notEqual(await read('Attachments/00 Home/Per note.png'), null);
+  }));
+
 test('editor selection becomes linked notes through the command palette', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const editor = page.locator('.document-pane[data-active] .cm-content');

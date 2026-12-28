@@ -57,6 +57,8 @@ On desktop, use the [Ebook Reader official plugin](https://github.com/lode-notes
 
 In **Settings → Project files → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.
 
+Turn on **Use a subfolder for each note** to append `{note-name}` to the chosen location. With the shared `Attachments` folder, `Meeting notes.md` saves new files in `Attachments/Meeting notes/`. If two notes have the same filename, they share that subfolder when using the same base location. If the filename without `.md` can’t be used as a portable folder name, Lode uses the chosen location directly. Turning the setting off or renaming a note does not move existing attachments.
+
 ## Find missing or duplicate attachments
 
 Run **Attachment inspector → Check now** to find broken embeds, byte-identical images, and files with no resolved links from scanned notes. Click a result to open the note or file. The offline scan is read-only. Each project defaults to **Manual only**. Schedule scans from one minute to one hour while it is open.

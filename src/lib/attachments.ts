@@ -1,23 +1,28 @@
 import { timestampedName } from './journal';
-import { fileName, isReservedFileName, parentPath, safeRelative } from './paths';
+import { fileName, isReservedFileName, noteTitle, parentPath, portableProjectPath, safeRelative } from './paths';
 
-export type AttachmentLocation = { mode: 'note' | 'subfolder' } | { mode: 'shared'; folder: string };
+export type AttachmentLocation = ({ mode: 'note' | 'subfolder' } | { mode: 'shared'; folder: string }) & {
+  perNote?: boolean;
+};
 export type AttachmentInput = { file: File; name: string };
 export const attachmentDragType = 'application/x-lode-attachment';
 
 export function normalizeAttachmentLocation(value: unknown): AttachmentLocation {
-  const location = value as { mode?: unknown; folder?: unknown } | null;
+  const location = value as { mode?: unknown; folder?: unknown; perNote?: unknown } | null;
+  const perNote = location?.perNote === true ? { perNote: true } : {};
   if (location?.mode === 'shared' && typeof location.folder === 'string' && safeRelative(location.folder)) {
-    return { mode: 'shared', folder: location.folder };
+    return { mode: 'shared', folder: location.folder, ...perNote };
   }
-  return { mode: location?.mode === 'subfolder' ? 'subfolder' : 'note' };
+  return { mode: location?.mode === 'subfolder' ? 'subfolder' : 'note', ...perNote };
 }
 
 export function attachmentFolder(note: string, location: AttachmentLocation) {
-  if (location.mode === 'shared') return location.folder;
   const parent = parentPath(note);
-  if (location.mode === 'note') return parent;
-  return parent ? `${parent}/Attachments` : 'Attachments';
+  const folder = location.mode === 'shared' ? location.folder
+    : location.mode === 'subfolder' ? (parent ? `${parent}/Attachments` : 'Attachments') : parent;
+  if (!location.perNote) return folder;
+  const name = noteTitle(note);
+  return portableProjectPath(name) ? (folder ? `${folder}/${name}` : name) : folder;
 }
 
 export function attachmentName(input: string) {

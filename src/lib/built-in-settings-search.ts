@@ -92,6 +92,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'project-files', label: t('Automatically create folder notes'), target: 'create-folder-notes' },
     ...(options.project ? [
       { page: 'project-files', label: t('Save new attachments'), target: 'attachment-location' },
+      { page: 'project-files', label: t('Use a subfolder for each note'), target: 'attachment-per-note' },
       { page: 'project-files', label: t('Attachment inspector'), target: 'open-attachment-inspector' },
     ] as const : []),
     { page: 'advanced', label: t('Keep snapshots for (days)'), target: 'settings-snapshot-retention', description: t('Backups') },
