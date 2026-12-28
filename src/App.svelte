@@ -74,6 +74,7 @@
   import { utf8Size } from './lib/text-cleanup';
   import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
+  import ReadingTrail from './components/ReadingTrail.svelte';
   import RecoveryPreview from './components/RecoveryPreview.svelte';
   import SlidePresentation from './components/SlidePresentation.svelte';
   import GuidedTour from './components/GuidedTour.svelte';
@@ -474,6 +475,7 @@
     readonly id: string;
     readonly workspaceId = String(nextPaneId++);
     heading = $state<HeadingJump>();
+    slidingNotes = $state(false);
     attachmentMatch = $state.raw<SearchMatch>();
     pluginDestination = $state.raw<PluginAttachmentDestination>();
     pdfLink = $state.raw<PdfDestination>();
@@ -1772,10 +1774,20 @@
       label: id === 'split' ? t('Source and preview') : title,
       checked: view === id,
       run: () => { if (!model.busy && note && view !== id) setView(id); },
-    })), !mobileApp && !singlePane && view !== 'read' ? [{
+    })), view === 'read' ? [{
+      label: t('Sliding note panels'), checked: currentUI.slidingNotes, checkbox: true,
+      run: toggleSlidingNotes,
+    }] : !mobileApp && !singlePane ? [{
       label: t('Keep formatting toolbar visible'), checked: formattingShown, checkbox: true,
       run: () => applyLayout({ ...layout, formattingToolbar: formattingShown ? 'auto' : 'shown' }),
     }] : []]);
+  }
+
+  function toggleSlidingNotes() {
+    if (!note || model.busy) return;
+    const enable = view !== 'read' || !currentUI.slidingNotes;
+    if (view !== 'read' && !setPluginPaneView(focusedPane, 'read')) return;
+    currentUI.slidingNotes = enable;
   }
 
   function toggleButtonMenu(trigger: HTMLButtonElement, label: string, groups: ContextMenuItem[][], surface?: MenuSurface, row?: string) {
@@ -8001,6 +8013,10 @@
         keywords: 'incoming links linked mentions active note', run: () => searchActiveLinks('linksto', searchSelection) },
       { id: 'search-outgoing-links', title: t("Search outgoing links"), detail: t("Project Search"), icon: Search,
         keywords: 'outbound linked files active note', run: () => searchActiveLinks('linksfrom', searchSelection) });
+    add(markdown, {
+      id: 'toggle-sliding-notes', title: t('Toggle sliding note panels'), detail: t('Workspace'), icon: BookOpen,
+      keywords: 'follow links side by side reading trail', run: toggleSlidingNotes,
+    });
     add(busy, ...([
       ['titles', t('Search titles'), 'ext:md file:"title"', 'title', 'note name filename'],
       ['aliases', t('Search aliases'), 'alias:"alias"', 'alias', 'alternate note name'],
@@ -9726,8 +9742,9 @@
                     oncommit={() => saveLayout(layout)} />
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
-                  {#key document}
-                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} cover={coverHeader} {onrename} heading={ui.heading}
+                   {#key document}
+                     {#snippet readingPreview(onnavigate: (link: VaultLink) => void)}
+                        <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} cover={coverHeader} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draftSnapshot.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
@@ -9737,8 +9754,16 @@
                         ui.previewSelection = selectionCounts(text);
                         if (ui.previewSelection) ui.editorSelection = undefined;
                       }}
-                      onnavigate={(link) => navigate(link, index)} oncontextmenu={(event, block) => previewContextMenu(event, index, block)} />
-                  {/key}
+                       {onnavigate} oncontextmenu={(event, block) => previewContextMenu(event, index, block)} />
+                     {/snippet}
+                     {#if mode === 'read' && ui.slidingNotes && !distractionFree}
+                       <ReadingTrail options={{ ...previewOptions, readNote: readPreviewNote, renderInBackground: renderLargePreview }}
+                         rtl={language.rtl} disabled={workspaceBusy} onnavigate={(link) => navigate(link, index)}
+                         onopen={(path, fragment) => openFileAtFragment(path, fragment, index)} onerror={notify} children={readingPreview} />
+                     {:else}
+                       {@render readingPreview((link) => navigate(link, index))}
+                     {/if}
+                   {/key}
                 {/if}
               </div>
              {:else if current.active && !current.active.startsWith(pluginTabPrefix) && !isMarkdown(current.active) && model.vault}

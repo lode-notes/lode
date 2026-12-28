@@ -47,6 +47,44 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('sliding note panels preserve the source and replace the branch to its right', { timeout: 60000 }, () => withApp(async (page) => {
+  await runPaletteCommand(page, 'Toggle sliding note panels');
+  const trail = page.getByRole('group', { name: 'Sliding note panels' });
+  const start = trail.getByRole('region', { name: 'Start here', exact: true });
+  const first = trail.getByRole('region', { name: 'First', exact: true });
+  const child = trail.getByRole('region', { name: 'Child', exact: true });
+  const alternate = trail.getByRole('region', { name: 'Alternate', exact: true });
+
+  await start.getByText('First', { exact: true }).click();
+  await first.getByRole('heading', { name: 'Destination', exact: true }).waitFor();
+  const [viewport, source, target] = await Promise.all([trail.boundingBox(), start.boundingBox(), first.boundingBox()]);
+  assert.ok(target.x >= source.x + source.width - 1, 'The linked note opens to the right');
+  assert.ok(source.x + source.width > viewport.x && target.x < viewport.x + viewport.width, 'Both panels are in view');
+  await first.getByText('Child', { exact: true }).click();
+  await child.getByRole('button', { name: 'Previous panel' }).click();
+  await first.getByRole('button', { name: 'Previous panel' }).click();
+  await start.getByText('First', { exact: true }).click();
+  assert.equal(await child.count(), 1, 'Revisiting the same link keeps the existing branch');
+  await start.getByText('Alternate', { exact: true }).click();
+  await alternate.getByText('Other branch.').waitFor();
+  assert.equal(await first.count(), 0);
+  assert.equal(await child.count(), 0);
+  assert.equal(await page.getByRole('tab', { name: 'Start here', exact: true, selected: true }).count(), 1);
+
+  await page.getByRole('button', { name: /^Note view:/ }).click();
+  await page.getByRole('menu', { name: 'Note view' }).getByRole('menuitemcheckbox', { name: 'Sliding note panels' }).click();
+  await trail.waitFor({ state: 'detached' });
+  await page.locator('.reading-pane').getByText('Alternate', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Alternate', exact: true, selected: true }).waitFor();
+}, () => {
+  localStorage.setItem('lode.sample-project.v1', JSON.stringify([
+    { id: 'Start here.md', path: 'Start here.md', kind: 'note', markdown: '[[First#Destination|First]]\n\n[[Alternate]]' },
+    { id: 'Writing/Paste to Markdown.md', path: 'Writing/First.md', kind: 'note', markdown: '## Destination\n\n[Child](Child.md)' },
+    { id: 'Writing/Wiki links.md', path: 'Writing/Child.md', kind: 'note', markdown: 'Child note.' },
+    { id: 'Daily notes.md', path: 'Alternate.md', kind: 'note', markdown: 'Other branch.' },
+  ]));
+}));
+
 test('folder previews show direct notes, refresh after save, and open notes', { timeout: 60000 }, () => withApp(async (page) => {
   const toggle = page.getByRole('button', { name: 'Folder previews', exact: true });
   const previews = page.getByRole('region', { name: 'Folder previews' });

@@ -16,6 +16,12 @@ Switch views from the note view button, **Layout**, or the command palette. Lode
 
 ![Split view: raw Markdown on the left and the same heading, bold text, and checkboxes rendered on the right.](../../../assets/screenshots/split-view.webp)
 
+### Follow links in sliding note panels
+
+In **Read** view, turn on **Sliding note panels** from the note view menu, or run **Toggle sliding note panels** in the command palette. Following a link to another note opens it to the right. Follow a different link from an earlier panel to replace the panels after it.
+
+Scroll sideways or use **Previous panel** to return to a source. Linked panels are read-only previews; choose **Open in tab** to work with a linked note in the regular workspace. The trail clears when you switch notes, leave **Read**, or turn off sliding panels.
+
 ## Edit nested lists
 
 - Press **Ctrl+Shift+↑/↓** (**⌘⇧↑/↓** on macOS) to move a list item and its nested items one position within the same list.
