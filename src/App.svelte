@@ -134,7 +134,7 @@
   import PdfProgressIndicator from './components/PdfProgress.svelte';
   import TagBrowser from './components/TagBrowser.svelte';
   import ResizeHandle from './components/ResizeHandle.svelte';
-  import { commandActivityStorageKey, loadCommandActivity, loadNamedCommands, namedCommandsStorageKey, recordCommand, saveCommandActivity, saveNamedCommands } from './lib/commands';
+  import { canSetNoteCreationRule, commandActivityStorageKey, loadCommandActivity, loadNamedCommands, namedCommandsStorageKey, noteCreationRulePath, recordCommand, saveCommandActivity, saveNamedCommands, type NoteCreationRule } from './lib/commands';
   import type { CommandActivity, NamedCommand, PaletteEntry, PaletteNoteResults, PaletteScope, PaletteSearch, ProjectPaletteScope, ResultDestination, ResultFile, ResultLocation, ResultPreview } from './lib/commands';
   import { rankPaletteEntries } from './lib/commands';
   import type { SlashQuery } from './lib/slash-menu';
@@ -667,6 +667,7 @@
   let namedCommands = $state.raw(loadNamedCommands());
   let commandNameDraft = $state.raw<NamedCommand>();
   let pinNamedCommand = $state(false);
+  let noteRuleDraft = $state<NoteCreationRule>({ pattern: '', folder: '', reopen: true });
   const dateInsertions = ['date', 'time', 'timestamp'] as const;
   let dateFormats = loadDateFormats();
   let dateFormatDraft = $state({ ...dateFormats });
@@ -694,6 +695,7 @@
   let mergeRequest = 0;
   let templateTarget: (NoteInsertionTarget & { slash?: SlashQuery }) | undefined;
   let namedTemplate = $state.raw<{ target: NoteInsertionTarget; path: string; markdown: string }>();
+  let ruleTemplate = $state.raw<{ path: string; markdown: string; apply: (answers: TemplateAnswers) => Promise<void> }>();
   let selectionTemplate: NoteInsertionTarget | undefined;
   let templateNoteFolder = $state('');
   let templateNoteName = $state('');
@@ -2759,6 +2761,7 @@
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
     if (kind !== 'named-template') namedTemplate = undefined;
+    if (kind !== 'note-from-template') ruleTemplate = undefined;
     if (kind !== 'note-from-template') templateNoteSource = undefined;
     creatingTemplateFromPicker = false;
     if (kind === 'new-template') templateDraft = '# {{title}}\n\n';
@@ -2888,6 +2891,7 @@
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
+    ruleTemplate = undefined;
     yamlTarget = undefined;
     coverTarget = undefined;
     namedTemplate = undefined;
@@ -3066,6 +3070,7 @@
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
+    ruleTemplate = undefined;
     yamlTarget = undefined;
     extraction = undefined;
     mergePreview = undefined;
@@ -5746,6 +5751,53 @@
 
   function createNoteFromTemplate(markdown: string, answers: TemplateAnswers, title: string) {
     return createNamedNote(title, templateNoteFolder, (path) => renderTemplate(markdown, path, answers), templateFolderNotePath);
+  }
+
+  async function runNoteCreationRule(rule: NoteCreationRule, source: string) {
+    const vault = model.vault;
+    const index = focusedPane;
+    if (!vault || model.busy || currentModal) return false;
+    const now = new Date();
+    const path = noteCreationRulePath(rule, now);
+    let markdown: string | undefined;
+
+    async function apply(answers?: TemplateAnswers) {
+      if (model.vault !== vault) return false;
+      let rendered: RenderedTemplate | undefined;
+      let proposedPath = path;
+      const note = await model.applyNoteCreationRule(path, rule.reopen, async (destination) => {
+        proposedPath = destination;
+        if (source === 'new') {
+          const text = model.newNoteMarkdown('', now);
+          rendered = { markdown: text, cursor: text.length };
+        } else {
+          markdown ??= await readTemplate(source.slice('create-from-template:'.length));
+          if (!answers && templateFields(markdown).length) return;
+          rendered = renderTemplate(markdown, destination, answers ?? new Map(), { now });
+        }
+        return rendered.markdown;
+      });
+      if (model.vault !== vault) return false;
+      if (!note) {
+        if (!markdown || currentModal) return false;
+        ruleTemplate = { path: proposedPath, markdown, apply: async (answers) => {
+          modalError = '';
+          try { await apply(answers); }
+          catch (error) { if (currentModal === 'note-from-template') modalError = message(error); }
+        } };
+        await showModal('note-from-template');
+        return;
+      }
+      if (answers && currentModal === 'note-from-template') closeModal();
+      if (mobileApp && compact) drawer = undefined;
+      if (await openFileTab(note.path, index) && note.created) {
+        if (view === 'read') setView('live');
+        if (rendered?.cursor !== undefined) await placeNoteCursor(note.path, rendered.cursor, vault);
+        notifyTemplateWarning(rendered?.preservedCommands);
+      }
+    }
+
+    return apply();
   }
 
   function openNewFolderDialog(parent = '') {
@@ -8435,7 +8487,7 @@
       }
     }
     add(project,
-      { id: 'new', title: t("New note"), detail: t("Project"), icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
+      { id: 'new', title: t("New note"), detail: t("Project"), icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file', nameable: 'project' },
       { id: 'new-base', title: t("Create base"), detail: t("Project"), icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties',
         unavailable: vault?.storageCapabilities.writeBases === false ? 'Creating bases requires a local project folder.' : undefined },
       { id: 'undo-vault-change', title: t("Undo last project change"), detail: t("Project"), icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
@@ -8547,11 +8599,12 @@
     if (visibleNames.length) {
       const sources = new Map([...entries, ...paletteBookmarks, ...paletteProjects]
         .filter(({ nameable }) => nameable).map((entry) => [entry.id, entry]));
-      for (const { id, title, source } of visibleNames) {
+      for (const { id, title, source, noteRule } of visibleNames) {
         const entry = sources.get(source.id);
-        add(busy ?? (entry ? entry.unavailable : 'The original action is unavailable.'),
+        add(noteRule ? project : busy ?? (entry ? entry.unavailable : 'The original action is unavailable.'),
           { id, title, detail: entry?.title ?? source.title, category: t("Named commands"), icon: entry?.icon ?? Command,
-            editorOnly: entry?.editorOnly, keywords: entry?.keywords, run: () => entry?.run() });
+            editorOnly: entry?.editorOnly, keywords: entry?.keywords,
+            run: () => noteRule ? runNoteCreationRule(noteRule, source.id) : entry?.run() });
       }
     }
     const last = commandActivity.recent[0];
@@ -8929,9 +8982,9 @@
   }
 
   function paletteResultActions(entry: PaletteEntry, search: PaletteSearch): ContextAction[] {
-    const named = namedCommands.find(({ id }) => id === entry.id && entry.category === 'Named commands');
+    const named = namedCommands.find(({ id }) => id === entry.id);
     if (named) return [
-      { label: t('Rename command'), run: () => editNamedCommand(named, search) },
+      { label: named.noteRule ? t('Edit creation rule') : t('Rename command'), run: () => editNamedCommand(named, search) },
       { label: t('Remove named command'), run: () => removeNamedCommand(named) },
     ];
     if (entry.unavailable) return [];
@@ -9035,6 +9088,7 @@
 
   function editNamedCommand(command: NamedCommand, search: PaletteSearch) {
     commandNameDraft = command;
+    noteRuleDraft = { pattern: '', folder: '', reopen: true, ...command.noteRule };
     pinNamedCommand = commandActivity.pinned.some(({ id }) => id === command.id);
     resumePalette = search;
     return showModal('name-command');
@@ -9043,7 +9097,11 @@
   function submitNamedCommand(event: SubmitEvent) {
     event.preventDefault();
     if (!commandNameDraft || !newTitle.trim()) return;
-    const command = { ...commandNameDraft, title: newTitle.trim() };
+    const pattern = noteRuleDraft.pattern.trim();
+    const noteRule = pattern ? { pattern, folder: noteRuleDraft.folder.trim(), reopen: noteRuleDraft.reopen } : undefined;
+    const command = { ...commandNameDraft, title: newTitle.trim(), noteRule };
+    try { if (noteRule) noteCreationRulePath(noteRule, new Date()); }
+    catch (error) { modalError = message(error); return; }
     const { id, title } = command;
     if (namedCommands.some((other) => other.id !== id && other.title.toLowerCase() === title.toLowerCase() &&
       (command.project === undefined || other.project === undefined || command.project === other.project))) {
@@ -10333,6 +10391,18 @@
       <p>{commandNameDraft.source.title}</p>
       <label for="palette-command-name">{t('Command name')}</label>
       <input id="palette-command-name" bind:this={field} bind:value={newTitle} maxlength="120" required autocomplete="off" />
+      {#if canSetNoteCreationRule(commandNameDraft.source.id)}
+        <label for="note-rule-pattern">{t('Filename pattern')}</label>
+        <input id="note-rule-pattern" bind:value={noteRuleDraft.pattern} placeholder={'{{date: YYYY-MM}} Review'} maxlength="512" autocomplete="off" />
+        <p class="muted">{t('Use {{date}} or {{time}} for the local date or time, or specify a format such as {{date: YYYY-MM}}. Leave the pattern blank to choose the filename each time.')}</p>
+        <label for="note-rule-folder">{t('Destination folder')}</label>
+        <input id="note-rule-folder" bind:value={noteRuleDraft.folder} placeholder={t('Project root')} disabled={!noteRuleDraft.pattern.trim()} autocomplete="off" />
+        <label for="note-rule-mode">{t('When a note already exists')}</label>
+        <select id="note-rule-mode" bind:value={noteRuleDraft.reopen} disabled={!noteRuleDraft.pattern.trim()}>
+          <option value={true}>{t('Open existing note')}</option>
+          <option value={false}>{t('Create a numbered copy')}</option>
+        </select>
+      {/if}
       <label><input type="checkbox" bind:checked={pinNamedCommand} /> {t('Pin command')}</label>
       <button class="primary" type="submit">{t('Save named command')}</button>
     </form>
@@ -11036,6 +11106,10 @@
       <p class="muted">{t("Create in")} {templateFolder}.</p>
       <button class="primary" disabled={model.busy} type="submit">{t("Save template")}</button>
     </form>
+  {:else if currentModal === 'note-from-template' && ruleTemplate}
+    {@const rule = ruleTemplate}
+    <TemplateForm fixedSource={rule.markdown} busy={model.busy} folder={parentPath(rule.path)} name={fileName(rule.path)}
+      fixedName apply={async (_, answers) => { await rule.apply(answers); }} />
   {:else if currentModal === 'note-from-template'}
     <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} bind:name={templateNoteName}
       fixedName={!!templateFolderNotePath} fixedSource={templateNoteSource} initialPath={initialTemplatePath}

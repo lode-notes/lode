@@ -24,7 +24,7 @@ import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
 import { collectTagSchemas } from './tag-schemas';
 import { canvasByteLimit } from './json-canvas';
-import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder, portableFolder, portableProjectPath, projectLinkTarget, safeRelative } from './paths';
+  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, numberedNotePath, parentPath, pathInFolder, portableFolder, portableProjectPath, projectLinkTarget, safeRelative } from './paths';
 import type { VaultLink } from './paths';
 import { resolveLinkedProjectNote } from './project-links';
 import { FileRecovery } from './recovery';
@@ -1927,6 +1927,32 @@ export class Workspace {
     return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, { updateLinks }));
   }
 
+  applyNoteCreationRule(path: string, reopen: boolean, content: (destination: string) => Promise<string | undefined>) {
+    return this.manageVaultChange(async (vault) => {
+      const folder = parentPath(path);
+      const siblings = vault instanceof MobileSyncVault
+        ? this.entries.filter((entry) => parentPath(entry.path) === folder)
+          .map((entry) => ({ name: fileName(entry.path), isFile: entry.kind === 'note', isSymlink: false }))
+        : (await vault.noteDirectory(path))?.entries ?? [];
+      const key = (name: string) => name.normalize('NFC').toLowerCase();
+      const name = fileName(path);
+      const match = siblings.find((entry) => entry.name === name) ?? siblings.find((entry) => key(entry.name) === key(name));
+      if (reopen && match) {
+        if (!match.isFile || match.isSymlink) throw new Error('A file or folder with this name already exists.');
+        const existing = folder ? `${folder}/${match.name}` : match.name;
+        this.addImportedFile(existing, vault);
+        return { path: existing, created: false };
+      }
+      const taken = new Set(siblings.map(({ name }) => key(name)));
+      let destination = path;
+      for (let copy = 2; taken.has(key(fileName(destination))); copy++) destination = numberedNotePath(path, copy);
+      const markdown = await content(destination);
+      if (markdown === undefined || this.vault !== vault) return;
+      await this.createInVault(vault, destination, markdown);
+      return { path: destination, created: true };
+    });
+  }
+
   importLooseMarkdown(expected: DesktopVault, folder: string, name: string, text: string) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected || this.vault !== expected) throw new Error('The open project changed.');
@@ -1935,13 +1961,8 @@ export class Workspace {
       if (!directory) throw new Error('The destination folder is no longer available.');
       const key = (name: string) => name.normalize('NFC').toLowerCase();
       const taken = new Set(directory.entries.map(({ name }) => key(name)));
-      const stem = noteTitle(path);
-      const encoder = new TextEncoder();
-      for (let copy = 2; taken.has(key(fileName(path))); copy++) {
-        const suffix = ` (${copy})`;
-        const { read } = encoder.encodeInto(stem, new Uint8Array(255 - suffix.length - '.md'.length));
-        path = newNotePath(`${stem.slice(0, read).trimEnd()}${suffix}`, folder);
-      }
+      const requested = path;
+      for (let copy = 2; taken.has(key(fileName(path))); copy++) path = numberedNotePath(requested, copy);
       return this.createInVault(vault, path, text, { createParents: false, updateLinks: false });
     });
   }

@@ -38,6 +38,13 @@ export function newNotePath(input: string, folder = '') {
   return requirePortableProjectPath(`${folder ? `${folder}/` : ''}${name}.md`);
 }
 
+export function numberedNotePath(path: string, copy: number) {
+  const stem = noteTitle(path);
+  const suffix = ` (${copy})`;
+  const { read } = filenameEncoder.encodeInto(stem, new Uint8Array(255 - suffix.length - '.md'.length));
+  return newNotePath(`${stem.slice(0, read).trimEnd()}${suffix}`, parentPath(path));
+}
+
 export function renameAttachmentPath(path: string, input: string) {
   const name = input.trim();
   if (name.includes('/') || isMarkdown(name)) throw new Error('Enter a valid attachment file name.');

@@ -479,6 +479,60 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await noteOpen('Review the draft');
     assert.equal(await page.evaluate(() => window.readFixture('Yearly/Note from new template.md')),
       '---\nstatus: draft\n---\n\n# Note from new template\n\nReview the draft');
+
+    const paletteInput = page.getByRole('combobox', { name: 'Search the command palette' });
+    const commandSettings = page.getByRole('dialog', { name: 'Name palette command' });
+    const openCommandSettings = async (name, action = 'Create named command') => {
+      await page.keyboard.press('Control+k');
+      await paletteInput.fill(`>${name}`);
+      await page.getByRole('button', { name: action, exact: true }).click();
+    };
+    const saveRule = async () => {
+      await commandSettings.getByRole('button', { name: 'Save named command', exact: true }).click();
+      await paletteInput.press('Escape');
+    };
+    await openCommandSettings('New note from template · Project review');
+    await commandSettings.getByLabel('Command name').fill('Monthly Review');
+    await commandSettings.getByLabel('Filename pattern').fill('{{date: YYYY-MM}} Review');
+    await commandSettings.getByLabel('Destination folder').fill('Reviews');
+    await saveRule();
+
+    const review = 'Reviews/2026-02 Review.md';
+    const reviewEditor = page.locator(`.document-pane[data-active] [data-note-path="${review}"] .cm-content`);
+    await run('Monthly Review');
+    assert.equal(await newFromTemplate.getByLabel('File name').inputValue(), '2026-02 Review.md');
+    await newFromTemplate.getByLabel('Summary').fill('February notes');
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await reviewEditor.waitFor();
+    const originalReview = '---\nstatus: draft\n---\n\n# 2026-02 Review\n\nFebruary notes';
+    assert.equal(await page.evaluate((path) => window.readFixture(path), review), originalReview);
+    await run('Open this year’s note');
+    await run('Monthly Review');
+    await reviewEditor.waitFor();
+    assert.equal(await page.evaluate((path) => window.readFixture(path), review), originalReview);
+
+    await openCommandSettings('Monthly Review', 'Edit creation rule');
+    await commandSettings.getByLabel('When a note already exists').selectOption({ label: 'Create a numbered copy' });
+    await saveRule();
+    await run('Monthly Review');
+    assert.equal(await newFromTemplate.getByLabel('File name').inputValue(), '2026-02 Review (2).md');
+    await newFromTemplate.getByLabel('Summary').fill('Second review');
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await noteOpen('Second review');
+    assert.equal(await page.evaluate(() => window.readFixture('Reviews/2026-02 Review (2).md')),
+      '---\nstatus: draft\n---\n\n# 2026-02 Review (2)\n\nSecond review');
+
+    await openCommandSettings('New note');
+    await commandSettings.getByLabel('Command name').fill('Open Monthly Inbox');
+    await commandSettings.getByLabel('Filename pattern').fill('Inbox {{date: YYYY-MM}}');
+    await saveRule();
+    await run('Open Monthly Inbox');
+    await page.locator('[data-note-path="Inbox 2026-02.md"] .cm-content').waitFor();
+    await page.clock.setFixedTime(new Date('2026-03-01T17:00:00Z'));
+    await run('Open Monthly Inbox');
+    await page.locator('[data-note-path="Inbox 2026-03.md"] .cm-content').waitFor();
+    assert.equal(await page.evaluate(() => window.readFixture('Inbox 2026-02.md')), '---\ncreated: 2026-02-18\nstatus:\nowner:\n---\n\n');
+    assert.equal(await page.evaluate(() => window.readFixture('Inbox 2026-03.md')), '---\ncreated: 2026-03-01\nstatus:\nowner:\n---\n\n');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

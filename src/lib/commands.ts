@@ -1,5 +1,7 @@
 import type Search from '@lucide/svelte/icons/search';
 import type { OccurrenceAnchor } from './note-links';
+import { formatLocalDate } from './local-date';
+import { newNotePath, portableFolder } from './paths';
 
 export const paletteScopes = [
   ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['project-headings', 'Project headings'], ['bookmarks', 'Bookmarks'],
@@ -57,9 +59,24 @@ export interface PaletteNoteResults {
 }
 
 export type CommandReference = Pick<PaletteEntry, 'id' | 'title'>;
+export interface NoteCreationRule {
+  pattern: string;
+  folder: string;
+  reopen: boolean;
+}
+
+export const canSetNoteCreationRule = (id: string) => id === 'new' || id.startsWith('create-from-template:');
+
+export function noteCreationRulePath(rule: NoteCreationRule, now: Date) {
+  const name = rule.pattern.replace(/{{\s*(date|time)(?:\s*:\s*([^{}\r\n]+))?\s*}}/g,
+    (_, token: string, format?: string) => formatLocalDate(now, format?.trim() || (token === 'date' ? 'YYYY-MM-DD' : 'HH-mm')));
+  return newNotePath(name, portableFolder(rule.folder));
+}
+
 export interface NamedCommand extends CommandReference {
   source: CommandReference;
   project?: string | null;
+  noteRule?: NoteCreationRule;
 }
 
 export const namedCommandsStorageKey = 'lode.named-commands.v1';
@@ -73,6 +90,10 @@ export function loadNamedCommands(): NamedCommand[] {
       if (!item || typeof item.id !== 'string' || !/^named-[\da-f-]{36}$/.test(item.id) ||
         typeof item.title !== 'string' || !item.title.trim() || typeof item.source?.id !== 'string' ||
         typeof item.source.title !== 'string' || item.project != null && typeof item.project !== 'string') continue;
+      const rule = item.noteRule;
+      if (rule != null && (!canSetNoteCreationRule(item.source.id) || item.project === undefined ||
+        typeof rule.pattern !== 'string' || !rule.pattern.trim() || typeof rule.folder !== 'string' ||
+        typeof rule.reopen !== 'boolean')) continue;
       commands.set(item.id, item);
     }
     return [...commands.values()];

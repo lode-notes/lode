@@ -38,6 +38,19 @@ Follow up: {{date+1w}}
 | `{{include: Shared/Next actions}}` | Reuses `Templates/Shared/Next actions.md`. Use the exact path relative to `Templates/`. Includes can contain placeholders, prompts, and other includes. |
 | `{{selection}}`, `{{cursor}}` | Reuses selected Markdown on insertion and places the caret at the first cursor marker after insertion or creation. |
 
+## Create a named note rule
+
+In the command palette, select **New note** or **New note from template · Name** and choose **Create named command**. For a monthly review, configure:
+
+- **Command name:** `Monthly Review`
+- **Filename pattern:** `{{date: YYYY-MM}} Review`
+- **Destination folder:** `Reviews`
+- **When a note already exists:** **Open existing note**
+
+Running **Monthly Review** opens a note such as `Reviews/2026-02 Review.md`. Lode creates missing folders when it saves a new note and only asks for template fields if it needs to create that note. Choose **Create a numbered copy** to make a separate note every time; the second run adds ` (2)` to the filename.
+
+Use a literal filename, `{{date}}` (local `YYYY-MM-DD`), or `{{time}}` (local `HH-mm`). Both tokens accept the date and time formats listed above. Enter folder names as they appear in Files, with `/` between nested folders, or leave the destination empty for the project root. Leave the pattern empty to keep the original note dialog. Rules are saved for the current project in this Lode profile. Use **Edit creation rule** or **Assign shortcut** on the named command in the palette.
+
 ## Make a section optional
 
 Put `{{#if: Label}}` and `{{/if}}` on their own lines around the section:
