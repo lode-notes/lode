@@ -43,6 +43,7 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | Desktop and mobile |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | Desktop |
 | [IronCalc Spreadsheets](../notes/attachments.md#preview-a-spreadsheet) | Edit `.xlsx`, `.csv`, and `.tsv` offline. | Desktop |
+| [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids) | Create and reorder Markdown image grids, and resize, convert, or compress image attachments offline. | Desktop with Plugin API 15 |
 | [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Create and embed drawings, open Obsidian drawing notes, and export regular or transparent PNGs. | Desktop |
 | [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Render recipes from Markdown and scale quantities in preview. | Desktop |
 | [Lode Writing Tools](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check spelling with offline dictionaries and a personal word list, complete words and project terms, and expand Markdown snippets. | Desktop |
