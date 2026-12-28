@@ -68,7 +68,9 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'layout', label: t('Line numbers'), target: 'settings-line-numbers' },
     { page: 'layout', label: t('Fold arrows'), target: 'settings-fold-arrows' },
     { page: 'layout', label: t('Typewriter mode'), target: 'settings-typewriter' },
+    { page: 'layout', label: t('Writing focus'), target: 'settings-writing-focus' },
     { page: 'layout', label: t('Distraction-free mode'), target: 'settings-distraction-free' },
+    { page: 'layout', label: t('Fade-out lines'), target: 'settings-writing-fade' },
     { page: 'layout', label: t('Status bar display'), target: 'settings-status-bar' },
     { page: 'layout', label: t('Auto-hide status bar'), target: 'settings-status-auto-hide' },
     ...(options.split ? [

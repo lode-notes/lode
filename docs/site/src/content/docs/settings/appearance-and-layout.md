@@ -49,7 +49,7 @@ Open a pane’s tab menu with the down chevron. Under **Pane sidebars**, set **L
 
 Run **Toggle focus mode** to show the active note pane and hide the sidebars, formatting toolbar, tool rail, and status bar. Run it again or choose **Leave focus mode** to restore the layout. **Toggle reading width** cycles through narrow, standard, and wide for Live Preview and Read. Run **Focus editor** from an editing view, **Focus project tree** to reach **Files**, or **Focus note sidebar** to reach its current tab.
 
-For full-screen writing, **Distraction-free mode** shows all lines by default. With **Typewriter mode** enabled, configure how many lines appear above and below the middle of the editor as you scroll in **Layout → Distraction-free mode**. See [Write without distractions](../notes/editing.md#write-without-distractions) for the shortcut and controls.
+Under **Layout → Writing controls**, **Writing focus** can dim text outside the current sentence or paragraph. For full-screen writing with **Typewriter mode** enabled, **Layout → Distraction-free mode** controls which lines stay at full opacity and how many more fade out as you scroll. See [Write without distractions](../notes/editing.md#write-without-distractions) for the shortcut and controls.
 
 ## Add or hide toolbar buttons
 

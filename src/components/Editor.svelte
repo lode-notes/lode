@@ -76,8 +76,8 @@
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
   import { detachOrderedListItem, listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit, startTypedOrderedList } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
-  import type { Visibility, WritingContext } from '../lib/layout';
-  import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
+  import type { Visibility, WritingContext, WritingFocus } from '../lib/layout';
+  import { dimOutsideWritingFocus, limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { completeMarkdown, deleteMarkdownPair, markdownArrowEnd, markdownCompletionState } from '../lib/markdown-completion';
   import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection, trimmedMarkdownSelection } from '../lib/editor-commands';
   import type { MarkdownAction } from '../lib/editor-commands';
@@ -117,7 +117,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, titleIcon, cover, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext,
+    value, title, titleIcon, cover, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext, writingFocus = 'off',
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
@@ -145,6 +145,7 @@
     typewriter: boolean;
     distractionFree?: boolean;
     writingContext?: WritingContext;
+    writingFocus?: WritingFocus;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
     caret: CaretPreferences;
@@ -376,6 +377,7 @@
     const effects = [writing.reconfigure([
       typewriter ? typewriterScrolling(!distractionFree) : [],
       scrollContext ? limitWritingContext(scrollContext) : [],
+      !scrollContext && writingFocus !== 'off' ? dimOutsideWritingFocus(writingFocus) : [],
     ])];
     if (typewriter && !distractionFree) {
       effects.push(EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }));

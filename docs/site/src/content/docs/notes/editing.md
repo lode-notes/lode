@@ -77,7 +77,9 @@ In an editing view, scroll below the end of a note to bring its last line to the
 
 On desktop, run **Toggle distraction-free mode** from the command palette or press **Ctrl+Shift+D** (**⌘⇧D** on macOS). The active editor fills the screen and hides tabs, sidebars, toolbars, and the status bar. In Split view, only the editable side is shown. Press **Esc**, use the shortcut again, or right-click and choose **Leave distraction-free mode** to return to your workspace.
 
-Distraction-free mode shows all lines by default. Enable **Layout → Writing controls → Typewriter mode** to show a window of lines that follows the middle of the editor as you scroll. In **Layout → Distraction-free mode**, set **Lines above center** and **Lines below center** independently. Both default to **3**. Set both to **0** to show one line at a time. Wrapped text counts as one Markdown line.
+In **Settings → Layout → Writing controls**, set **Writing focus** to **Sentence** or **Paragraph** to dim surrounding text while you edit in Source or Live Preview. It follows your cursor and is off by default.
+
+Enable **Typewriter mode** to show a window of lines that follows the middle of the distraction-free editor as you scroll. This window takes priority over sentence or paragraph focus. In **Layout → Distraction-free mode**, set **Lines above center** and **Lines below center** to control how many lines stay at full opacity, and **Fade-out lines** to control how many lines gradually disappear on either side. Each defaults to **3**. Set the fade to **0** for a hard edge, or set all three to **0** to show one line at a time. Wrapped text counts as one Markdown line.
 
 ## Insert Markdown with slash commands
 

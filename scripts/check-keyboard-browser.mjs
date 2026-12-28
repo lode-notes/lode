@@ -2039,6 +2039,61 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('writing focus dims surrounding sentences or paragraphs in Source and Live Preview', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  if ('listen' in server) await server.listen();
+  let browser;
+  try {
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
+        'First sentence. Second sentence.\nContinuation of the paragraph.\n\nAnother paragraph.');
+    });
+    await page.goto(server.resolvedUrls.local[0], { timeout: 30000 });
+
+    const choose = async (scope, name) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('button', { name: scope, exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await choose('Notes', 'Daily notes');
+    await choose('Commands', 'Switch to Source');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const dimmed = (text) => editor.locator('.cm-writing-dim').filter({ hasText: text });
+    const setting = page.getByLabel('Writing focus', { exact: true });
+    await page.getByRole('button', { name: 'Layout', exact: true }).click();
+    assert.equal(await setting.inputValue(), 'off');
+    await setting.selectOption('sentence');
+    await page.keyboard.press('Escape');
+    await editor.focus();
+    await page.keyboard.press('Control+Home');
+    await dimmed('Second sentence.').waitFor();
+    assert.equal(await dimmed('First sentence.').count(), 0);
+    await page.keyboard.press('End');
+    await dimmed('First sentence.').waitFor();
+    assert.equal(await dimmed('Second sentence.').count(), 0);
+
+    await choose('Commands', 'Switch to Live Preview');
+    await page.getByRole('button', { name: 'Layout', exact: true }).click();
+    await setting.selectOption('paragraph');
+    await page.keyboard.press('Escape');
+    await editor.focus();
+    await page.keyboard.press('Control+Home');
+    await dimmed('Another paragraph.').waitFor();
+    assert.equal(await dimmed('Continuation of the paragraph.').count(), 0);
+    await page.keyboard.press('Control+End');
+    await dimmed('Continuation of the paragraph.').waitFor();
+    assert.equal(await dimmed('Another paragraph.').count(), 0);
+    await page.reload();
+    await page.getByRole('button', { name: 'Layout', exact: true }).click();
+    assert.equal(await setting.inputValue(), 'paragraph');
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('distraction-free mode shows all lines by default and follows scrolling with typewriter mode', { timeout: 90000 }, async () => {
   const server = await testServer();
   if ('listen' in server) await server.listen();
@@ -2086,7 +2141,7 @@ test('distraction-free mode shows all lines by default and follows scrolling wit
     assert.equal(await typewriter.isChecked(), false);
     assert.ok(await page.getByRole('spinbutton', { name: 'Lines above center' }).isDisabled());
     await typewriter.check();
-    for (const [name, value] of [['Lines above center', '2'], ['Lines below center', '1']]) {
+    for (const [name, value] of [['Lines above center', '2'], ['Lines below center', '1'], ['Fade-out lines', '2']]) {
       const field = page.getByRole('spinbutton', { name });
       await field.fill(value);
       await field.press('Tab');
@@ -2116,15 +2171,20 @@ test('distraction-free mode shows all lines by default and follows scrolling wit
       const { top, height } = scroller.getBoundingClientRect();
       const start = parseFloat(scroller.style.getPropertyValue('--writing-context-start'));
       const end = parseFloat(scroller.style.getPropertyValue('--writing-context-end'));
+      const fadeStart = parseFloat(scroller.style.getPropertyValue('--writing-context-fade-start'));
+      const fadeEnd = parseFloat(scroller.style.getPropertyValue('--writing-context-fade-end'));
       const lines = [...scroller.querySelectorAll('.cm-line')];
       const bounds = (number) => lines.find((line) => line.textContent === `Writing line ${number}.`)?.getBoundingClientRect();
       const first = bounds(Math.max(1, number - 2));
       const last = bounds(Math.min(60, number + 1));
+      const fadeFirst = bounds(Math.max(1, number - 4));
+      const fadeLast = bounds(Math.min(60, number + 3));
       const center = bounds(number);
       const middle = top + height / 2;
-      return first && last && center && getComputedStyle(scroller).maskImage !== 'none' &&
+      return first && last && fadeFirst && fadeLast && center && getComputedStyle(scroller).maskImage !== 'none' &&
         (number === 1 || middle >= center.top) && (number === 60 || middle < center.bottom) &&
-        Math.abs(Math.max(0, first.top - top) - start) < 2 && Math.abs(last.bottom - top - end) < 2;
+        Math.abs(Math.max(0, first.top - top) - start) < 2 && Math.abs(last.bottom - top - end) < 2 &&
+        Math.abs(fadeFirst.top - top - fadeStart) < 2 && Math.abs(fadeLast.bottom - top - fadeEnd) < 2;
     }, centerLine);
     const centerLine59 = async () => {
       await page.keyboard.press('Control+End');
@@ -2183,5 +2243,6 @@ test('distraction-free mode shows all lines by default and follows scrolling wit
     assert.ok(await typewriter.isChecked());
     assert.equal(await page.getByRole('spinbutton', { name: 'Lines above center' }).inputValue(), '2');
     assert.equal(await page.getByRole('spinbutton', { name: 'Lines below center' }).inputValue(), '1');
+    assert.equal(await page.getByRole('spinbutton', { name: 'Fade-out lines' }).inputValue(), '2');
   } finally { await browser?.close(); await server.close(); }
 });

@@ -9832,7 +9832,8 @@
                           toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}
                           oninsertmenu={(trigger) => toggleInsertMenu(trigger, index)}
                           ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
-                          typewriter={layout.typewriter} distractionFree={distractionFree && index === focusedPane} writingContext={layout.writingContext}
+                          typewriter={layout.typewriter} distractionFree={distractionFree && index === focusedPane}
+                          writingContext={layout.writingContext} writingFocus={layout.writingFocus}
                              {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
                              pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} {autoCloseMarkdown} taskEdit={trustedPlugins.editTask}
                              onpasteoptionschange={setShowPasteOptions}

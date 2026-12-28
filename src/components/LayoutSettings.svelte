@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
-  import { clamp, dockOrder, layoutPresets, layoutWithPreset, normalizeLayout, sideLimits, splitLimits, writingContextLimits, writingStats } from '../lib/layout';
-  import type { EditorWidth, Layout, LayoutPreset, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingStat } from '../lib/layout';
+  import { clamp, dockOrder, layoutPresets, layoutWithPreset, normalizeLayout, sideLimits, splitLimits, writingContextLimits, writingFocusModes, writingStats } from '../lib/layout';
+  import type { EditorWidth, Layout, LayoutPreset, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingFocus, WritingStat } from '../lib/layout';
 
   let { layout, onchange, onpreset }: {
     layout: Layout;
@@ -14,6 +14,7 @@
   const panelNames = $derived({ explorer: t('Project sidebar'), details: t('Note sidebar') });
   const visibilityLabels = $derived({ shown: t('Show'), auto: t('Auto-hide'), hidden: t('Hide') });
   const writingStatLabels = $derived({ readingTime: t('Reading time'), characters: t('Characters'), lines: t('Lines'), sentences: t('Sentences') });
+  const writingFocusLabels = $derived({ off: t('Off'), sentence: t('Sentence'), paragraph: t('Paragraph') });
   const presetLabels = $derived({
     "Balanced": { name: t("Balanced"), description: t("Files left, outline right") },
     "Focus": { name: t("Focus"), description: t("Just the editor") },
@@ -162,9 +163,14 @@
         onchange={(event) => onchange({ ...layout, foldArrows: event.currentTarget.checked })} /> {t('Fold arrows')}</label>
       <label class="check-label"><input id="settings-typewriter" type="checkbox" class="settings-switch" checked={layout.typewriter}
         onchange={(event) => onchange({ ...layout, typewriter: event.currentTarget.checked })} /> {t('Typewriter mode')}</label>
+      <label>{t('Writing focus')}<select id="settings-writing-focus" value={layout.writingFocus} aria-label={t('Writing focus')} aria-describedby="writing-focus-description"
+        onchange={(event) => onchange({ ...layout, writingFocus: event.currentTarget.value as WritingFocus })}>
+        {#each writingFocusModes as mode (mode)}<option value={mode}>{writingFocusLabels[mode]}</option>{/each}
+      </select></label>
     </div>
     <p id="editor-width-description" class="muted setting-description">{t('Default follows Reading width in Live Preview and fills the pane in Source.')}</p>
     <p class="muted setting-description">{t('Typewriter mode keeps the cursor near the middle as you write. In distraction-free mode, it limits visible lines around the middle as you scroll.')}</p>
+    <p id="writing-focus-description" class="muted setting-description">{t('Dim text outside the sentence or paragraph at the cursor. The distraction-free line window takes priority when active.')}</p>
   </fieldset>
 
   <fieldset id="settings-distraction-free" class="palette-group">
@@ -174,8 +180,10 @@
         onchange={(event) => changeContext('linesAbove', event.currentTarget)} /></label>
       <label>{t('Lines below center')}<input type="number" {...writingContextLimits} value={layout.writingContext.linesBelow} disabled={!layout.typewriter}
         onchange={(event) => changeContext('linesBelow', event.currentTarget)} /></label>
+      <label>{t('Fade-out lines')}<input id="settings-writing-fade" type="number" {...writingContextLimits} value={layout.writingContext.fadeLines} disabled={!layout.typewriter}
+        onchange={(event) => changeContext('fadeLines', event.currentTarget)} /></label>
     </div>
-    <p class="muted setting-description">{t('All lines are visible by default. Enable Typewriter mode to use these limits. Set both to 0 to show one line at a time.')}</p>
+    <p class="muted setting-description">{t('Enable Typewriter mode to use the line window. Fade-out lines gradually disappear on either side of the window. Set the fade to 0 for a hard edge.')}</p>
   </fieldset>
 
   <fieldset class="palette-group">

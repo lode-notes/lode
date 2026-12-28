@@ -431,9 +431,10 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 }
 .source-editor.typewriter .cm-content { padding-top: max(0px, calc(50cqh - .5lh)); }
 .distraction-free .source-editor .cm-scroller { scrollbar-width: none; }
+.source-editor .cm-writing-dim { opacity: .45; }
 .source-editor.writing-context .cm-scroller {
-  mask-image: linear-gradient(to bottom, transparent var(--writing-context-start, 0px), black var(--writing-context-start, 0px),
-    black var(--writing-context-end, 100%), transparent var(--writing-context-end, 100%));
+  mask-image: linear-gradient(to bottom, transparent var(--writing-context-fade-start, 0px), black var(--writing-context-start, 0px),
+    black var(--writing-context-end, 100%), transparent var(--writing-context-fade-end, 100%));
 }
 .distraction-free .source-editor :is(.cm-document-title, .cm-gutters, .cm-content button) { display: none; }
 .source-editor .cm-cursor { border-left: 2px solid var(--editor-caret); margin-left: -1px; }
