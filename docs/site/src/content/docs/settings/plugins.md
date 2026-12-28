@@ -46,7 +46,7 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Create and embed drawings, open Obsidian drawing notes, and export regular or transparent PNGs. | Desktop |
 | [Project Importer](https://github.com/lode-notes/official-plugins/tree/main/lode-importer) | Preview and import Evernote, Google Keep, Markdown archives, HTML, or spreadsheet rows. | Desktop |
 | [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Render recipes from Markdown and scale quantities in preview. | Desktop |
-| [Spell Check](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check prose with an offline dictionary and a personal word list. | Desktop |
+| [Lode Writing Tools](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check spelling with offline dictionaries and a personal word list, complete words and project terms, and expand Markdown snippets. | Desktop |
 | [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll rendered notes at a chosen pace and mirror text for a teleprompter. | Desktop and mobile |
 
 ## Use Lode AI
