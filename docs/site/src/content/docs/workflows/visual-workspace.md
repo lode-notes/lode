@@ -33,6 +33,12 @@ Approved plugins can add node colors and layouts under **Graph layout**. Plugin 
 
 The graph toolbar shows **WebGL** when the accelerated renderer is active and **Canvas 2D** when using the fallback. Lode tries WebGL by default when the device and webview support it.
 
+## Retrace a session
+
+With Visual Workspace 0.6.0 or later on a supported Lode build, choose **Open session map** in the command palette or graph toolbar. The map shows notes you visited in the current project. Indented branches show links you followed.
+
+Select a note to preview the path to it, then choose **Reopen branch** to open those notes in order. Lode uses the usual tab limit. The map is kept in memory for the current project session and is cleared when you close or switch projects, close the window, or disable the plugin.
+
 ## Group notes by a property
 
 Run **Open note property board** and choose a [YAML property](../notes/properties-and-bases.md), such as `status`. A note with `status: In progress` appears in **In progress**. Use **Edit note properties** on the card to change its column.

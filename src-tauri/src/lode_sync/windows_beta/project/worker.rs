@@ -26,7 +26,7 @@ pub(super) use uploads::{
     attachment_upload_catalog, cancel_attachment_upload, queue_attachment, resume_attachment_upload,
 };
 pub(super) use history::{compare_history, history_items, history_page, restore_revision};
-pub(super) use downloads::{download_attachment, list_attachments};
+pub(super) use downloads::{download_attachment, known_cloud_attachments, list_attachments};
 pub(super) use note_moves::track_note_move;
 #[cfg(test)]
 pub(super) use uploads::verify_upload as verify_attachment_upload;
@@ -456,10 +456,14 @@ impl Worker {
                 .map(|entry| entry.path.as_str()).collect();
             capture.missing_exclusion = binding.consent.exclusion_review_needed()
                 || binding.selection.excluded_notes.iter().any(|name| {
-                    !names.contains(name.as_str()) || vault::note_identity(&self.root, name).is_err()
+                    name != record::PROJECT_SETTINGS_PATH
+                        && (!names.contains(name.as_str()) || vault::note_identity(&self.root, name).is_err())
                 });
         }
-        let protected_ids: HashSet<_> = binding.excluded_note_ids.values().copied().collect();
+        let protected_ids: HashSet<_> = binding.excluded_note_ids.iter()
+            .filter(|(name, _)| name.as_str() != record::PROJECT_SETTINGS_PATH)
+            .map(|(_, identity)| *identity)
+            .collect();
         for entry in catalog {
             if let Some(path) = overlong_component(&entry.path).filter(|_| legacy_path_ok(&entry.path)) {
                 let kind = if path == entry.path { entry.kind } else { Kind::Folder };
@@ -585,7 +589,8 @@ impl Worker {
                 capture.blocked.insert(id);
                 continue;
             }
-            let new_key = if paths.get(&old_key).is_some_and(|(k, _)| *k == item.kind) {
+            let settings_key = super::super::record::PROJECT_SETTINGS_PATH;
+            let new_key = if old_key == settings_key || paths.get(&old_key).is_some_and(|(k, _)| *k == item.kind) {
                 old_key.clone()
             } else {
                 note_moves::replacement(&self.path, id, item, path, &identities)
@@ -595,7 +600,7 @@ impl Worker {
                             .and_then(Option::as_ref)
                             .cloned()
                     })
-                    .filter(|k| !known_paths.contains(k))
+                    .filter(|k| k != settings_key && !known_paths.contains(k))
                     .unwrap_or_else(|| old_key.clone())
             };
             if uncertain.contains(&new_key) || collision_paths.contains(&new_key) {
@@ -1758,7 +1763,9 @@ fn conflict_copy(mut record: Record, item: Uuid, rev: u64, side: &str) -> Record
         .map(|(parent, _)| format!("{parent}/"))
         .unwrap_or_default();
     let leaf = record.path.rsplit('/').next().unwrap_or_default();
-    let stem = if record.text.is_some() {
+    let stem = if record.path == super::super::record::PROJECT_SETTINGS_PATH {
+        super::super::record::PROJECT_SETTINGS_TITLE
+    } else if record.text.is_some() {
         &leaf[..leaf.len().saturating_sub(3)]
     } else {
         leaf

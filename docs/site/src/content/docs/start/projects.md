@@ -11,6 +11,8 @@ A project is a local folder. Lode stores notes as `.md` files and keeps attachme
 
 In Lode Desktop, choose **Open project** on the left. Select a recent project to reopen it directly, or choose **Open folder…** to select an existing notes folder or an empty one. Star any project to keep it in **Favorites**. Lode may ask once for access to a folder it hasn’t remembered on this device.
 
+If your notes are in another app, see [Move notes into Lode](../import-export/migrate-notes.md) for export and conversion steps.
+
 Choose **Open in new window…** to select another folder while you keep working in your current project. Recent and favorite projects also have an **Open in new window** button beside their names.
 
 Use the **…** button beside a recent or favorite project to **Show in file manager**, **Copy path**, or **Forget project**. Forgetting removes the entry from Recent projects and Favorites without closing the project or deleting its files.
@@ -29,7 +31,9 @@ In Lode Desktop, choose **Open file** on the toolbar or in the command palette. 
 
 You can also use your file manager’s **Open with** for Markdown if it lists Lode, or pass a supported text or image file path to the executable, including the portable build.
 
-Loose files open read-only. For text files, use **Edit original** and confirm to unlock editing, then choose **Save original** to write changes. Lode checks for edits made by other apps before saving. You can skip the confirmation for future files and restore it with **Ask before editing again**.
+Markdown files opened this way go to their own window unless they belong to an open project, in which case Lode opens a project tab. Opening the same standalone file again brings its window forward.
+
+Loose files open read-only. For text files, use **Edit original** and confirm to unlock editing, then choose **Save original** to write changes. If another app has changed the file, Lode keeps your draft and refuses to overwrite the disk version. Copy your draft before choosing **Reload from disk**. You can skip the editing confirmation for future files and restore it with **Ask before editing again**.
 
 To copy a Markdown file, choose **Import into project**, select a folder in the open project, and choose **Import copy**. If no project is open, choose **Open a project to import** first. If the destination name is taken, Lode adds a number such as `README (2).md`. The copy uses the file’s last saved text; linked files are not copied.
 
@@ -95,11 +99,31 @@ Run **Merge note into another note** from the palette or Files menu. Choose a de
 
 1. Let Lode finish saving, then copy the entire folder or run **Export project archive** in the installed app to save it as a ZIP. Both preserve relative paths.
 2. Unzip the archive if you made one. On the new computer, select the project folder with **Open project**.
-3. To transfer preferences, run **Export settings** from Ctrl+K or **Settings → Backups**, then **Import settings** on the new computer. Import replaces settings after confirmation. Check saved project paths afterward.
+3. If the project has a `.lode` file, its saved project preferences load when you open the folder. To carry over your separate app profile, run **Export settings** from Ctrl+K or **Settings → Backups**, then **Import settings** on the new computer. Import replaces the profile after confirmation. Check saved project paths afterward.
+
+## Keep settings with a project
+
+Open **Settings → Project files → Save settings in project**. Lode copies the current appearance, editor preferences, keyboard shortcuts, link and new-note defaults, and file tree and attachment location settings into a `.lode` file at the project root. Changes to those settings in this project then save there. Projects without a `.lode` file continue using their app profile.
+
+Copy the entire folder, including `.lode`, to move or share a project's setup. Project ZIP archives include it, and you can track it in Git. Installed themes and snippets, plugin code and permissions, credentials, bookmarks, saved workspaces, and the current window layout stay in the app profile. If `.lode` selects an installed theme, install that theme separately on each device.
+
+For a read-only folder or a device that needs a different setup, select **Use profile settings on this device**. This leaves `.lode` in place for other devices. To reset the project for everyone, back up and remove `.lode` from the project root. See [Lode Sync project settings](../settings/sync.md#sync-project-settings) for shared projects.
+
+## Sync a project with Nextcloud
+
+If you already have a Nextcloud server, you can use its [desktop client](https://docs.nextcloud.com/server/stable/user_manual/en/desktop/index.html) to sync a project between Windows, macOS, and Linux. Sign in to Nextcloud there; no Lode Sync account is needed.
+
+1. On the computer with the current project, finish saving your notes and make a [project ZIP backup](../notes/file-recovery.md#back-up-a-project-as-dated-zips). Copy the project into a dedicated folder inside your local Nextcloud sync folder. Keep notes and attachments together so relative links still work. If Nextcloud already has the project you want to use, skip the copy and sync that folder instead.
+2. On each desktop, sync the same Nextcloud folder and wait for the first sync to finish. If the client uses virtual files, mark the entire project folder as available offline so notes and attachments are downloaded.
+3. In Lode, choose **Open project → Use a Nextcloud folder → Open synced folder…** and select the downloaded project folder. If you copied a project into Nextcloud, use that copy for future edits. On the second desktop, let Nextcloud download the project instead of uploading another copy.
+
+Check the Nextcloud desktop client for transfer status and errors. If two devices change the same file before syncing, Nextcloud can keep a [conflicted copy](https://docs.nextcloud.com/server/stable/user_manual/en/desktop/conflicts.html) on the computer where it detected the conflict. Compare both files on that computer before removing the copy. If a change arrives while you have an unsaved Lode draft, review Lode’s outside-edit prompt before choosing a version.
+
+Use one sync service per project. Deletes can propagate, so keep dated ZIP backups outside the synced project. See the [self-hosted sync FAQ](../settings/self-hosted-sync.md#faq) for mobile limits and how encryption differs from Lode Sync.
 
 ## Sync a project with Syncthing
 
-Use the Syncthing installation you already run on each desktop. Open its web interface, usually at [localhost:8384](http://localhost:8384). No Lode plugin or account is needed.
+Use Syncthing to sync between desktops. Open its web interface on each computer, usually at [localhost:8384](http://localhost:8384). No Lode plugin or account is needed. See the [self-hosted sync FAQ](../settings/self-hosted-sync.md#faq) for mobile limits and how encryption differs from Lode Sync.
 
 1. On the desktop with the current project, finish saving and run **Export project archive** in Lode to save a ZIP outside the project. Run **Open project folder** from the command palette to find the folder to share. Use one sync service per project: keep this folder outside other synced folders and leave Lode Sync off for it.
 2. In Syncthing on each desktop, choose **Actions → Show ID**. On each, choose **Add Remote Device**, paste the other desktop’s ID, and save. Check that both devices show as **Connected**.
@@ -145,10 +169,10 @@ Check transfer status and errors in Syncthing. If both desktops edit the same no
 
 | Data | Backup |
 | --- | --- |
-| Markdown notes, templates, and attachments | **Export project archive** or a copy of the whole project folder |
-| Preferences, project paths, bookmarks, and saved workspaces | **Export settings** |
+| Markdown notes, templates, attachments, and `.lode` project settings | **Export project archive** or a copy of the whole project folder |
+| App profile preferences, project paths, bookmarks, and saved workspaces | **Export settings** |
 | Previous versions and drafts | Recover a copy in [File Recovery](../notes/file-recovery.md) |
 
-A settings export doesn't include notes or attachments.
+A settings export backs up the app profile. Use a project archive to back up notes, attachments, and `.lode` together.
 
 To keep a copy off this computer, see [Copy project backups off-device with rclone](../notes/file-recovery.md#copy-project-backups-off-device-with-rclone).

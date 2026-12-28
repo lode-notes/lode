@@ -1,12 +1,20 @@
+<script module lang="ts">
+  export interface ProjectDocument { root: string; relative: string }
+  export interface OpenProjectWindow { root: string; label: string; name: string }
+  export interface FilePickerState { recent: string[]; projects: OpenProjectWindow[] }
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import DOMPurify from 'dompurify';
   import { confirm } from '../lib/confirm-dialog';
+  import { docxByteLimit, isDocx } from '../lib/docx-file';
   import { t } from '../lib/i18n.svelte';
   import { renderMarkdownMarkup } from '../lib/markdown';
   import { fileName, portableProjectPath } from '../lib/paths';
+  import { pdfByteLimit } from '../lib/pdf-file';
   import { emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import { decodePreviewText, isTextPreview, textFileExtension, textPreviewByteLimit } from '../lib/text-preview';
   import { OutsideEdit, type DesktopVault } from '../lib/vault';
@@ -14,14 +22,26 @@
   import type TextSourceViewer from './TextSourceViewer.svelte';
 
   type LooseFile = { path?: string; name: string } & (
-    { kind: 'markdown' | 'text'; text: string } | { kind: 'image'; url: string } | { kind: 'external' }
+    { kind: 'markdown' | 'text'; text: string } | { kind: 'image'; url: string } |
+    { kind: 'pdf'; source?: File } | { kind: 'docx'; source?: File } | { kind: 'external' }
   );
-  let { model, openProject, mobile = false }: { model: Workspace; openProject: () => Promise<void>; mobile?: boolean } = $props();
+  type OpenResult = LooseFile | { project: ProjectDocument } | { forwarded: true };
+  type OpenRequest = { action: 'pick'; title: string } | { action: 'recent'; path: string } | { action: 'launch' | 'reload' };
+  let { model, openProject, routeProject, onopen, mobile = false, standalone = false, systemPdfViewer = false }: {
+    model?: Workspace;
+    openProject?: () => Promise<void>;
+    routeProject?: (project: ProjectDocument) => Promise<boolean>;
+    onopen?: () => void;
+    mobile?: boolean;
+    standalone?: boolean;
+    systemPdfViewer?: boolean;
+  } = $props();
   const skipConfirmationKey = 'lode.loose-file.skip-edit-confirmation';
   let skipConfirmation = $state(false);
   let dialog: HTMLDialogElement;
   let picker = $state<HTMLInputElement>();
   let imageUrl: string | undefined;
+  let content = $state<HTMLElement>();
   let file = $state.raw<LooseFile>();
   let draft = $state('');
   let textEditor = $state<TextSourceViewer>();
@@ -42,8 +62,8 @@
   let startup: Promise<unknown> = Promise.resolve();
   const original = $derived(file?.kind === 'text' || file?.kind === 'markdown' ? file.text : undefined);
   const dirty = $derived(file?.kind === 'text' ? textDirty : original !== undefined && draft !== editorText(original));
-  const folders = $derived(model.entries.filter(({ kind, path }) => kind === 'folder' && portableProjectPath(path))
-    .map(({ path }) => path).sort((a, b) => a.localeCompare(b)));
+  const folders = $derived(model?.entries.filter(({ kind, path }) => kind === 'folder' && portableProjectPath(path))
+    .map(({ path }) => path).sort((a, b) => a.localeCompare(b)) ?? []);
   const preview = $derived(file?.kind === 'markdown' && !editing ? renderPreview(file.text) : '');
 
   function renderPreview(text: string) {
@@ -63,26 +83,54 @@
     skipConfirmation = localStorage.getItem(skipConfirmationKey) === 'true';
     let disposed = false;
     let stop: (() => void) | undefined;
-    const requested = () => {
-      if (disposed) return;
-      launchPending = true;
-      return checkLaunch();
-    };
-    startup = getCurrentWindow().listen('loose-file-requested', requested).then((unlisten) => {
-      if (disposed) unlisten();
-      else {
-        stop = unlisten;
-        return requested();
+    const window = getCurrentWindow();
+    const listeners: (() => void)[] = [];
+    if (standalone) {
+      for (const listener of [
+        window.onCloseRequested((event) => { event.preventDefault(); void close(); }),
+        window.listen('tray-quit-requested', () => { void close(); }),
+      ]) {
+        void listener.then((unlisten) => {
+          if (disposed) unlisten();
+          else listeners.push(unlisten);
+        }).catch(() => {});
       }
-    }).catch(() => {});
-    return () => { disposed = true; stop?.(); };
+      startup = load({ action: 'launch' });
+    } else {
+      const requested = () => {
+        if (disposed) return;
+        launchPending = true;
+        return checkLaunch();
+      };
+      startup = window.listen('loose-file-requested', requested).then((unlisten) => {
+        if (disposed) unlisten();
+        else {
+          stop = unlisten;
+          return requested();
+        }
+      }).catch(() => {});
+    }
+    return () => {
+      disposed = true;
+      stop?.();
+      for (const unlisten of listeners) unlisten();
+    };
   });
 
   function checkLaunch() {
-    if (!busy && !dialog.open && launchPending) {
+    if (!model?.busy && !busy && !dialog.open && launchPending) {
       launchPending = false;
-      return load('launch');
+      return load({ action: 'launch' });
     }
+  }
+
+  $effect(() => {
+    if (!model?.busy && launchPending) queueMicrotask(checkLaunch);
+  });
+
+  export function openQueuedFiles() {
+    launchPending = true;
+    return checkLaunch();
   }
 
   export async function openedAtStartup() {
@@ -95,7 +143,11 @@
       if (!busy && !dialog.open) picker?.click();
       return;
     }
-    return load('pick');
+    return load({ action: 'pick', title: t('Open file') });
+  }
+
+  export function openRecent(path: string) {
+    return load({ action: 'recent', path });
   }
 
   export function editProjectText(vault: DesktopVault, path: string, text: string, refresh: () => void) {
@@ -130,6 +182,8 @@
   async function mobilePreview(selected: File): Promise<LooseFile> {
     const name = selected.name;
     const unsupported: LooseFile = { name, kind: 'external' };
+    if (/\.pdf$/i.test(name) || selected.type === 'application/pdf') return { name, kind: 'pdf', source: selected };
+    if (isDocx(name)) return { name, kind: 'docx', source: selected };
     const markdown = /\.(md|markdown)$/i.test(name);
     if (markdown || isTextPreview(name)) {
       if (selected.size > textPreviewByteLimit) return unsupported;
@@ -147,6 +201,28 @@
     else return unsupported;
     imageUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
     return { name, kind: 'image', url: imageUrl };
+  }
+
+  function pdfLoader(pdf: LooseFile & { kind: 'pdf' }) {
+    return async (signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (pdf.source && pdf.source.size > pdfByteLimit) throw new Error(t('Choose a PDF no larger than 100 MiB.'));
+      const bytes = pdf.source ? await pdf.source.arrayBuffer()
+        : await invoke<ArrayBuffer | number[]>('read_loose_pdf', { path: pdf.path });
+      signal.throwIfAborted();
+      return Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes;
+    };
+  }
+
+  function docxLoader(docx: LooseFile & { kind: 'docx' }) {
+    return async (signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (docx.source && docx.source.size > docxByteLimit) throw new Error(t('Choose a Word document no larger than 25 MiB.'));
+      const bytes = docx.source ? await docx.source.arrayBuffer()
+        : await invoke<ArrayBuffer | number[]>('read_loose_docx', { path: docx.path });
+      signal.throwIfAborted();
+      return Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes;
+    };
   }
 
   async function discard() {
@@ -173,10 +249,12 @@
     if (!reloading) folder = '';
     changedOutside = confirming = importing = false;
     status = '';
+    if (standalone) void getCurrentWindow().setTitle(`${next.name} — Lode`).catch(() => {});
     if (!dialog.open) dialog.showModal();
   }
 
-  async function load(action: 'pick' | 'launch' | 'reload') {
+  async function load(request: OpenRequest) {
+    const { action } = request;
     if (busy || (action !== 'reload' && dialog.open)) return false;
     busy = true;
     try {
@@ -190,16 +268,38 @@
         refresh();
         return true;
       }
-      const request = action === 'pick' ? { action, title: t('Open file') } : { action };
-      const next = await invoke<LooseFile | null>('loose_file', { request });
+      let next = await invoke<OpenResult | null>('loose_file', { request });
       if (!next) return false;
+      if (action === 'launch' && !standalone) launchPending = true; // Check for the next queued file after closing.
+      if ('forwarded' in next) {
+        onopen?.();
+        return true;
+      }
+      if ('project' in next) {
+        if (await routeProject?.(next.project)) {
+          await invoke('loose_file', { request: { action: 'close' } });
+          return true;
+        }
+        next = await invoke<LooseFile | null>('loose_file', { request: { action: 'preview' } });
+        if (!next) return false;
+      }
+      if (action !== 'reload') {
+        await invoke('loose_file', { request: { action: 'remember' } }).catch(() => {});
+        onopen?.();
+        if (next.kind === 'pdf' && systemPdfViewer) {
+          try {
+            await invoke('loose_file', { request: { action: 'openDefault' } });
+            await invoke('loose_file', { request: { action: 'close' } }).catch(() => {});
+            return true;
+          } catch (issue) { error = message(issue); }
+        }
+      }
       showFile(next, action === 'reload');
-      if (action === 'launch') launchPending = true; // Check for the next queued file after closing.
       return true;
     } catch (issue) {
       error = message(issue);
       if (!dialog.open) dialog.showModal();
-      if (action === 'launch') launchPending = true;
+      if (action === 'launch' && !standalone) launchPending = true;
       return false;
     } finally {
       busy = false;
@@ -212,6 +312,10 @@
     busy = true;
     try {
       if (!await discard()) return;
+      if (standalone) {
+        await getCurrentWindow().destroy();
+        return;
+      }
       if (!mobile && !projectText) await invoke('loose_file', { request: { action: 'close' } });
       dialog.close();
       releaseImage();
@@ -236,7 +340,7 @@
   async function backToPreview() {
     if (busy) return;
     if (changedOutside) {
-      if (await load('reload')) editing = false;
+      if (await load({ action: 'reload' })) editing = false;
       return;
     }
     busy = true;
@@ -282,7 +386,7 @@
 
   async function importCopy(event: SubmitEvent) {
     event.preventDefault();
-    if (file?.kind !== 'markdown' || !model.vault || busy || model.busy) return;
+    if (file?.kind !== 'markdown' || !model?.vault || busy || model.busy) return;
     busy = true;
     status = error = '';
     try {
@@ -302,13 +406,26 @@
     } catch (issue) { error = message(issue); }
     finally { busy = false; }
   }
+
+  async function detach() {
+    if (busy || dirty) return;
+    busy = true;
+    error = '';
+    try {
+      await invoke('loose_file', { request: { action: 'detach' } });
+    } catch (issue) {
+      error = message(issue);
+      return;
+    } finally { busy = false; }
+    await close();
+  }
 </script>
 
 {#if mobile}
   <!-- Let providers show Markdown files even if they report a generic MIME type. -->
   <input type="file" hidden bind:this={picker} onchange={readPickedFile} />
 {/if}
-<dialog class="loose-file-viewer" data-lode-part="dialog" aria-labelledby="loose-file-title" bind:this={dialog}
+<dialog class="loose-file-viewer" class:standalone data-lode-part="dialog" aria-labelledby="loose-file-title" bind:this={dialog}
   oncancel={(event) => { event.preventDefault(); void close(); }}
   onkeydown={(event) => {
     if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -324,7 +441,7 @@
     {/if}
   </header>
   {#if file}
-    <section class="loose-file-content" class:text-preview={file.kind === 'text'}>
+    <section class="loose-file-content" class:text-preview={file.kind === 'text' || file.kind === 'docx'} bind:this={content}>
       {#if editing && file.kind === 'text'}
         {#await import('./TextSourceViewer.svelte')}
           <p role="status">{t('Opening text editor…')}</p>
@@ -350,6 +467,24 @@
         {/await}
       {:else if file.kind === 'image'}
         <img src={file.url} alt={file.name} onerror={() => error = t('This image could not be previewed.')} />
+      {:else if file.kind === 'pdf'}
+        {@const loadBytes = pdfLoader(file)}
+        {#await import('./PdfViewer.svelte')}
+          <p role="status">{t('Opening PDF…')}</p>
+        {:then { default: PdfViewer }}
+          <PdfViewer path={file.name} {loadBytes} scrollPane={content} />
+        {:catch}
+          <p role="alert">{t('Could not load the PDF viewer.')}</p>
+        {/await}
+      {:else if file.kind === 'docx'}
+        {@const loadBytes = docxLoader(file)}
+        {#await import('./DocxViewer.svelte')}
+          <p role="status">{t('Opening Word document…')}</p>
+        {:then { default: DocxViewer }}
+          <DocxViewer name={file.name} {loadBytes} />
+        {:catch}
+          <p role="alert">{t('Could not load the Word document viewer.')}</p>
+        {/await}
       {:else}
         <p>{t('A preview is unavailable for this file.')}</p>
       {/if}
@@ -362,7 +497,7 @@
         <button class="secondary" onclick={() => { confirming = remember = false; }}>{t('Cancel')}</button>
       </fieldset>
     {/if}
-    {#if importing && model.vault}
+    {#if importing && model?.vault}
       <form onsubmit={importCopy}>
         <label>{t('Folder in {project}', { project: model.vault.name })}
           <select bind:value={folder} disabled={busy}>
@@ -383,14 +518,14 @@
     {#if file}
       {#if editing}
         <button class="primary" disabled={busy || !dirty || changedOutside} onclick={save}>{t('Save original')}</button>
-        <button class="secondary" disabled={busy} onclick={() => load('reload')}>{t('Reload from disk')}</button>
+        <button class="secondary" disabled={busy} onclick={() => load({ action: 'reload' })}>{t('Reload from disk')}</button>
         {#if file.kind === 'text' && !projectText}
           <button class="secondary" disabled={busy} onclick={backToPreview}>{t('Back to preview')}</button>
         {/if}
       {:else if !mobile && original !== undefined && !confirming}
         <button class="secondary" disabled={busy} onclick={() => skipConfirmation ? enableEditing() : confirming = true}>{t('Edit original')}</button>
       {/if}
-      {#if file.kind === 'markdown' && !importing}
+      {#if file.kind === 'markdown' && !importing && model}
         {#if model.vault}
           <button class="secondary" disabled={busy || model.busy} onclick={() => { folder = ''; importing = true; }}>{t('Import into project')}</button>
         {:else}
@@ -399,6 +534,9 @@
       {/if}
       {#if !mobile && !editing}
         <button class={file.kind === 'external' ? 'primary' : 'secondary'} disabled={busy} onclick={openDefault}>{t('Open in default app')}</button>
+      {/if}
+      {#if !mobile && !standalone && !projectText}
+        <button class="secondary" disabled={busy || dirty} onclick={detach}>{t('Open in new window')}</button>
       {/if}
       {#if !mobile && skipConfirmation && original !== undefined && !projectText}
         <button class="secondary" disabled={busy} onclick={() => {
@@ -416,6 +554,12 @@
     display: flex; flex-direction: column; gap: .75rem;
     width: min(900px, calc(100vw - 36px)); max-height: calc(100dvh - 36px); margin: auto; padding: 1rem;
   }
+  dialog.loose-file-viewer.standalone[open] {
+    width: 100%; height: 100%; max-height: none; max-width: none;
+    border: 0; border-radius: 0; box-shadow: none;
+  }
+  .standalone .loose-file-content { flex: 1; }
+  .standalone textarea { height: 100%; resize: none; }
   h2, p, pre { margin: 0; overflow-wrap: anywhere; }
   .loose-file-content { min-height: 8rem; overflow: auto; }
   .loose-file-content.text-preview { display: flex; flex-direction: column; height: min(55dvh, 38rem); }

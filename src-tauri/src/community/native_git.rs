@@ -15,8 +15,8 @@ const WRITE: &[Permission] = &[
 
 fn authorize(action: &Value, grants: &[Permission]) -> Result<()> {
     let write = match action.get("kind").and_then(Value::as_str) {
-        Some("status" | "history" | "commitFiles" | "diff" | "conflict" | "syncTarget") => false,
-        Some("init" | "stage" | "unstage" | "commit" | "resolveConflict" | "commitMerge" | "sync" | "scheduleTarget" | "scheduledSync") => true,
+        Some("status" | "history" | "commitFiles" | "diff" | "conflict" | "syncTarget" | "remoteBranches" | "reviewBranches" | "recoveredRefs") => false,
+        Some("init" | "stage" | "unstage" | "commit" | "resolveConflict" | "commitMerge" | "sync" | "scheduleTarget" | "scheduledSync" | "connectUpstream" | "publishPreview" | "publish" | "firstPublishPreview" | "firstPublish" | "mergeReviewed") => true,
         _ => return Err("Unsupported Project Git action.".into()),
     };
     if !READ.iter().all(|grant| grants.contains(grant)) {
@@ -47,7 +47,7 @@ pub async fn community_native_git(
             .try_lock()
             .map_err(|_| "Another Lode Git operation is in progress.")?;
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        if matches!(action.get("kind").and_then(Value::as_str), Some("scheduleTarget" | "scheduledSync"))
+        if matches!(action.get("kind").and_then(Value::as_str), Some("scheduleTarget" | "scheduledSync" | "publishPreview" | "publish" | "firstPublishPreview" | "firstPublish" | "mergeReviewed"))
             && crate::lode_sync::has_project_binding(&window, &identity.project)?
         {
             let message = "This project is linked to Lode Sync. Use a separate project for scheduled Git sync.";
@@ -57,7 +57,7 @@ pub async fn community_native_git(
                 Err(message.into())
             };
         }
-        if matches!(action.get("kind").and_then(Value::as_str), Some("sync" | "scheduledSync"))
+        if matches!(action.get("kind").and_then(Value::as_str), Some("sync" | "scheduledSync" | "publishPreview" | "publish" | "firstPublishPreview" | "firstPublish" | "mergeReviewed"))
             && crate::offline::enabled()
         {
             return Err(crate::offline::PAUSED.into());
@@ -99,6 +99,11 @@ mod tests {
         assert!(authorize(&json!({"kind": "scheduleTarget"}), READ).is_err());
         assert!(authorize(&json!({"kind": "scheduledSync"}), READ).is_err());
         assert!(authorize(&json!({"kind": "scheduledSync"}), &grants).is_ok());
+        for kind in ["publishPreview", "publish", "firstPublishPreview", "firstPublish", "connectUpstream"] {
+            assert!(authorize(&json!({ "kind": kind }), READ).is_err());
+            assert!(authorize(&json!({ "kind": kind }), &grants).is_ok());
+        }
+        assert!(authorize(&json!({ "kind": "reviewBranches" }), READ).is_ok());
         assert!(authorize(&json!({"kind": "sync", "root": "other"}), &grants).is_err());
         assert!(authorize(&json!({"kind": "command"}), &grants).is_err());
     }

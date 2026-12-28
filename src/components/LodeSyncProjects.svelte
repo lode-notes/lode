@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectSettingsPath } from '../lib/project-settings';
   import { t } from '../lib/i18n.svelte';
 
   import SettingsBackButton from './SettingsBackButton.svelte';
@@ -207,7 +208,7 @@
   }));
   let entryKinds = $derived(new Map(entries.map((entry) => [entry.path, entry.kind])));
   let missingChoices = $derived(folders.some((path) => path !== '.' && entryKinds.get(path) !== 'folder')
-    || excludedNotes.some((path) => entryKinds.get(path) !== 'note'));
+    || excludedNotes.some((path) => path !== projectSettingsPath && entryKinds.get(path) !== 'note'));
   async function request<T>(action: Action) {
     const result = await invoke<T>('lode_sync_project', { action });
     switch (action.type) {

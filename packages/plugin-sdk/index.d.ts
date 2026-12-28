@@ -1034,6 +1034,8 @@ interface TrustedPluginWindow {
   /** Project notes. Read, create, and update operations use the corresponding vault grants. */
   readonly notes?: Pick<CommunityNoteOperations, 'read' | 'create' | 'update'> & {
     watchIndex(listener: (index: PluginNoteIndex) => void): PluginCleanup;
+    /** Resolve links and embeds in supplied Markdown with project rules. Requires vault:read. */
+    links?(path: string, source: string): Promise<readonly (PluginPositionedLink & { embed: boolean })[]>;
     watchTags?(listener: (tags: readonly PluginProjectTag[]) => void): PluginCleanup;
     refresh(): Promise<void>;
     openAt(path: string, range: PluginSourceRange & { anchor?: string; anchorOffset?: number }): Promise<void>;

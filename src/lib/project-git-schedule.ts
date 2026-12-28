@@ -1,4 +1,5 @@
 import { confirm } from './confirm-dialog';
+import { t } from './i18n.svelte';
 import { message } from './workspace.svelte';
 import type { GitRequest, NativeGit } from './plugin-project-git';
 
@@ -7,21 +8,69 @@ const intervals = [5, 15, 30, 60] as const;
 type Direction = keyof typeof directions;
 type Interval = typeof intervals[number];
 type Target = Record<'branch' | 'upstream' | 'remote' | 'remoteRef' | 'trackingRef' | 'url', string>;
-type Result = { status: 'complete' | 'skipped' | 'paused' | 'error'; message: string };
-type Schedule = { target: Target; direction: Direction; minutes: Interval; last?: Result & { at: number } };
-type State = { schedule?: Schedule; nextRun?: number; running: boolean };
+type Result = {
+  status: 'complete' | 'skipped' | 'paused' | 'error'; message: string;
+  remoteHead?: string; pushed?: boolean; changedFiles?: number; ahead?: number; behind?: number;
+};
+type Evidence = { at: number; commit: string };
+type Attempt = Result & { at: number; branch?: string; trackingRef?: string };
+type Schedule = { target: Target; direction: Direction; minutes: Interval; last?: Attempt; lastSuccess?: number; remoteChecked?: Evidence; lastPush?: Evidence };
+type Observation = Evidence & { branch: string; upstream: string; url: string };
+type Backup = { remoteChecked?: Observation; lastPush?: Observation; lastAttempt?: Attempt; lastSuccess?: number };
+type State = { schedule?: Schedule; backup: Backup; nextRun?: number; running: boolean };
 
 function validTarget(target: Target | undefined): target is Target {
   return !!target && (['branch', 'upstream', 'remote', 'remoteRef', 'trackingRef', 'url'] as const)
     .every((field) => typeof target[field] === 'string' && !!target[field]);
 }
 
+function isCommit(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
+}
+
+function validEvidence(value: Evidence | undefined): value is Evidence {
+  return !!value && Number.isSafeInteger(value.at) && value.at > 0 && isCommit(value.commit);
+}
+
+function validObservation(value: Observation | undefined): value is Observation {
+  return !!value && validEvidence(value)
+    && [value.branch, value.upstream, value.url].every((field) => typeof field === 'string' && !!field);
+}
+
+function validAttempt(value: Attempt | undefined): value is Attempt {
+  return !!value && Number.isSafeInteger(value.at) && value.at > 0 && typeof value.message === 'string'
+    && ['complete', 'skipped', 'paused', 'error'].includes(value.status);
+}
+
+const backupKeyFor = (root: string) => `lode.project-git-backup.v1:${root}`;
+const scheduleKeyFor = (root: string) => `lode.project-git-schedule.v1:${root}`;
+
+function scheduledAttempt(schedule?: Schedule) {
+  if (validTarget(schedule?.target) && validAttempt(schedule?.last)) {
+    const { branch, trackingRef } = schedule.target;
+    return { ...schedule.last, branch, trackingRef };
+  }
+}
+
+export function lastGitSyncIssue(root: string, branch: string, trackingRef: string) {
+  try {
+    const backup: Backup | null = JSON.parse(localStorage.getItem(backupKeyFor(root)) ?? 'null');
+    const schedule: Schedule | undefined = JSON.parse(localStorage.getItem(scheduleKeyFor(root)) ?? 'null');
+    const last = [backup?.lastAttempt, scheduledAttempt(schedule)]
+      .filter((attempt): attempt is Attempt => validAttempt(attempt) && attempt.branch === branch && attempt.trackingRef === trackingRef)
+      .sort((first, second) => second.at - first.at)[0];
+    if (last?.status === 'error' || last?.status === 'paused') return last.status;
+  } catch { /* Git status is still available without saved sync history. */ }
+}
+
 export function projectGitSchedule(root: string, writable: boolean, signal: AbortSignal,
   check: (operation?: AbortSignal) => void, send: NativeGit,
   runProjectSync: (action: GitRequest, changesFiles: boolean) => Promise<unknown>, busy: () => boolean) {
-  const key = `lode.project-git-schedule.v1:${root}`;
+  const key = scheduleKeyFor(root);
+  const backupKey = backupKeyFor(root);
   const listeners = new Set<(state: State) => void>();
   let schedule: Schedule | undefined;
+  let backup: Backup = {};
   let stored: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let nextRun: number | undefined;
@@ -44,7 +93,60 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
     } catch { throw new Error('Could not save the Git sync schedule on this device.'); }
   }
 
-  function state(): State { return { schedule, nextRun, running }; }
+  function observation(evidence: Evidence, target: Target): Observation {
+    return { ...evidence, branch: target.branch, upstream: target.upstream, url: target.url };
+  }
+
+  function readBackup(): Backup {
+    let saved: Backup = {};
+    try { saved = JSON.parse(localStorage.getItem(backupKey) ?? '{}') ?? {}; }
+    catch { /* Retain session and scheduled evidence. */ }
+    const newer = (first?: Observation, second?: Observation) => {
+      if (!validObservation(second)) return first;
+      return !first || second.at >= first.at ? second : first;
+    };
+    const lastPush = schedule && validEvidence(schedule.lastPush) ? observation(schedule.lastPush, schedule.target) : undefined;
+    const remoteChecked = schedule && validEvidence(schedule.remoteChecked) ? observation(schedule.remoteChecked, schedule.target) : undefined;
+    const lastAttempt = [scheduledAttempt(schedule), backup.lastAttempt, saved.lastAttempt]
+      .filter(validAttempt).sort((first, second) => second.at - first.at)[0];
+    const lastSuccess = Math.max(...[backup.lastSuccess, saved.lastSuccess, schedule?.lastSuccess,
+      lastAttempt?.status === 'complete' ? lastAttempt.at : undefined]
+      .filter((at): at is number => typeof at === 'number' && Number.isSafeInteger(at) && at > 0), 0);
+    return {
+      lastPush: newer(newer(backup.lastPush, saved.lastPush), lastPush),
+      remoteChecked: newer(newer(backup.remoteChecked, saved.remoteChecked), remoteChecked),
+      lastAttempt,
+      lastSuccess: lastSuccess || undefined,
+    };
+  }
+
+  function persistBackup() {
+    try { localStorage.setItem(backupKey, JSON.stringify(backup)); }
+    catch { /* Keep evidence for this session. */ }
+  }
+
+  function remember(target: unknown, value: unknown, recordAttempt = false) {
+    if (!validTarget(target as Target) || !value || typeof value !== 'object') return;
+    const result = value as Result;
+    const { branch, trackingRef } = target as Target;
+    const at = Date.now();
+    const attempt: Attempt = { ...result, at, branch, trackingRef };
+    const checked = isCommit(result.remoteHead) ? observation({ at, commit: result.remoteHead }, target as Target) : undefined;
+    if (!checked && !recordAttempt) return;
+    backup = readBackup();
+    if (checked) {
+      backup.remoteChecked = checked;
+      if (result.pushed === true) backup.lastPush = checked;
+    }
+    if (recordAttempt && validAttempt(attempt)) {
+      backup.lastAttempt = attempt;
+      if (attempt.status === 'complete') backup.lastSuccess = at;
+    }
+    persistBackup();
+    notify();
+  }
+
+  function state(): State { return { schedule, backup, nextRun, running }; }
   function notify() { for (const listen of listeners) listen(state()); }
 
   function arm() {
@@ -94,10 +196,21 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
       running = false;
       if (schedule !== current || signal.aborted) arm();
     }
+    remember(current.target, result);
     if (schedule !== current || signal.aborted) return;
     try {
-      if (localStorage.getItem(key) === expected) save({ ...current, last: { ...result, at: Date.now() } });
-      else read();
+      if (localStorage.getItem(key) === expected) {
+        const at = Date.now();
+        const next = { ...current, last: { ...result, at } };
+        if (result.status === 'complete') next.lastSuccess = at;
+        if (isCommit(result.remoteHead)) {
+          next.remoteChecked = { at, commit: result.remoteHead };
+          if (result.pushed) next.lastPush = next.remoteChecked;
+        }
+        save(next);
+        backup = readBackup();
+        persistBackup();
+      } else read();
     } catch (failure) {
       schedule = { ...current, last: { status: 'paused', message: message(failure), at: Date.now() } };
     }
@@ -105,12 +218,19 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
   }
 
   function storageChanged(event: StorageEvent) {
+    if (event.key === backupKey) {
+      backup = readBackup();
+      notify();
+      return;
+    }
     if (event.key !== key && event.key !== null) return;
     read();
+    backup = readBackup();
     arm();
   }
 
   read();
+  backup = readBackup();
   arm();
   window.addEventListener('storage', storageChanged, { signal });
   signal.addEventListener('abort', () => {
@@ -120,6 +240,7 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
 
   return {
     intervals,
+    remember,
     watch(listen: (value: State) => void) {
       check();
       listeners.add(listen);
@@ -138,12 +259,26 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
       )) return;
       checkWritable(operation);
       if (running) throw new Error('Wait for the current Git sync to finish.');
-      save({ direction, minutes, target });
+      const sameTarget = schedule && (Object.keys(target) as (keyof Target)[])
+        .every((field) => schedule?.target[field] === target[field]);
+      if (sameTarget && schedule?.last?.ahead && schedule.last.behind) {
+        const { review } = await send({ kind: 'publishPreview' }) as { review: { local: unknown[]; upstream: unknown[] } };
+        checkWritable(operation);
+        if (review.local.length && review.upstream.length) throw new Error(t('The branches still diverge. Review them before resuming.'));
+      }
+      const evidence = sameTarget ? {
+        lastSuccess: schedule?.lastSuccess, remoteChecked: schedule?.remoteChecked, lastPush: schedule?.lastPush,
+      } : {};
+      backup = readBackup();
+      persistBackup();
+      save({ direction, minutes, target, ...evidence });
       arm();
     },
     disable() {
       check();
       if (running) throw new Error('Wait for the current Git sync to finish.');
+      backup = readBackup();
+      persistBackup();
       save();
       arm();
     },

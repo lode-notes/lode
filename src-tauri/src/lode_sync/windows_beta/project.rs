@@ -224,7 +224,11 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
 }
 
 fn state_dir(window: &WebviewWindow) -> Result<PathBuf> {
-    let profile = window
+    state_dir_for_app(window.app_handle())
+}
+
+fn state_dir_for_app(app: &tauri::AppHandle) -> Result<PathBuf> {
+    let profile = app
         .path()
         .app_local_data_dir()
         .map_err(|_| "Could not find Lode's local data folder.")?;
@@ -339,6 +343,29 @@ fn scan_failure(folder: &Path, reason: impl std::fmt::Display) -> String {
     format!("Could not scan folder “{}”. {reason}", folder.display())
 }
 
+pub(crate) fn known_cloud_attachments(app: &tauri::AppHandle, root: &Path) -> Result<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    let (canonical, _) = macos::binding_root(root).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "macos")]
+    let root = canonical.as_path();
+    let path = binding_path(&state_dir_for_app(app)?, root)?;
+    let Some(binding) = load(&path)? else {
+        return Ok(Vec::new());
+    };
+    let api = configured()
+        .filter(|api| binding.origin == origin(api))
+        .ok_or("The saved Lode Sync service is unavailable in this build.")?;
+    let target = credentials::project_target(
+        &app.config().identifier,
+        &api.url,
+        binding.account,
+        binding.project,
+    );
+    let key = credentials::read_project(&target)?
+        .ok_or("Unlock this project's Lode Sync key on this device.")?;
+    worker::known_cloud_attachments(root, &path, &binding, &key)
+}
+
 fn check_scan_limit<'a>(root: &Path, mut selected: impl Iterator<Item = &'a Entry>) -> Result<()> {
     if let Some(entry) = selected.nth(MAX_ENTRIES) {
         let parent = Path::new(&entry.path)
@@ -389,12 +416,13 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
             if name.eq_ignore_ascii_case(".git") {
                 return Err(scan_failure(&folder(), GIT_PROJECT));
             }
-            if name.starts_with('.') || name.eq_ignore_ascii_case("Lode Trash") {
+            let project_settings = relative.is_empty() && name == super::record::PROJECT_SETTINGS_PATH;
+            if (name.starts_with('.') && !project_settings) || name.eq_ignore_ascii_case("Lode Trash") {
                 continue;
             }
             let info = fs::symlink_metadata(child.path())
                 .map_err(|error| scan_failure(&folder(), error))?;
-            if excluded_metadata(&info) {
+            if excluded_metadata(&info) || (project_settings && !info.is_file()) {
                 continue;
             }
             let relative = if relative.is_empty() {
@@ -432,6 +460,9 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
 }
 
 fn file_kind(path: &str) -> Option<Kind> {
+    if path == super::record::PROJECT_SETTINGS_PATH {
+        return Some(Kind::Note);
+    }
     match Path::new(path)
         .extension()?
         .to_str()?

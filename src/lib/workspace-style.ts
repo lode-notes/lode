@@ -40,6 +40,12 @@ export const workspaceStyle: StyleSettingsSource = {
     group('Note page', [
       number('note-width', 'Note width', 360, 1600, 'px', '--style-workspace-note-width', 10),
       number('note-gutter', 'Side padding', 8, 100),
+      { ...number('editor-text-inset', 'Editor text inset', 0, 160),
+        description: 'Space between the gutter and text in Source and Live Preview. Overrides centered positioning. Set all three editor gutter controls to 0 for text beside the line numbers.' },
+      { ...number('line-number-gap', 'Line number end padding', 0, 32),
+        description: 'Space after the line number, before the fold arrows or editor text.' },
+      { ...number('fold-gutter-width', 'Fold arrow gutter width', 0, 48),
+        description: 'Space reserved for fold arrows in Source and Live Preview. Set to 0 to hide gutter arrows; folding commands still work.' },
       number('note-top-padding', 'Top padding', 0, 120),
       number('note-bottom-padding', 'Bottom padding in Reading view', 0, 180),
       number('title-rule-width', 'Title rule width', 0, 180, 'px', '--lode-title-rule'),
@@ -153,5 +159,9 @@ export function workspaceStyleRules(values: StyleValues) {
   const pageRadius = values['page-radius'];
   const radius = typeof pageRadius === 'number' && pageRadius >= 0 && pageRadius <= 32
     ? `:is([data-lode-part="reading-pane"], [data-lode-part="editor-pane"]) { border-radius: ${pageRadius}px; }` : '';
-  return rules + pages + radius;
+  const editorInset = typeof values['editor-text-inset'] === 'number'
+    ? '.source-editor .cm-content { margin-inline-start: 0; padding-inline-start: var(--style-workspace-editor-text-inset); }' : '';
+  const foldGutter = typeof values['fold-gutter-width'] === 'number'
+    ? '.source-editor .cm-foldGutter { inline-size: var(--style-workspace-fold-gutter-width); overflow: hidden; }' : '';
+  return rules + pages + radius + editorInset + foldGutter;
 }

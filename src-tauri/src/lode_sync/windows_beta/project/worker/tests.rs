@@ -29,6 +29,98 @@ fn open(root: &Path, dir: &Path, binding: &Binding) -> Worker {
 }
 
 #[test]
+fn project_settings_sync_only_at_the_root_and_preserve_competing_edits() {
+    let sender = tempfile::tempdir().unwrap();
+    let receiver = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    let key = zeroize::Zeroizing::new([17; 32]);
+    let path = record::PROJECT_SETTINGS_PATH;
+    let settings = |mode| json!({
+        "format": "lode-project-settings", "version": 1, "settings": { "appearance": { "mode": mode } }
+    }).to_string();
+    fs::create_dir(sender.path().join("Notes")).unwrap();
+    fs::write(sender.path().join("Notes").join(path), settings("light")).unwrap();
+    fs::write(sender.path().join(path), "unrelated dotfile").unwrap();
+    let review = json!(consent::reviewed_entries(sender.path(), &binding.selection).unwrap());
+    assert_eq!(review[0]["path"], path);
+    assert_eq!(review[0]["blockedReason"], record::INVALID_PROJECT_SETTINGS);
+    let initial_settings = format!("\u{feff}{}", settings("light"));
+    fs::write(sender.path().join(path), &initial_settings).unwrap();
+    let catalog = scan(sender.path()).unwrap();
+    assert_eq!(catalog.iter().map(|entry| entry.path.as_str()).collect::<Vec<_>>(), [path, "Notes"]);
+    binding.selection.folders = vec!["Notes".into()];
+    assert!(!upload_entry_in_scope(&binding, &catalog[0]));
+    binding.selection.folders = vec![".".into()];
+    let mut source = open(sender.path(), &state.path().join("sender"), &binding);
+    source.capture(catalog, &binding).unwrap();
+    let (&id, initial) = source.journal.items.iter().find_map(|(id, item)| {
+        let change = item.pending.as_ref()?;
+        (change.path == path).then_some((id, change))
+    }).unwrap();
+
+    let mut peer = open(receiver.path(), &state.path().join("receiver"), &binding);
+    peer.apply(row(binding.project, id, 1, &key, initial.record.clone()), &key, &binding, false).unwrap();
+    assert_eq!(fs::read_to_string(receiver.path().join(path)).unwrap(), initial_settings);
+    let local = settings("dark");
+    fs::write(receiver.path().join(path), &local).unwrap();
+    let remote = settings("light").replace("\"version\":1", "\"version\":2");
+    peer.apply(row(binding.project, id, 2, &key, Some(note(path, &remote))), &key, &binding, false).unwrap();
+    assert_eq!(fs::read_to_string(receiver.path().join(path)).unwrap(), remote);
+    let saved = scan(receiver.path()).unwrap().into_iter()
+        .find(|entry| entry.path.starts_with("Lode project settings (sync conflict")).unwrap();
+    assert_eq!(fs::read_to_string(receiver.path().join(saved.path)).unwrap(), local);
+
+    // A broken settings file should be reported without blocking ordinary notes
+    // or treating the settings as a deletion.
+    binding.consent = consent::Consent::allow_empty_link();
+    fs::write(sender.path().join(path), "<<<<<<< HEAD").unwrap();
+    fs::write(sender.path().join("Notes").join("New.md"), "# New").unwrap();
+    let capture = source.capture(scan(sender.path()).unwrap(), &binding).unwrap();
+    let activity = json!(source.activity(&binding, Some(&capture), None));
+    assert_eq!(activity["localOnly"], json!([{"path": path, "reason": record::INVALID_PROJECT_SETTINGS}]));
+    assert!(activity["uploads"].as_array().unwrap().contains(&json!("Notes/New.md")));
+    assert!(capture.blocked.contains(&id));
+}
+
+#[test]
+fn missing_excluded_project_settings_do_not_hold_note_uploads() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let path = state.path().join("binding.json");
+    let mut binding = binding(Uuid::new_v4());
+    let settings_path = record::PROJECT_SETTINGS_PATH;
+    binding.selection.excluded_notes = vec![settings_path.into()];
+    binding.consent = consent::Consent::allow_empty_link();
+    let settings = r#"{"format":"lode-project-settings","version":1,"settings":{}}"#;
+    fs::write(root.join(settings_path), settings).unwrap();
+    // Simulate a binding created before settings exclusions were path-only.
+    binding.excluded_note_ids.insert(
+        settings_path.into(),
+        vault::note_identity(&root, settings_path).unwrap(),
+    );
+    save(&path, &binding, true).unwrap();
+    fs::remove_file(root.join(settings_path)).unwrap();
+    fs::write(root.join("Shared.md"), "share me").unwrap();
+
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert!(binding.excluded_note_ids.is_empty());
+    assert_eq!(binding.selection.excluded_notes, [settings_path]);
+    assert!(consent::missing_choices(&catalog, &binding.selection).is_empty());
+    let mut worker = open(&root, state.path(), &binding);
+    let capture = worker.capture(catalog, &binding).unwrap();
+    assert!(!capture.missing_exclusion);
+    assert_eq!(json!(worker.activity(&binding, Some(&capture), None))["uploads"], json!(["Shared.md"]));
+
+    fs::write(root.join(settings_path), settings).unwrap();
+    let catalog = scan(&root).unwrap();
+    let entry = catalog.iter().find(|entry| entry.path == settings_path).unwrap();
+    assert!(!upload_entry_in_scope(&binding, entry));
+}
+
+#[test]
 fn oversized_new_files_stay_in_activity_until_they_fit_or_are_removed() {
     let project = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();

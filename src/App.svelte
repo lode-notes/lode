@@ -88,8 +88,10 @@
   import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
   import NoteCover from './components/NoteCover.svelte';
-  import ProjectPicker from './components/ProjectPicker.svelte';
+  import ProjectPicker, { type ImportFile } from './components/ProjectPicker.svelte';
   import LooseFileViewer from './components/LooseFileViewer.svelte';
+  import type { FilePickerState, ProjectDocument } from './components/LooseFileViewer.svelte';
+  import lodeIcon from '../src-tauri/icons/32x32.png';
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
@@ -110,6 +112,7 @@
   import PerformanceSettingsPanel from './components/PerformanceSettingsPanel.svelte';
   import { networkSettings } from './lib/network-settings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
+  import ProjectBackupSettings from './components/ProjectBackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
@@ -161,6 +164,7 @@
   import { installVimMappings } from './lib/vim-keys';
   import { markdownActions } from './lib/editor-commands';
   import { loadOrderedListSettings, orderedListPattern, orderedListStorageKey, saveOrderedListSettings } from './lib/ordered-list-style';
+  import { imageAlignmentAt, imageAlignmentKey, loadImageAlignment, type ImageAlignment } from './lib/image-alignment';
   import type { OrderedListMarker } from './lib/ordered-list-style';
   import { loadMarkdownFormatOptions, saveMarkdownFormatOptions, type MarkdownFormatOptions } from './lib/markdown-format-options';
   import { tableCommandLabels } from './lib/markdown-tables';
@@ -169,18 +173,18 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, namePastedImagesKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
+  import FolderPreviews from './components/FolderPreviews.svelte';
   import ProjectPathBar from './components/ProjectPathBar.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import EmojiPicker from './components/EmojiPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
-  import FolderPreviews from './components/FolderPreviews.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
     PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions, TrustedPluginContextV15 } from '@lode/plugin-sdk';
   import { Workspace, editorText, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
-  import { pluginSearchOptions } from './lib/plugin-vault';
+  import { pluginLinkPositions, pluginSearchOptions } from './lib/plugin-vault';
   import type { NoteAudit } from './lib/workspace.svelte';
   import { attachmentFolder, attachmentInput, mediaKind, transferAttachments } from './lib/attachments';
   import type { AttachmentInput, AttachmentLocation } from './lib/attachments';
@@ -188,6 +192,7 @@
   import { importPdfFile, isPdfFile, noPdfText, pdfImportDetails } from './lib/pdf-file';
   import type { PdfImportDetails } from './lib/pdf-file';
   import { pdfDestination } from './lib/pdf-highlight';
+  import { mediaTimeDestination } from './lib/media-time';
   import type { PdfDestination } from './lib/pdf-highlight';
   import { installOcr, ocrCore, ocrModel, removeLegacyFastOcr, removeOcrDownloads } from './lib/ocr-assets';
   import { loadPdfOcr, ocrLanguages, savePdfOcr } from './lib/ocr-settings';
@@ -216,6 +221,9 @@
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { supportsExternalAttachment } from './lib/external-attachments';
+  import { decodeProjectSettings, encodeProjectSettings, projectAppearance, projectSettingsPath, projectTree, type ProjectSettings } from './lib/project-settings';
+  import { loadLinkSettings } from './lib/link-settings';
+  import { loadNewNoteFrontmatter } from './lib/new-note-frontmatter';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, noteCover, readStructuredFrontmatter, updateStructuredFrontmatter, writeNoteCover } from './lib/frontmatter';
   import type { NoteCoverPosition } from './lib/frontmatter';
@@ -230,6 +238,7 @@
   import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
   import type { CheckedCommunityHost, InstalledPlugin } from './plugins/community.svelte';
   import { TrustedPlugins, pluginProtocolUrl } from './plugins/trusted.svelte';
+  import type { MeasurePluginCallback } from './plugins/performance';
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
   import { officialExportAccess } from './lib/plugin-export';
   import TrustedPluginMount from './components/TrustedPluginMount.svelte';
@@ -258,7 +267,7 @@
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import { addRelationship, type EditableRelationship } from './plugins/note-relationships/edit';
-  import { projectGitAccess, type ProjectGitAccess } from './lib/plugin-project-git';
+  import { projectGitAccess, projectGitId, readGitBranches, watchGitChanges, type GitFileChange, type GitSyncState, type ProjectGitAccess } from './lib/plugin-project-git';
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, selectedNoteListItems, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
@@ -281,7 +290,7 @@
   import type { TagScope } from './lib/note-tags';
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
-  import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
+  import { closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileQueuedEdits, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
@@ -289,6 +298,8 @@
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
+  const systemPdfViewerKey = 'lode.pdf.use-system-viewer';
+  let systemPdfViewer = $state(loadEnabledPreference(systemPdfViewerKey));
   const webClipperGuide = '/import-export/web-clipper/';
   const terminalAvailable = desktopWindow && !getCurrentWindow().label.startsWith('note-');
   const terminalPluginId = 'lode-tools.terminal';
@@ -351,6 +362,8 @@
   let rememberFoldedSections = $state(loadEnabledPreference(rememberFoldedSectionsKey, true));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   let orderedLists = $state.raw(loadOrderedListSettings());
+  let imageAlignment = $state(loadImageAlignment());
+  $effect(() => { document.documentElement.dataset.imageAlignmentDefault = imageAlignment; });
   const listPattern = $derived(orderedListPattern(orderedLists));
   const model = new Workspace();
   let sampleProjectRoot = $state(loadSampleProjectRoot());
@@ -386,7 +399,7 @@
     const source = request.type === 'cli' ? 'command-line request' : 'system link';
     return confirm(`Allow ${plugin.manifest.name} to handle the ${source} “${request.action}” in this project?`,
       { title: 'Run plugin hook', kind: 'warning', okLabel: 'Run hook', cancelLabel: 'Cancel' });
-  });
+  }, community.performance);
   const canvasViewer = $derived(trustedPlugins.canvasViewers[0]);
   const canvasEmbeds = $derived(canvasViewer && canvasNavigation.map((navigation) => ({ ...navigation, mount: canvasViewer.mount })));
   const trustedMarkdown = $derived.by((): import('./lib/markdown-hydration').MarkdownPreviewOptions['trustedMarkdown'] => {
@@ -483,6 +496,7 @@
     attachmentMatch = $state.raw<SearchMatch>();
     pluginDestination = $state.raw<PluginAttachmentDestination>();
     pdfLink = $state.raw<PdfDestination>();
+    mediaTime = $state.raw<ReturnType<typeof mediaTimeDestination>>();
     baseView = $state.raw<{ name: string }>();
     cursor = $state(0);
     editorSelection = $state.raw<ReturnType<typeof selectionCounts>>();
@@ -496,6 +510,7 @@
       this.attachmentMatch = undefined;
       this.pluginDestination = undefined;
       this.pdfLink = undefined;
+      this.mediaTime = undefined;
       this.baseView = undefined;
       this.cursor = 0;
       this.editorSelection = this.previewSelection = undefined;
@@ -619,11 +634,14 @@
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
   let showRelationshipGraph = $state(false);
-  let terminalTarget = $state.raw<{ root: string; folder?: string; sha256: string; active: () => boolean }>();
+  let terminalTarget = $state.raw<{
+    root: string; folder?: string; sha256: string; active: () => boolean; settings: InstalledPlugin['settings'];
+  }>();
   type CommunityPanelSession = {
     title: string;
     active: () => boolean;
     run: import('svelte').ComponentProps<typeof CommunityPanel>['run'];
+    onrender: (started: number) => void;
     persistent: boolean;
   };
   type PluginPanelContribution = NonNullable<CommunityPluginManifestV15['panels']>[number];
@@ -641,6 +659,8 @@
   let paletteButton: HTMLButtonElement;
   let projectPicker = $state<ProjectPicker>();
   let looseFileViewer = $state<LooseFileViewer>();
+  let filePickerState = $state.raw<FilePickerState>({ recent: [], projects: [] });
+  let projectRegistration: Promise<unknown> = Promise.resolve();
   type MenuSurface = Panel | 'status' | 'rail' | 'formatting';
   let menuRequest = $state.raw<ContextMenuRequest & { surface?: MenuSurface; row?: string }>();
   let contextMenuMode = $state(loadContextMenuMode());
@@ -776,6 +796,9 @@
   let favoriteVaults = $state.raw(loadFavoriteVaults());
   let mobileProjects = $state.raw<string[]>([]);
   let mobileProjectName = $state('');
+  let mobileZipPreview = $state.raw<string[]>();
+  let mobileZipName = $state('');
+  let mobileZipShown = $state(100);
   let mobileProjectBusy = $state(false);
   let mobileProjectStatus = $state('');
   let mobileDeviceExport = $state.raw<MobileDeviceExport>();
@@ -798,6 +821,7 @@
   let tagMerge = $state<string[]>([]);
   let showHiddenFolders = $state(false);
   let revealFolder = $state<{ path: string; target?: string }>({ path: '' });
+  let folderPreview = $state.raw<{ vault: typeof model.vault; path: string }>();
   let mentionSearch = $state.raw<{ project: string | null; path: string }>();
   let pasteResult = $state('');
   let pasteRequest = 0;
@@ -817,7 +841,6 @@
   let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
   const rememberedOcr = desktop ? loadPdfOcr() : undefined;
-  let folderPreview = $state.raw<{ vault: typeof model.vault; path: string }>();
   let pdfOcr = $state<PdfOcrOptions | undefined>(rememberedOcr);
   $effect(() => {
     if (layout.explorerTab === 'search') attachmentSearchProject = model.vault;
@@ -841,6 +864,7 @@
   let ocrSetupStatus = $state('');
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
   let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey, true));
+  let namePastedImages = $state(loadEnabledPreference(namePastedImagesKey));
   let autoCloseMarkdown = $state(loadEnabledPreference(autoCloseMarkdownKey, true));
   let newFootnotePlacement = $state(loadNewFootnotePlacement());
   let showFootnotePrompt = $state(loadEnabledPreference(footnotePromptKey, true));
@@ -868,6 +892,21 @@
   let lastGrant: typeof model.vault;
   let colorHeading = $state.raw<Section>();
   let theme = $state.raw(loadTheme());
+  let projectSettings = $state.raw<ProjectSettings>();
+  let useProfileSettings = $state(false);
+  const activeProjectSettings = $derived(useProfileSettings ? undefined : projectSettings);
+  let projectSettingsReady = $state(false);
+  let projectSettingsWriting = $state(false);
+  let projectSettingsReadError = $state('');
+  let projectSettingsSaveError = $state('');
+  const projectSettingsError = $derived(projectSettingsReadError || projectSettingsSaveError);
+  let projectSettingsSession: {
+    vault: DesktopVault;
+    text?: string;
+    read: number;
+    pending?: Promise<void>;
+    failed: boolean;
+  } | undefined;
   const styleManager = new StyleManager();
   const activeStyle = $derived(styleManager.active(theme));
   const themeSheet = $derived(activeStyle && styleSettingsSource('theme', activeStyle));
@@ -876,7 +915,7 @@
   let themeDefaults = $state.raw<ThemeDefaults>();
   let interfaceScale = $state(1);
   $effect(() => {
-    if (!styleManager.ready) return;
+    if (!styleManager.ready || activeProjectSettings) return;
     const next = migrateBundledThemes(theme, (id, mode) => Boolean(styleManager.selectedTheme(id, mode)));
     if (next !== theme) updateTheme(next);
   });
@@ -948,7 +987,7 @@
   const explorerWidth = $derived(widths.explorer + previewWidth);
   const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${id === 'explorer' ? explorerWidth : widths[id]}px`).join(' ')}`);
   const documentStart = $derived(railSpace + order.slice(0, documentDockIndex)
-    .reduce((offset, id) => offset + (id === 'document' ? 0 : widths[id]), 0));
+    .reduce((offset, id) => offset + (id === 'document' ? 0 : id === 'explorer' ? explorerWidth : widths[id]), 0));
   const activeItem = $derived(pane.active);
   const windowTitle = $derived.by(() => {
     const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? 'Plugin view'
@@ -1021,7 +1060,53 @@
     try { changeProjectIcons(next); closeModal(); }
     catch (error) { modalError = message(error); }
   }
-  const activeCommunity = $derived(model.vault?.synced ? [] : community.forProject(vaultKey));
+  let pluginsReady = $state(false);
+  const activeCommunity = $derived(!pluginsReady || model.vault?.synced ? [] : community.forProject(vaultKey));
+  const projectGitPlugin = $derived(community.plugins.find((plugin) => plugin.official && plugin.manifest.id === projectGitId));
+  function projectGitBadgesAllowed(root: string) {
+    const plugin = projectGitPlugin;
+    if (!desktopWindow || !plugin || !community.active(plugin, root)) return false;
+    const grants = community.permissions(plugin, root);
+    return grants.includes('app:trusted') && grants.includes('vault:read') && grants.includes('attachments:read');
+  }
+  const gitBadgeVault = $derived(model.vault && !model.vault.synced && projectGitBadgesAllowed(model.vault.root) ? model.vault : null);
+  const gitSyncStatusKey = 'lode.show-git-sync-status.v1';
+  let showGitSyncStatus = $state(loadEnabledPreference(gitSyncStatusKey));
+  let gitChanges = $state.raw<{ vault: DesktopVault; changes: ReadonlyMap<string, GitFileChange> }>();
+  let gitSync = $state.raw<{ vault: DesktopVault; state: GitSyncState }>();
+  let refreshGitChanges: (() => void) | undefined;
+  $effect(() => {
+    const vault = gitBadgeVault;
+    if (!vault) return;
+    const watch = watchGitChanges(vault.root, showGitSyncStatus, (changes, sync) => {
+      if (gitBadgeVault !== vault) return;
+      if (changes) gitChanges = { vault, changes: new Map(changes.map((change) => [change.path, change])) };
+      gitSync = sync ? { vault, state: sync } : undefined;
+    });
+    refreshGitChanges = watch.refresh;
+    return () => {
+      watch.dispose();
+      refreshGitChanges = undefined;
+      gitChanges = undefined;
+      gitSync = undefined;
+    };
+  });
+  $effect(() => {
+    if (gitBadgeVault && !model.busy) refreshGitChanges?.();
+  });
+  const gitFileChanges = $derived(gitBadgeVault === gitChanges?.vault ? gitChanges?.changes : undefined);
+  const gitSyncState = $derived(showGitSyncStatus && gitBadgeVault === gitSync?.vault ? gitSync?.state : undefined);
+  const gitSyncLabels = $derived({
+    synced: t('Git: Synced with last known upstream'),
+    unsynced: t('Git: Unsynced changes'),
+    noUpstream: t('Git: No remote upstream'),
+    error: t('Git: Last sync failed'),
+    paused: t('Git: Last sync paused'),
+    unavailable: t('Git: Status unavailable'),
+  });
+  function pickerGitBranches(roots: string[]) {
+    return readGitBranches(roots.filter(projectGitBadgesAllowed));
+  }
   const mcpPlugin = $derived(desktopWindow && vaultKey ? activeCommunity.find((plugin) =>
     hasLodeAiUi(plugin) && community.hasPermission(plugin, vaultKey, 'app:trusted')) : undefined);
   const mcpProject = $derived(mcpPlugin ? model.vault : undefined);
@@ -1047,7 +1132,7 @@
       if (request.action === 'status' || request.action === 'finishDraft') status.undoBatchId = await model.latestMcpBatch(vault);
       return status;
     }
-    return { plugin, active, view: {
+    return { plugin, active, timing: { performance: community.performance, project: vault.root }, view: {
       name: vault.name,
       folders: () => model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path),
       send: (request: McpRequest) => send(request),
@@ -1160,8 +1245,8 @@
       (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted') &&
         String(community.permissions(plugin, vault.root)) === String(trustedGrants.get(plugin.manifest.id)),
       trustedGrants,
-      (owner, active, dispose, signal, grants) => ({
-        ...trustedProjectAccess(vault!, owner, active, dispose, signal, grants),
+      (owner, active, dispose, signal, grants, measure) => ({
+        ...trustedProjectAccess(vault!, owner, active, dispose, signal, grants, measure),
         exports: () => officialExportAccess(vault!, model, active, grants, notify, (path) => {
           const markdown = model.documents.get(path)?.draft;
           const readNote = readPreviewNote;
@@ -1229,7 +1314,8 @@
           read: (path) => readPluginFile(vault!, path, active),
           attachmentVersion: (path) => vault!.pluginAttachmentVersion(path, active),
           watch: (fn) => watchPluginFiles(vault!.root, (event) => {
-            try { fn(event); } catch (error) { community.record(owner, 'error', message(error)); }
+            try { measure('File watch callback', () => fn(event), true); }
+            catch (error) { community.record(owner, 'error', message(error)); }
           }, active, dispose),
           mount: () => pickPluginMount(active, dispose),
           deletePermanent: (path, options) => deleteTrustedFile(vault!, owner, path, options?.recursive === true, active),
@@ -1424,8 +1510,10 @@
       const [id, renderer] = reference.split('/');
       const plugin = plugins.find(({ manifest }) => manifest.id === id && manifest.renderers?.some((entry) => entry.id === renderer && entry.kind === mode));
       if (!plugin) return null;
-      return community.run(plugin, { kind: 'render', renderer, mode, path, text, interaction },
+      const started = community.performance.now();
+      const view = await community.run(plugin, { kind: 'render', renderer, mode, path, text, interaction },
         () => !signal.aborted && model.vault === vault && community.hasPermission(plugin, vault.root, 'vault:read'));
+      return view && { ...view, onrender: () => community.performance.firstRender(id, 'Sandbox', started) };
     };
   });
   const toolbarPlugins = $derived(activeCommunity.flatMap((plugin) => (plugin.manifest.toolbar ?? []).flatMap((entry) => {
@@ -1506,6 +1594,7 @@
   }
   const pendingPluginFiles = new Map<NonNullable<typeof model.vault>, PluginFileChange[]>();
   function logPluginFile(vault: NonNullable<typeof model.vault>, change: Omit<PluginFileChange, 'origin'>) {
+    if (vault === model.vault) refreshGitChanges?.();
     if (!activeCommunity.some((plugin) => community.hasPermission(plugin, vault.root, 'vault:read'))) return;
     let pending = pendingPluginFiles.get(vault);
     if (!pending) {
@@ -1555,6 +1644,7 @@
   model.observesPluginEvent = (type) => !!vaultKey && !community.backgroundWrites && activeCommunity.some((plugin) =>
     plugin.manifest.events?.includes(type) && community.hasPermission(plugin, vaultKey!, 'vault:read'));
   model.onPluginProjectClose = async (vault) => {
+    if (!pluginsReady) return;
     const closing = AbortSignal.timeout(2250);
     await Promise.race([
       Promise.all(community.forProject(vault.root).map((plugin) => runLifecycle(plugin, vault, { type: 'project-close' }, () => !closing.aborted))),
@@ -1590,6 +1680,8 @@
   });
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
+  const previewFolder = $derived(previewOpen && visibleTree.some(({ path, kind }) => kind === 'folder' && path === folderPreview?.path)
+    ? folderPreview!.path : '');
   const folderSorting = $derived(new Map(Object.entries(treePreferences.folders)));
   const dateTreeSort = (sort: FolderSort) => sort.startsWith('modified-') || sort.startsWith('created-');
   const datedTreeEntries = $derived.by(() => model.vault && model.entries.filter(({ path, kind }) =>
@@ -1655,8 +1747,6 @@
   const savedProjectSearches = $derived(currentBookmarks.flatMap((bookmark) =>
     bookmark.kind === 'search' && bookmark.mode === 'vault' && bookmark.name
       ? [{ name: bookmark.name, query: bookmark.query, matchCase: Boolean(bookmark.matchCase) }] : []));
-  const previewFolder = $derived(previewOpen && visibleTree.some(({ path, kind }) => kind === 'folder' && path === folderPreview?.path)
-    ? folderPreview!.path : '');
   const bookmarkIds = $derived(new Set(currentBookmarks.map(bookmarkId)));
   const bookmarkedSections = $derived(new Set(currentBookmarks.flatMap((bookmark) =>
     bookmark.kind === 'heading' && bookmark.path === activePath ? [bookmark.section] : [])));
@@ -1837,7 +1927,7 @@
 
   function updateCaret(next: Partial<CaretPreferences>) {
     caretPreferences = { ...caretPreferences, ...next };
-    saveCaretPreferences(caretPreferences);
+    if (!saveActiveProjectSettings('caret')) saveCaretPreferences(caretPreferences);
   }
 
   function toolbarTooltip(label: string, command: string) {
@@ -1847,7 +1937,7 @@
 
   function updateKeyboard(next: KeyboardSettings) {
     keyboard = next;
-    saveKeyboard(next);
+    if (!saveActiveProjectSettings('keyboard')) saveKeyboard(next);
   }
 
   $effect(() => keyboard.vim ? installVimMappings(keyboard.vimMappings) : undefined);
@@ -1940,11 +2030,6 @@
 
   function toggleActiveBookmark() {
     if (activeItem) toggleBookmark({ kind: 'file', path: activeItem });
-  }
-
-  function updateSearchBookmark(previous: SearchBookmark, next: SearchBookmark) {
-    bookmarks = bookmarks.map((entry) => entry === previous ? next : entry);
-    saveBookmarks(bookmarks);
   }
 
   function updateBookmarkGroup(title: string, group?: BookmarkGroup) {
@@ -2079,8 +2164,135 @@
   }
 
   function updateTheme(next: ThemePreferences) {
+    const previous = theme;
     displayTheme(next);
-    saveTheme(next);
+    if (!activeProjectSettings || projectSettingsSession?.vault !== model.vault) {
+      saveTheme(next);
+      return;
+    }
+    if (next.headings !== previous.headings || next.styleSettings !== previous.styleSettings ||
+        next.workspaceStylePresets !== previous.workspaceStylePresets) {
+      const profile = loadTheme();
+      saveTheme({ ...profile, headings: next.headings, styleSettings: next.styleSettings,
+        workspaceStylePresets: next.workspaceStylePresets });
+    }
+    if (JSON.stringify(projectAppearance(next)) !== JSON.stringify(projectAppearance(previous))) saveActiveProjectSettings('appearance');
+  }
+
+  function updateSearchBookmark(previous: SearchBookmark, next: SearchBookmark) {
+    bookmarks = bookmarks.map((entry) => entry === previous ? next : entry);
+    saveBookmarks(bookmarks);
+  }
+
+  function projectSettingsSnapshot(): ProjectSettings {
+    return {
+      appearance: projectAppearance(theme), caret: caretPreferences, keyboard, links: model.linkSettings,
+      newNoteFrontmatter: model.newNoteFrontmatter, orderedLists, imageAlignment, autoCloseMarkdown,
+      showPasteOptions, newFootnotePlacement, showFootnotePrompt, tree: projectTree(treePreferences),
+    };
+  }
+
+  function profileProjectSettings(): ProjectSettings {
+    return {
+      appearance: projectAppearance(loadTheme()), caret: loadCaretPreferences(), keyboard: loadKeyboard(),
+      links: loadLinkSettings(), newNoteFrontmatter: loadNewNoteFrontmatter(), orderedLists: loadOrderedListSettings(),
+      imageAlignment: loadImageAlignment(), autoCloseMarkdown: loadEnabledPreference(autoCloseMarkdownKey, true),
+      showPasteOptions: loadEnabledPreference(pasteOptionsStorageKey, true),
+      newFootnotePlacement: loadNewFootnotePlacement(), showFootnotePrompt: loadEnabledPreference(footnotePromptKey, true),
+    };
+  }
+
+  function applyProjectSettings(settings = profileProjectSettings()) {
+    displayTheme({ ...loadTheme(), ...settings.appearance });
+    caretPreferences = settings.caret;
+    keyboard = settings.keyboard;
+    model.updateLinkSettings(settings.links, false);
+    model.updateNewNoteFrontmatter(settings.newNoteFrontmatter, false);
+    orderedLists = settings.orderedLists;
+    imageAlignment = settings.imageAlignment;
+    autoCloseMarkdown = settings.autoCloseMarkdown;
+    showPasteOptions = settings.showPasteOptions;
+    newFootnotePlacement = settings.newFootnotePlacement;
+    showFootnotePrompt = settings.showFootnotePrompt;
+    treePreferences = { ...loadTreePreferences(vaultKey), ...settings.tree };
+    pruneSelection(visibleTree);
+  }
+
+  function useDeviceSettings(profile: boolean) {
+    useProfileSettings = profile;
+    saveEnabledPreference(`lode.project-profile-settings.v1:${vaultKey}`, profile);
+    applyProjectSettings(activeProjectSettings);
+  }
+
+  async function readProjectSettings(vault: DesktopVault) {
+    const session = projectSettingsSession;
+    if (!session || session.vault !== vault || session.pending) return;
+    const request = ++session.read;
+    const current = () => projectSettingsSession === session && request === session.read && model.vault === vault;
+    try {
+      const text = await vault.readProjectSettings();
+      if (!current()) return;
+      if (text !== session.text) {
+        const settings = text === undefined ? undefined : decodeProjectSettings(text);
+        session.text = text;
+        projectSettings = settings;
+        if (!useProfileSettings) applyProjectSettings(settings);
+      }
+      projectSettingsReady = true;
+      projectSettingsReadError = '';
+    } catch (error) {
+      if (!current()) return;
+      projectSettingsReady = false;
+      projectSettingsReadError = `${t('Could not read project settings.')} ${message(error)}`;
+    }
+  }
+
+  function queueProjectSettings(changes: Partial<ProjectSettings>) {
+    const session = projectSettingsSession;
+    if (!session || session.vault !== model.vault || !projectSettingsReady) return;
+    session.read++;
+    projectSettingsWriting = true;
+    projectSettingsSaveError = '';
+    session.failed = false;
+    const pending = (session.pending ?? Promise.resolve()).then(async () => {
+      if (session.failed) return;
+      const text = encodeProjectSettings(changes, session.text);
+      if (text === session.text) return;
+      const settings = decodeProjectSettings(text);
+      await session.vault.writeProjectSettings(session.text, text);
+      const created = session.text === undefined;
+      session.text = text;
+      if (projectSettingsSession === session && model.vault === session.vault) {
+        projectSettings = settings;
+        if (created && !useProfileSettings) applyProjectSettings(settings);
+      }
+    }).catch((error: unknown) => {
+      session.failed = true;
+      if (projectSettingsSession !== session || model.vault !== session.vault) return;
+      projectSettingsSaveError = `${t('Could not save project settings.')} ${message(error)}`;
+      notify(projectSettingsSaveError);
+      if (activeProjectSettings) applyProjectSettings(activeProjectSettings);
+    }).finally(() => {
+      if (session.pending !== pending) return;
+      session.pending = undefined;
+      if (projectSettingsSession !== session || model.vault !== session.vault) return;
+      projectSettingsWriting = false;
+      void readProjectSettings(session.vault);
+    });
+    session.pending = pending;
+  }
+
+  function saveActiveProjectSettings(key: keyof ProjectSettings) {
+    if (!activeProjectSettings || projectSettingsSession?.vault !== model.vault) return false;
+    if (!projectSettingsReady) {
+      applyProjectSettings(activeProjectSettings);
+      notify(projectSettingsError);
+      return true;
+    }
+    // Other settings can have device-specific defaults or contain values this
+    // version only partially understands. Leave their on-disk values alone.
+    queueProjectSettings({ [key]: projectSettingsSnapshot()[key] });
+    return true;
   }
 
   function updatePerformance<K extends PerformanceSetting>(setting: K, value: PerformanceSettings[K]) {
@@ -2106,12 +2318,14 @@
 
   function settingsSnapshot(): SettingsSnapshot {
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
+    const { caret, keyboard, links, newNoteFrontmatter, orderedLists, imageAlignment, autoCloseMarkdown, showPasteOptions,
+      newFootnotePlacement, showFootnotePrompt } = activeProjectSettings ? profileProjectSettings() : projectSettingsSnapshot();
     return {
       interfaceLanguage: language.preference,
-      appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, autoCloseMarkdown, newFootnotePlacement, showFootnotePrompt, backups: model.backupSettings,
-      newNoteFrontmatter: model.newNoteFrontmatter,
-      fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
+      appearance: activeProjectSettings ? loadTheme() : theme, layout, caret, keyboard, links, newNoteFrontmatter,
+      orderedLists, imageAlignment, autoCloseMarkdown, showPasteOptions, newFootnotePlacement, showFootnotePrompt, contextMenu: contextMenuMode,
+      ...performanceSettings, closeToTray, minimizeToTray, namePastedImages, backups: model.backupSettings,
+      fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey && !activeProjectSettings ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
   }
@@ -2128,12 +2342,14 @@
     caretPreferences = settings.caret;
     keyboard = settings.keyboard;
     orderedLists = settings.orderedLists;
+    imageAlignment = settings.imageAlignment;
     contextMenuMode = settings.contextMenu;
     performanceSettings = normalizePerformanceSettings(settings);
     closeToTray = settings.closeToTray;
     minimizeToTray = settings.minimizeToTray;
     showPasteOptions = settings.showPasteOptions;
     autoCloseMarkdown = settings.autoCloseMarkdown;
+    namePastedImages = settings.namePastedImages;
     newFootnotePlacement = settings.newFootnotePlacement;
     showFootnotePrompt = settings.showFootnotePrompt;
     model.updateBackupSettings(settings.backups, false);
@@ -2143,6 +2359,7 @@
     savedWorkspaces = settings.workspaces;
     recentVaults = settings.recentVaults;
     treePreferences = loadTreePreferences(vaultKey);
+    if (activeProjectSettings) applyProjectSettings(activeProjectSettings);
     pruneSelection(visibleTree);
   }
 
@@ -2180,7 +2397,9 @@
       if (text === undefined) return;
       if (kind === 'theme') {
         styleManager.stopWatch();
-        displayTheme(storeImportedTheme(theme, decodeTheme(text)));
+        const imported = decodeTheme(text);
+        if (activeProjectSettings) updateTheme({ ...theme, ...imported, presets: {}, styles: {} });
+        else displayTheme(storeImportedTheme(theme, imported));
       } else {
         const settings = decodeSettings(text);
         if (!(await confirmSettingsImport(settings))) return;
@@ -2227,6 +2446,7 @@
               round.activity.lastSuccess = Math.max(previous.lastSuccess ?? 0, round.activity.lastSuccess ?? 0) || null;
             }
             desktopSyncRound = round ?? undefined;
+            if (round?.changed) void readProjectSettings(vault);
           }
           if (round?.issue) throw round.issue;
           retry = 1200;
@@ -2351,6 +2571,7 @@
         return;
       }
       if ((needsSave || hasCloseHook) && !await model.prepareToLeave()) return;
+      await projectSettingsSession?.pending;
       if (allowTray && await invoke<boolean>('hide_to_tray').catch(() => false)) return;
       if (looseFileViewer && !await looseFileViewer.canCloseWindow()) return;
       if (vault && (needsSave || hasCloseHook)) await model.onPluginProjectClose?.(vault);
@@ -2384,7 +2605,7 @@
     void styleManager.load();
     if (windowsDesktop) void updateGraphics();
     const transferToken = projectToken ?? detachedToken;
-    if (transferToken) void openTransferredWorkspace(transferToken, !!projectToken);
+    let startup = transferToken ? openTransferredWorkspace(transferToken, !!projectToken) : Promise.resolve();
     let disposed = false;
     if (showSync) {
       void invoke<boolean>('lode_sync_beta_available').then((available) => {
@@ -2394,6 +2615,7 @@
     let unlisten: (() => void) | undefined;
     let unlistenCapture: (() => void) | undefined;
     let unlistenTrayQuit: (() => void) | undefined;
+    let unlistenDrop: (() => void) | undefined;
     const visualViewport = mobileApp ? window.visualViewport : undefined;
     const updateMobileViewport = () => {
       if (visualViewport?.scale === 1) document.documentElement.style.setProperty('--mobile-height', `${Math.floor(visualViewport.height)}px`);
@@ -2439,9 +2661,16 @@
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
-    const checkPluginUpdates = () => { if (!networkSettings.offline && !document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
+    const checkPluginUpdates = () => { if (pluginsReady && !networkSettings.offline && !document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
     const pluginUpdates = setInterval(checkPluginUpdates, 60_000);
-    if (desktopWindow || mobileApp) void community.initialize().then(checkPluginUpdates).catch(() => { /* The Plugins dialog can retry and show the error. */ });
+    // Give the workspace a rendering opportunity before starting optional plugin work.
+    const afterPaint = () => new Promise<void>((resolve) => {
+      const fallback = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 150);
+      const frame = requestAnimationFrame(() => {
+        clearTimeout(fallback);
+        setTimeout(resolve, 0);
+      });
+    });
     let unlistenPluginLinks: (() => void) | undefined;
     let unlistenPluginLaunches: (() => void) | undefined;
     let unlistenMcpCitations: (() => void) | undefined;
@@ -2470,6 +2699,8 @@
             if (external) routeExternalPlugin(external);
           }
           else if (!model.vault && !model.busy && !currentModal && !transferToken) {
+            await afterPaint();
+            if (disposed) return;
             await community.initialize();
             const plugin = community.plugins.find((entry) => entry.manifest.id === request.owner);
             if (plugin && community.hasPermission(plugin, request.project, 'jobs:os')
@@ -2512,11 +2743,19 @@
       }).catch((error) => { if (!disposed) uiError = message(error); })
       : undefined;
     if (desktopWindow) {
-      if (captureReady) void captureReady.then(async () => {
+      if (!transferToken && captureReady) startup = captureReady.then(async () => {
         await pluginLaunchStartup;
         if (!await looseFileViewer?.openedAtStartup()) await openStartupProject();
       });
       const desktopAppWindow = getCurrentWindow();
+      if (windowsDesktop && !detachedToken) {
+        void desktopAppWindow.listen<[number, string[], { x: number; y: number }]>('lode-files-dropped', ({ payload }) => {
+          void openDesktopDrop(...payload).catch((error) => { if (!disposed) uiError = message(error); });
+        }).then((stop) => {
+          if (disposed) stop();
+          else unlistenDrop = stop;
+        }).catch((error) => { if (!disposed) uiError = message(error); });
+      }
       void desktopAppWindow.listen('tray-quit-requested', () => { void closeDesktopWindow(false); }).then((stop) => {
         if (disposed) stop();
         else {
@@ -2540,9 +2779,17 @@
         }
       }).catch((error) => { uiError = message(error); });
     } else if (mobileApp) {
-      void Promise.resolve(captureReady).then(openStartupProject).finally(() => { mobileStartupPending = false; });
+      startup = Promise.resolve(captureReady).then(openStartupProject).finally(() => { mobileStartupPending = false; });
     }
     else offerTour();
+    if (desktopWindow || mobileApp) {
+      void startup.catch((error) => { if (!disposed) uiError = message(error); }).then(afterPaint).then(async () => {
+        if (disposed) return;
+        pluginsReady = true;
+        await community.initialize();
+        if (!disposed) checkPluginUpdates();
+      }).catch(() => { /* The Plugins dialog can retry and show the error. */ });
+    }
     return () => {
       styleManager.destroy();
       searchClient.destroy();
@@ -2556,6 +2803,7 @@
       unlisten?.();
       unlistenCapture?.();
       unlistenTrayQuit?.();
+      unlistenDrop?.();
       visualViewport?.removeEventListener('resize', updateMobileViewport);
       if (visualViewport) document.documentElement.style.removeProperty('--mobile-height');
       clearInterval(outsideEdits);
@@ -2592,8 +2840,26 @@
 
   $effect(() => {
     const vault = model.vault;
+    untrack(() => {
+      if (activeProjectSettings) applyProjectSettings();
+      projectSettingsSession = vault && desktop ? { vault, read: 0, failed: false } : undefined;
+      projectSettings = undefined;
+      useProfileSettings = Boolean(vault && loadEnabledPreference(`lode.project-profile-settings.v1:${vault.root}`));
+      projectSettingsReady = false;
+      projectSettingsWriting = false;
+      projectSettingsReadError = '';
+      projectSettingsSaveError = '';
+      if (projectSettingsSession) void readProjectSettings(projectSettingsSession.vault);
+    });
     if (!vault || vault.synced) return;
-    return watchProject(vault.root, desktopWindow, checkVaultTree);
+    return watchProject(vault.root, desktopWindow, (paths, reconcile, signal) => {
+      if (vault === model.vault) refreshGitChanges?.();
+      if (reconcile || paths.has(projectSettingsPath)) void readProjectSettings(vault);
+      if (!paths.has(projectSettingsPath)) return checkVaultTree(paths, reconcile, signal);
+      const notes = new Set(paths);
+      notes.delete(projectSettingsPath);
+      return reconcile || notes.size ? checkVaultTree(notes, reconcile, signal) : Promise.resolve(true);
+    });
   });
 
   async function checkEditorFile(force = false, paths?: ReadonlySet<string>) {
@@ -2682,6 +2948,22 @@
 
   let officialSettingsBrowser = $state<CommunityPluginsPanel>();
   let communitySettingsBrowser = $state<CommunityPluginsPanel>();
+
+  async function viewPluginLogs(id: string, trigger: HTMLButtonElement) {
+    const official = !!community.plugins.find(({ manifest }) => manifest.id === id)?.official;
+    const page = official ? 'plugins' : 'community-plugins';
+    await showModal(page, trigger);
+    if (currentModal === page) (official ? officialSettingsBrowser : communitySettingsBrowser)?.revealPluginLogs();
+  }
+
+  async function disableSlowPlugin(id: string, project: string | null) {
+    const plugin = community.plugins.find(({ manifest }) => manifest.id === id);
+    if (!plugin || !project || vaultKey !== project) return;
+    try {
+      await community.grant(plugin, project, false);
+      community.dismissPerformanceAlert(id);
+    } catch (error) { uiError = message(error); }
+  }
 
   const pluginSearchEntries = $derived.by(() => {
     const entries: SettingsSearchResult[] = bundledPluginList.map(({ id, name, description }) => ({
@@ -2783,6 +3065,7 @@
     if (mobileApp && (kind === 'recent-vaults' || kind === 'palette')) {
       if (kind === 'recent-vaults') {
         mobileProjectName = '';
+        mobileZipPreview = undefined;
         mobileProjectStatus = '';
         mobileDeviceExport = undefined;
         mobileSyncedProjects = [];
@@ -2871,6 +3154,7 @@
 
   function closeModal() {
     if (mobileProjectBusy || mobileSyncEditing) return;
+    if (currentModal === 'recent-vaults' && mobileZipPreview) dismissMobileZipPreview();
     if (currentModal === 'paste') resetPasteJob();
     if (resumePalette) {
       const { scope, query } = resumePalette;
@@ -3562,9 +3846,33 @@
     return actions;
   }
 
+  function imageAlignmentMenu(index: number, offset: number | undefined): ContextMenuItem[] {
+    const note = model.documents.get(panes[index]?.active);
+    if (offset === undefined || !note || note.outsideVersion !== undefined) return [];
+    const source = note.draft;
+    if (offset > source.length) return [];
+    const attribute = imageAlignmentAt(source.slice(offset));
+    const setAlignment = (alignment?: ImageAlignment) => {
+      if (model.busy || model.documents.get(note.active) !== note || note.draft !== source || note.outsideVersion !== undefined) return;
+      const to = offset + (attribute?.length ?? 0);
+      const insert = alignment ? `{align=${alignment}}` : '';
+      if (source.slice(offset, to) === insert) return;
+      const editor = paneUI[index].editor ?? paneUI.find((ui, position) => ui.editor && panes[position]?.active === note.active)?.editor;
+      if (editor) return editor.applySourceEdits([{ from: offset, to, insert }], source);
+      note.change(source.slice(0, offset) + insert + source.slice(to));
+    };
+    return [{ label: t('Image alignment'), actions: [
+      { label: t('Use default'), checked: !attribute, run: () => setAlignment() },
+      { label: t('Left'), checked: attribute?.alignment === 'left', run: () => setAlignment('left') },
+      { label: t('Center'), checked: attribute?.alignment === 'center', run: () => setAlignment('center') },
+      { label: t('Right'), checked: attribute?.alignment === 'right', run: () => setAlignment('right') },
+    ] }];
+  }
+
   function editorContextMenu(event: MouseEvent, index: number) {
     if (model.busy || (event.target as Element).closest('input, textarea, select')) return;
     focusedPane = index;
+    const image = imageAlignmentMenu(index, activeEditor?.contextImageOffset(event.target));
     const context = activeEditor?.contextActions(event, modKey, contextMenuMode, wordLookup.installed);
     if (!context) return;
     const table: ContextAction[] = context.table ? [{ label: t('Table actions…'), run: () => openPalette('commands', 'table') }] : [];
@@ -3575,7 +3883,7 @@
     if (model.vault && selection && selectedNoteListItems(draft, selection)) {
       extract.push({ label: t('Turn list items into linked notes'), run: () => extractListNotes(selection) });
     }
-    openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
+    openContextMenu(event, [image, linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: t('Focus block'), run: () => focusMarkdownBlock(context.position, index) },
       { label: t('Bookmark block'), run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
@@ -3584,13 +3892,13 @@
     }]], context);
   }
 
-  function previewContextMenu(event: MouseEvent, index: number, block?: number | string) {
+  function previewContextMenu(event: MouseEvent, index: number, block?: number | string, imageOffset?: number) {
     if (model.busy || (event.target instanceof Element && event.target.closest('input, textarea, select'))) return;
     focusedPane = index;
     const pane = event.currentTarget as HTMLElement;
     const selection = window.getSelection();
     const text = selection && pane.contains(selection.anchorNode) && pane.contains(selection.focusNode) ? selection.toString() : '';
-    openContextMenu(event, [linkContextActions(contextLink(event.target)), [
+    openContextMenu(event, [imageAlignmentMenu(index, imageOffset), linkContextActions(contextLink(event.target)), [
       ...(block === undefined ? [] : [{ label: t('Focus block'), run: () => focusMarkdownBlock(block, index) }]),
       { label: t('Copy'), shortcut: `${modKey}C`, disabled: !text, run: () => copy(text) },
       { label: view === 'read' || currentUI.blockFocus ? t("Edit note") : t("Focus editor"), run: async () => {
@@ -3707,6 +4015,14 @@
       terminalHereActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
+  function showFolderPreview(path: string) {
+    folderPreview = { vault: model.vault, path };
+  }
+
+  function folderPreviewAction(path: string): ContextAction {
+    return { label: t('Preview notes in folder'), run: () => showFolderPreview(path) };
+  }
+
   function treeSelectionActions(entries: readonly VaultEntry[]): ContextAction[] {
     const paths = entries.map(({ path }) => path);
     const targets = entries.map(({ kind, path }): BookmarkTarget => ({ kind: kind === 'folder' ? 'folder' : 'file', path }))
@@ -3820,7 +4136,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
+    if (pluginModal || document.querySelector('.confirmation-dialog[open], .image-paste-dialog[open]')) return;
     if (event.target instanceof Element && event.target.closest('.loose-file-viewer')) return;
     if (event.target instanceof Element && event.target.closest('.note-embed-editor')) return;
     if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('.reading-find input')) return;
@@ -3937,8 +4253,51 @@
     }).catch((error) => uiError = message(error));
   }
 
-  function openFolder() {
-    return showModal('recent-vaults');
+  $effect(() => {
+    if (!desktopWindow) return;
+    const vault = model.vault;
+    const request = {
+      action: 'workspace', root: vault?.root ?? null, name: vault?.name ?? '',
+      local: !!vault && !vault.synced, detached: !!detachedToken,
+      tabs: panes.flatMap(({ tabs }) => tabs.map(({ path }) => path).filter((path) => !path.startsWith(pluginTabPrefix))),
+    };
+    projectRegistration = projectRegistration.then(() => invoke('loose_file', { request })).catch(() => {});
+  });
+
+  async function refreshFilePicker() {
+    await projectRegistration;
+    const state = await invoke<FilePickerState | null>('loose_file', { request: { action: 'pickerState' } });
+    if (state) filePickerState = state;
+  }
+
+  async function openFolder() {
+    if (desktopWindow) void refreshFilePicker().catch((error) => {
+      if (currentModal === 'recent-vaults') modalError = message(error);
+    });
+    await showModal('recent-vaults');
+  }
+
+  function finishFilePicker() {
+    if (currentModal === 'recent-vaults') closeModal();
+  }
+
+  async function focusOpenProject(label: string) {
+    try {
+      if (label !== getCurrentWindow().label) {
+        await invoke('loose_file', { request: { action: 'focusProject', label } });
+      }
+      finishFilePicker();
+    } catch (error) {
+      modalError = message(error);
+      await refreshFilePicker().catch(() => {});
+    }
+  }
+
+  async function forgetRecentFile(path: string) {
+    try {
+      await invoke('loose_file', { request: { action: 'forget', path } });
+      await refreshFilePicker();
+    } catch (error) { modalError = message(error); }
   }
 
   async function openRecentProjects() {
@@ -3950,14 +4309,6 @@
     modalError = '';
     try { favoriteVaults = toggleFavoriteVault(root); }
     catch (error) { modalError = `Could not save project favorites. ${message(error)}`; }
-  function showFolderPreview(path: string) {
-    folderPreview = { vault: model.vault, path };
-  }
-
-  function folderPreviewAction(path: string): ContextAction {
-    return { label: t('Preview notes in folder'), run: () => showFolderPreview(path) };
-  }
-
   }
 
   function openRecentProjectActions(event: MouseEvent, project: DesktopVault) {
@@ -4016,6 +4367,43 @@
     } finally { model.busy = model.managingFiles = false; }
   }
 
+  async function cloneGitProject(remote: string, name: string, branch: string, source?: string) {
+    if (!desktopWindow || model.busy || recordingPhase) return null;
+    modalError = '';
+    let root: string | null = null;
+    try {
+      model.busy = model.managingFiles = true;
+      if (!await model.prepareToLeave()) return null;
+      root = await invoke<string | null>('clone_git_project', { remote, name, branch, source });
+    } catch (error) {
+      modalError = message(error);
+    } finally {
+      model.busy = model.managingFiles = false;
+    }
+    if (root && !source) await switchVault(undefined, undefined, root);
+    return root;
+  }
+
+  async function importGitFiles(source: string, destination: string, selected: ImportFile[]) {
+    if (model.busy || model.vault?.root !== source) throw new Error(t('Reopen the original project to import its files.'));
+    try {
+      model.busy = model.managingFiles = true;
+      return await invoke<number>('apply_git_import', { source, destination, selected });
+    } finally {
+      model.busy = model.managingFiles = false;
+    }
+  }
+
+  async function recoverGitHistory(source: string, destination: string) {
+    if (model.busy || model.vault?.root !== source) throw new Error(t('Reopen the original project to recover its Git history.'));
+    try {
+      model.busy = model.managingFiles = true;
+      return await invoke<number>('recover_git_history', { source, destination });
+    } finally {
+      model.busy = model.managingFiles = false;
+    }
+  }
+
   async function openSampleProject() {
     if (!desktop || model.busy || mobileProjectBusy || recordingPhase) return;
     modalError = '';
@@ -4072,7 +4460,30 @@
     } catch (error) { uiError = `Could not move sample project preferences. ${message(error)}`; }
   }
 
-  async function manageMobileProject(action: 'open' | 'create' | 'import' | 'export', name: string) {
+  async function openMobileZipPreview() {
+    if (model.busy || mobileProjectBusy) return;
+    mobileProjectBusy = true;
+    mobileProjectStatus = modalError = '';
+    try {
+      const result = await previewMobileProjectZip();
+      if (!result) return;
+      if (currentModal !== 'recent-vaults') {
+        dismissMobileZipPreview();
+        return;
+      }
+      mobileZipPreview = result.paths;
+      mobileZipName = t('Restored project');
+      mobileZipShown = 100;
+    } catch (error) { modalError = message(error); }
+    finally { mobileProjectBusy = false; }
+  }
+
+  function dismissMobileZipPreview() {
+    mobileZipPreview = undefined;
+    void closeMobileProjectZipPreview().catch(() => {});
+  }
+
+  async function manageMobileProject(action: 'open' | 'create' | 'restore_zip' | 'export', name: string) {
     if (model.busy || mobileProjectBusy) return;
     if (recordingPhase) {
       const issue = 'Finish the audio recording before switching or exporting projects.';
@@ -4092,6 +4503,7 @@
         else notify(result);
       }
       else {
+        if (action === 'restore_zip') mobileZipPreview = undefined;
         mobileProjectBusy = false;
         await switchVault(undefined, undefined, result);
       }
@@ -4111,6 +4523,8 @@
     mobileDeviceExport = undefined;
     exportBusy = true;
     try {
+      await projectSettingsSession?.pending;
+      if (model.vault !== vault) return;
       if (vault instanceof MobileSyncVault) {
         const allEditsSaved = await model.flush();
         if (model.vault !== vault) return;
@@ -4158,6 +4572,7 @@
     uiError = '';
     modalError = '';
     if (layout.view !== 'read' && (typeof requested !== 'string' || isMarkdown(requested))) void loadEditor().catch(() => {});
+    await projectSettingsSession?.pending;
     await model.openFolder(recent, requested, grantedRoot, preferredNote);
     if (previous !== model.vault) {
       leaveFocusMode();
@@ -4174,7 +4589,7 @@
       changeTreeSelection();
       selectedTag = '';
       tagScope = 'project';
-      treePreferences = loadTreePreferences(vaultKey);
+      treePreferences = { ...loadTreePreferences(vaultKey), ...activeProjectSettings?.tree };
       attachmentJob?.abort();
       attachmentJob = attachmentReport = undefined;
       attachmentScanError = '';
@@ -4232,7 +4647,7 @@
 
   function setTreePreferences(next: TreePreferences) {
     treePreferences = next;
-    writeTreePreferences(vaultKey, next);
+    if (!saveActiveProjectSettings('tree')) writeTreePreferences(vaultKey, next);
   }
 
   function setAttachmentLocation(location: AttachmentLocation) {
@@ -4245,7 +4660,8 @@
   }
 
   function changeAttachmentCheckInterval(minutes: AttachmentCheckInterval) {
-    setTreePreferences({ ...treePreferences, attachmentCheckMinutes: minutes });
+    treePreferences = { ...treePreferences, attachmentCheckMinutes: minutes };
+    writeTreePreferences(vaultKey, { ...(activeProjectSettings ? loadTreePreferences(vaultKey) : treePreferences), attachmentCheckMinutes: minutes });
     if (minutes) void checkAttachments();
   }
 
@@ -4319,6 +4735,36 @@
     const editor = paneUI[index].editor;
     if (event.target instanceof Element && event.target.closest('.cm-editor') && editor?.attachFiles(files, { x: event.clientX, y: event.clientY })) return;
     void importAttachments(document, files);
+  }
+
+  async function openDesktopDrop(id: number, paths: string[], position: { x: number; y: number }) {
+    const point = { x: position.x / devicePixelRatio, y: position.y / devicePixelRatio };
+    const target = document.elementFromPoint(point.x, point.y);
+    const modal = currentModal;
+    const pdfTarget = modal === 'paste' ? dialog : undefined;
+    const pluginTarget = target?.closest('[data-plugin-package-drop]');
+    const attaching = !modal && target?.closest('.note-panes') && !paths.some((path) => /\.(?:md|markdown)$/i.test(path));
+    const dropTarget = pdfTarget ?? pluginTarget ?? (attaching ? target : undefined);
+    const open = !dropTarget;
+    try {
+      if (!dropTarget || (attaching && model.busy)) return;
+      // WebView2 gives Tauri the paths instead of firing an HTML file drop.
+      // Pass the dropped bytes back to the existing attachment, PDF and plugin drop targets.
+      const dataTransfer = new DataTransfer();
+      const selected = pdfTarget ? paths.filter(isPdf) : pluginTarget ? paths.slice(0, 1) : paths;
+      for (const path of selected) {
+        const bytes = await invoke<ArrayBuffer>('read_dropped_file', { id, path });
+        dataTransfer.items.add(new File([bytes], fileName(path.replaceAll('\\', '/'))));
+      }
+      if (dataTransfer.files.length && currentModal === modal && dropTarget.isConnected) {
+        dropTarget.dispatchEvent(new DragEvent('drop', {
+          dataTransfer, bubbles: true, cancelable: true, clientX: point.x, clientY: point.y,
+        }));
+      }
+    } finally {
+      await invoke('loose_file', { request: { action: 'drop', id, open } });
+      if (open) void looseFileViewer?.openQueuedFiles();
+    }
   }
 
   function toggleHiddenFolder(path: string) {
@@ -4397,6 +4843,14 @@
 
   async function openFileTab(path: string, index = focusedPane, next = panes, replacementScope: 'workspace' | 'pane' = 'workspace', focus: number | null = index) {
     if (model.busy || !next[index] || (path.startsWith(pluginTabPrefix) && !pluginViewTitle(path))) return false;
+    if (desktopWindow && systemPdfViewer && isPdf(path) && model.vault) {
+      try {
+        await model.vault.openPdfAttachment(path);
+        return true;
+      } catch (failure) {
+        notify(message(failure));
+      }
+    }
     if (isManagedPluginTab(path)) {
       const from = next.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
       if (from >= 0 && from !== index) {
@@ -4413,6 +4867,32 @@
       return activateTabs(opened[index], index, focus);
     }
     return changePanes(opened, focus);
+  }
+
+  async function openProjectDocument({ root, relative }: ProjectDocument) {
+    const vault = model.vault;
+    if (!vault || vault.root !== root) return false;
+    const matchingEntry = () => model.entries.find(({ path, kind }) => kind !== 'folder' &&
+      (path === relative || windowsDesktop && path.toLowerCase() === relative.toLowerCase()));
+    let entry = matchingEntry();
+    if (!entry) {
+      await model.refreshTree();
+      if (model.vault !== vault) return false;
+      entry = matchingEntry();
+    }
+    if (!entry) return false;
+    const { path } = entry;
+    const existing = panes.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
+    // Project notes use .md. Keep the standalone Markdown preview for other Markdown
+    // extensions unless the project already has the file open or supplies a viewer.
+    if (entry.kind === 'attachment' && /\.markdown$/i.test(path) && existing < 0
+      && !trustedFileViewer(path) && !attachmentPluginPanel(path)) return false;
+    const index = pane.tabs.some((tab) => tab.path === path) || existing < 0 ? focusedPane : existing;
+    if (!await openFileTab(path, index)) throw new Error(model.error || t('Could not open the file in the project.'));
+    finishFilePicker();
+    await tick();
+    if (!currentModal) focusNotePane(index);
+    return true;
   }
 
   async function reopenTab(index = focusedPane) {
@@ -4870,6 +5350,8 @@
     if (compact && !model.error && !note?.saveError) drawer = undefined;
   }
 
+  const noteLinkListeners = new Set<(from: string, to: string) => void>();
+
   async function navigate(link: VaultLink, index = focusedPane) {
     if (!link.wiki && pluginProtocolUrl(link.target)) {
       if (!await trustedPlugins.dispatchProtocol(link.target)) notify('No enabled plugin handles this link.');
@@ -4901,7 +5383,11 @@
       } else notify(`File not found: ${link.target}`);
       return;
     }
-    await openFileAtFragment(path, linkFragment(link.target), index);
+    const vault = model.vault;
+    if (await openFileAtFragment(path, linkFragment(link.target), index) && model.vault === vault
+      && from && from !== path && isMarkdown(from) && isMarkdown(path)) {
+      for (const listen of noteLinkListeners) listen(from, path);
+    }
   }
 
   async function openSyncedAttachment(from: string | undefined, link: VaultLink, index: number) {
@@ -4960,6 +5446,12 @@
       if (compact) drawer = undefined;
       return;
     }
+    if (mediaKind(path)) {
+      paneUI[index].attachmentMatch = undefined;
+      paneUI[index].mediaTime = mediaTimeDestination(fragment);
+      if (compact) drawer = undefined;
+      return;
+    }
     if (isBase(path)) {
       paneUI[index].baseView = { name: fragment };
       return;
@@ -4972,6 +5464,7 @@
       } else if (!fragment.startsWith('^')) currentUI.heading = { text: fragment, from: 0 };
       else notify(`Block not found: ${fragment.slice(1)}`);
     }
+    return true;
   }
 
   function jumpTo(section: Section, index: number, ui = currentUI) {
@@ -5063,6 +5556,7 @@
         ? { locator: location.locator, from: location.from, to: location.to } : undefined;
       paneUI[index].attachmentMatch = match?.location ? { ...match } : undefined;
       paneUI[index].pdfLink = undefined;
+      paneUI[index].mediaTime = undefined;
       return;
     }
     if (!match) return;
@@ -6072,7 +6566,9 @@
 
   async function refresh() {
     uiError = '';
+    const vault = model.vault;
     await model.refresh(retargetVaultPaths);
+    if (vault && model.vault === vault) void readProjectSettings(vault);
     await reconcileTabs();
   }
 
@@ -6575,7 +7071,7 @@
 
   function setShowPasteOptions(enabled: boolean) {
     showPasteOptions = enabled;
-    saveEnabledPreference(pasteOptionsStorageKey, enabled);
+    if (!saveActiveProjectSettings('showPasteOptions')) saveEnabledPreference(pasteOptionsStorageKey, enabled);
   }
 
   function loadEnabledPreference(key: string, fallback = false) {
@@ -6695,7 +7191,7 @@
   }
 
   function trustedProjectAccess(vault: DesktopVault, owner: string, active: () => boolean,
-    dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]):
+    dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[], measure: MeasurePluginCallback):
     Pick<TrustedPluginContextV15, 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
       captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
       visualWorkspace(): VisualWorkspaceAccess;
@@ -6712,7 +7208,8 @@
           if (!active()) return;
           const value = read();
           untrack(() => {
-            try { listen(value); } catch (error) { community.record(owner, 'error', message(error)); }
+            try { measure('Project watch callback', () => listen(value), true); }
+            catch (error) { community.record(owner, 'error', message(error)); }
           });
         });
       }));
@@ -6727,6 +7224,15 @@
         const target = { kind: 'graph' as const, ...graph };
         if (!bookmarkIds.has(bookmarkId(target))) toggleBookmark(target);
         else notify(t('Graph is already bookmarked.'));
+      }, (listen) => {
+        check('vault:read');
+        const linked = (from: string, to: string) => {
+          if (!active() || model.vault !== vault) return;
+          try { measure('Note link callback', () => listen(from, to), true); }
+          catch (error) { community.record(owner, 'error', message(error)); }
+        };
+        noteLinkListeners.add(linked);
+        return dispose(() => { noteLinkListeners.delete(linked); });
       }),
       projectGit: () => projectGitAccess(model, vault, active, grants, watch, async (path) => {
         if (path !== activePath || model.busy || !note) return false;
@@ -6754,6 +7260,12 @@
       },
       notes: {
         read: notes.read, create: notes.create, update: notes.update,
+        links: async (path, source) => {
+          check('vault:read');
+          const links = await pluginLinkPositions(source, path, model.resolver);
+          check('vault:read');
+          return links;
+        },
         open: async (path) => {
           check('vault:read');
           await vault.checkPluginNotePath(path, false, active);
@@ -7108,7 +7620,7 @@
         || !plugin.official || plugin.manifest.id !== terminalPluginId) return;
     const active = () => model.vault === vault && community.hasPermission(plugin, vault.root, 'terminal:open');
     if (!active()) return;
-    terminalTarget = { root: vault.root, folder, sha256: plugin.sha256, active };
+    terminalTarget = { root: vault.root, folder, sha256: plugin.sha256, active, settings: plugin.settings };
     return showModal('terminal');
   }
 
@@ -7153,7 +7665,7 @@
       const uiActive = () => mayAsk() && community.hasPermission(uiPlugin, project, 'ai:ask')
         && community.hasPermission(uiPlugin, project, 'app:trusted');
       if (!uiActive()) throw new Error('Enable Lode AI and trusted app access for this project.');
-      const ui = await loadLodeAiUi(uiPlugin, abort.signal);
+      const ui = await loadLodeAiUi(uiPlugin, abort.signal, { performance: community.performance, project });
       if (!active() || !uiActive() || currentModal) return;
       const paths = new Set(model.notes.map((entry) => entry.path).filter((candidate) => !folder || pathInFolder(candidate, folder)));
       const canEditHere = () => uiActive() && !model.busy && !settingsTransferBusy && view !== 'read'
@@ -7299,6 +7811,7 @@
     const key = `lode.plugin-view-state:${JSON.stringify([project, plugin.manifest.id, plugin.sha256, panel.id])}`;
     const session: CommunityPanelSession = {
       title: localizePluginLabel(panel.title, !!plugin.official),
+      onrender: (started) => community.performance.firstRender(plugin.manifest.id, 'Sandbox', started),
       persistent: !!persistent,
       active: () => model.vault === vault && community.canRun(plugin, project),
       run: async (action, state, values, request) => {
@@ -8081,7 +8594,7 @@
         run: toggleNoteSplit, unavailable: panesUnavailable, keywords: 'compare notes side by side' },
       { id: 'settings', title: t("Open settings"), detail: t("Workspace"), icon: Settings, run: () => showModal('settings'), keywords: 'performance animations motion blur hover previews file tree folder notes right click context menu simple advanced complex editor caret cursor blink insert overwrite replace' },
       { id: 'keyboard', title: t("Open keyboard shortcuts"), detail: t("Workspace"), icon: Command, run: () => showModal('keyboard'), keywords: 'remap hotkeys keybindings vim' },
-      { id: 'backup-settings', title: t("Automatic backup settings"), detail: t("Advanced settings"), icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold' },
+      { id: 'backup-settings', title: t("Automatic backup settings"), detail: t("Backups"), icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold project ZIP restore' },
       { id: 'explorer', title: explorer ? t('Hide project sidebar') : t('Show project sidebar'), detail: t("Workspace"), icon: PanelLeft, run: () => togglePanel('explorer'), keywords: 'file explorer panel' },
       { id: 'sidebar', title: linksPanel ? t('Hide note sidebar') : t('Show note sidebar'), detail: t("Workspace"), icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
       { id: 'files', title: t("Show files"), detail: t("Project sidebar"), icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
@@ -8331,6 +8844,9 @@
     add(localFiles,
       { id: 'largest-attachments', title: t('Largest Attachments'), detail: t('Files'), icon: Paperclip,
         keywords: 'disk usage folder size large files', run: () => openFileInfo('', true) });
+    add(localFiles,
+      { id: 'attachment-gallery', title: t('Attachment Gallery'), detail: t('Attachments'), icon: Paperclip,
+        keywords: 'browse images photos thumbnails grid storage', run: () => openFileInfo('', true, true) });
     const otherHasFile = panes[nextPaneIndex(focusedPane)]?.tabs.some(({ path }) => path === activeItem);
     add(file ?? (!otherHasFile && panes.reduce((total, current) => total + current.tabs.length, 0) >= openTabLimit
       ? 'Close a tab to make room for the duplicate.' : undefined),
@@ -8727,9 +9243,6 @@
       .sort((a, b) => a.from - b.from).map(({ entry }) => entry);
   }
 
-    add(localFiles,
-      { id: 'attachment-gallery', title: t('Attachment Gallery'), detail: t('Attachments'), icon: Paperclip,
-        keywords: 'browse images photos thumbnails grid storage', run: () => openFileInfo('', true, true) });
   let shownPaletteScope = $state<PaletteScope>('all');
   let linkedNotes = $state.raw<PaletteEntry[]>([]);
   let linkedNotesStatus = $state('');
@@ -8964,6 +9477,7 @@
   async function openProjectPath(entry: VaultEntry) {
     if (model.busy) return;
     if (entry.kind !== 'folder') return selectFromTree(entry);
+    if (previewOpen) showFolderPreview(entry.path);
     revealInFiles(entry.path, 'folder');
     await focusFiles(entry.path);
   }
@@ -9260,11 +9774,12 @@
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
+    if (event.key === systemPdfViewerKey || event.key === null) systemPdfViewer = loadEnabledPreference(systemPdfViewerKey);
     if (event.key === languagePreferenceKey || event.key === null) loadInterfaceLanguage();
     if (event.key === backupStorageKey || event.key === null) model.updateBackupSettings(loadBackupSettings(), false);
     community.syncGrantStorage(event.key);
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
-    if (event.key === themeStorageKey) displayTheme(loadTheme());
+    if (event.key === themeStorageKey) displayTheme({ ...loadTheme(), ...activeProjectSettings?.appearance });
     styleManager.syncStorage(event.key);
     if (event.key === recentVaultsStorageKey) recentVaults = loadRecentVaults();
     if (event.key === sampleProjectRootKey) sampleProjectRoot = loadSampleProjectRoot();
@@ -9272,10 +9787,18 @@
     if (event.key === bookmarksStorageKey) bookmarks = loadBookmarks();
     if (event.key === commandActivityStorageKey) commandActivity = loadCommandActivity();
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
-    if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
     if (event.key === rememberFoldedSectionsKey || event.key === null) rememberFoldedSections = loadEnabledPreference(rememberFoldedSectionsKey, true);
-    if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
+    if (event.key === namePastedImagesKey || event.key === null) namePastedImages = loadEnabledPreference(namePastedImagesKey);
+    if (!activeProjectSettings) {
+      if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
+      if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
+      if (event.key === imageAlignmentKey || event.key === null) imageAlignment = loadImageAlignment();
+      if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey, true);
+      if (event.key === autoCloseMarkdownKey || event.key === null) autoCloseMarkdown = loadEnabledPreference(autoCloseMarkdownKey, true);
+      if (event.key === newFootnotePlacementKey || event.key === null) newFootnotePlacement = loadNewFootnotePlacement();
+      if (event.key === footnotePromptKey || event.key === null) showFootnotePrompt = loadEnabledPreference(footnotePromptKey, true);
+    }
     if (event.key === closeToTrayStorageKey || event.key === minimizeToTrayStorageKey || event.key === null) {
       closeToTray = loadEnabledPreference(closeToTrayStorageKey);
       minimizeToTray = loadEnabledPreference(minimizeToTrayStorageKey);
@@ -9286,10 +9809,6 @@
       checkDailyAppUpdate();
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
-    if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey, true);
-    if (event.key === autoCloseMarkdownKey || event.key === null) autoCloseMarkdown = loadEnabledPreference(autoCloseMarkdownKey, true);
-    if (event.key === newFootnotePlacementKey || event.key === null) newFootnotePlacement = loadNewFootnotePlacement();
-    if (event.key === footnotePromptKey || event.key === null) showFootnotePrompt = loadEnabledPreference(footnotePromptKey, true);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
@@ -9376,8 +9895,6 @@
         {@render paletteControl()}
         {#if focusMode}
           <button class="icon-button" data-tooltip={toolbarTooltip(t('Leave focus mode'), 'toggle-focus-mode')} aria-label={t('Leave focus mode')} onclick={toggleFocusMode}><Maximize size={18} /></button>
-        {:else}
-          {@render projectPickerControl()}
         {/if}
       {/if}
     </div>
@@ -9408,7 +9925,6 @@
                 disabled={workspaceBusy || settingsTransferBusy}
                 onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
                   : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
-    if (previewOpen) showFolderPreview(entry.path);
                 {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
               </button>
             {/each}
@@ -9463,13 +9979,15 @@
       </button>
     {/if}
     <button class="icon-button" data-tooltip={toolbarTooltip(t('Settings'), 'settings')} aria-label={t('Settings')} data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
-    {@render projectPickerControl()}
     {#if !mobileApp}
       <button class="icon-button" data-tooltip={toolbarTooltip(t('Appearance'), 'appearance')} aria-label={t('Appearance')} onclick={() => openAppearance()}><Palette size={18} /></button>
       <button class="icon-button" type="button" data-tooltip={toolbarTooltip(t('Workspace layout settings'), 'layout')} aria-label={t('Layout')} aria-haspopup="dialog"
         onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
     {/if}
+    {@render projectPickerControl()}
   </nav>
+  {:else if !singlePane && !mobileApp}
+    <div class="project-picker-corner">{@render projectPickerControl()}</div>
   {/if}
 
   {#if !singlePane && compact && drawer}
@@ -9498,6 +10016,9 @@
               data-tooltip={t('Sort files and folders ({sort})', { sort: treeSortLabels[treePreferences.sort] })}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'file-sort-button'}
               onclick={(event) => toggleTreeSortMenu(event.currentTarget)}><ArrowDownWideNarrow size={16} /></button>
+            <button type="button" class="icon-button small" aria-label={t('Folder previews')} data-tooltip={t('Folder previews')}
+              aria-pressed={previewOpen} aria-controls={previewOpen ? 'folder-previews' : undefined}
+              onclick={() => previewOpen ? folderPreview = undefined : showFolderPreview(parentPath(activeItem))}><Rows2 size={16} /></button>
             {#if model.vault}
               <button type="button" class="icon-button small" aria-label={t("Select files")} data-tooltip={t("Select files and folders")} aria-pressed={selectionCheckboxes}
                 disabled={workspaceBusy} onclick={() => {
@@ -9522,6 +10043,11 @@
                 disabled={model.busy} ongo={openProjectPath} />
             {/key}
           {/if}
+          {#if gitSyncState}
+            <div class="files-git-status" class:status-warning={gitSyncState === 'error' || gitSyncState === 'paused'} role="status">
+              {gitSyncLabels[gitSyncState]}
+            </div>
+          {/if}
           {#if selectedFiles}
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>{t('Move selected ({count})', { count: selectedFiles.size })}</button>
@@ -9538,7 +10064,7 @@
               <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
                 contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
                 {folderSorting} {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} checkboxes={selectionCheckboxes} onselection={changeTreeSelection}
-                badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
+                badges={trustedPlugins.fileTreeBadges} gitChanges={gitFileChanges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
                 onselect={selectFromTree} onfolder={previewOpen ? showFolderPreview : undefined}
                 oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} onreorder={reorderTreeEntry} />
             {/key}
@@ -9597,12 +10123,29 @@
           <strong>{session.title}</strong>
           <button class="icon-button small" aria-label={`Close ${session.title}`} onclick={() => setCommunityDock(side)}><X size={16} /></button>
         </header>
-        {#key session}<CommunityPanel run={session.run} />{/key}
+        {#key session}<CommunityPanel run={session.run} onrender={session.onrender} />{/key}
       </aside>
     {/if}
   {/snippet}
 
   <main class="document" data-lode-part="document">
+    {#each community.performanceAlerts as alert (alert.id)}
+      {#if alert.project === vaultKey}
+        {@const plugin = activeCommunity.find(({ manifest }) => manifest.id === alert.id)}
+        <div class="notice">
+          <span role="alert">{t('{plugin} blocked the interface {count} times within one minute (longest: {duration} ms).', {
+            plugin: localizePluginLabel(alert.name, !!plugin?.official), count: alert.count, duration: Math.ceil(alert.longestMs),
+          })}</span>
+          <div class="actions">
+            <button type="button" class="secondary" onclick={(event) => viewPluginLogs(alert.id, event.currentTarget)}>{t('View plugin logs')}</button>
+            {#if plugin && alert.project}
+              <button type="button" class="secondary" onclick={() => disableSlowPlugin(alert.id, alert.project)}>{t('Disable for this project')}</button>
+            {/if}
+            <button type="button" class="icon-button small" aria-label={t('Dismiss plugin performance alert')} onclick={() => community.dismissPerformanceAlert(alert.id)}><X size={16} /></button>
+          </div>
+        </div>
+      {/if}
+    {/each}
     {#if showSync && desktopSyncRound?.signInRequired}
       <div class="notice">
         <span role="status">{syncSignInLabel}</span>
@@ -9684,7 +10227,7 @@
                {/if}
              {:else if pluginTab || fileView}
                {@const panel = pluginTab ?? fileView!}
-               {#key panel}<CommunityPanel run={panel.run} />{/key}
+                {#key panel}<CommunityPanel run={panel.run} onrender={panel.onrender} />{/key}
              {:else if document}
               {#if document.fileUnavailable}
                 <div class="notice" role="status">
@@ -9829,8 +10372,8 @@
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} cover={coverHeader} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={quietWorkspaceChange} {analyzeFootnotes} {newFootnotePlacement} {showFootnotePrompt}
-                          showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
-                          {rememberFoldedSections}
+                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
+                           {rememberFoldedSections}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
                           toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}
@@ -9846,6 +10389,7 @@
                           oncommanderror={(error) => uiError = message(error)}
                           onfindreplace={() => { focusedPane = index; return openFindReplace(index); }}
                           onattach={(files, insert) => importAttachments(document, files, insert)}
+                          imagePasteFolder={namePastedImages ? attachmentFolder(document.active, treePreferences.attachments) : undefined}
                           attachmentLink={(path) => noteAttachmentLink(document.active, path)}
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
@@ -9868,7 +10412,7 @@
                     value={layout.splitShare} {...splitLimits} proportional onresize={(splitShare) => layout = { ...layout, splitShare }}
                     oncommit={() => saveLayout(layout)} />
                 {/if}
-                {#if mode === 'read' || mode === 'split'}
+                 {#if mode === 'read' || mode === 'split'}
                    {#key document}
                      {#snippet readingPreview(onnavigate: (link: VaultLink) => void)}
                         <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} cover={coverHeader} {onrename} heading={ui.heading}
@@ -9881,7 +10425,7 @@
                         ui.previewSelection = selectionCounts(text);
                         if (ui.previewSelection) ui.editorSelection = undefined;
                       }}
-                       {onnavigate} oncontextmenu={(event, block) => previewContextMenu(event, index, block)} />
+                       {onnavigate} oncontextmenu={(event, block, imageOffset) => previewContextMenu(event, index, block, imageOffset)} />
                      {/snippet}
                      {#if mode === 'read' && ui.slidingNotes && !distractionFree}
                        <ReadingTrail options={{ ...previewOptions, readNote: readPreviewNote, renderInBackground: renderLargePreview }}
@@ -9911,8 +10455,11 @@
                       open: (target, subpath) => openFileAtFragment(target, linkFragment(subpath ?? ''), index),
                       navigate: canvasNavigation[index].navigate, copy })} />
                 {:else}
-                  <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
-                    oncopy={(markdown) => copy(markdown, false)}
+                    <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink} mediaTime={ui.mediaTime}
+                     imageRevision={model.attachmentRevisions.get(current.active)}
+                     imageActions={imageType(current.active) ? trustedMenuActions('attachment', current.active, index) : undefined}
+                     onaction={chooseContextAction}
+                     oncopy={(markdown) => copy(markdown, false)}
                      onedit={looseFileViewer && ((vault, path, text, refresh) => looseFileViewer?.editProjectText(vault, path, text, refresh))}
                      oncontextmenu={(event, actions) => openContextMenu(event, [
                        [...externalAttachmentActions(current.active), ...actions], projectPathActions(current.active),
@@ -9950,9 +10497,6 @@
                 <div class="sidebar-content">
                   {#if document}
                     {@const paneSections = document.outline ?? []}
-            <button type="button" class="icon-button small" aria-label={t('Folder previews')} data-tooltip={t('Folder previews')}
-              aria-pressed={previewOpen} aria-controls={previewOpen ? 'folder-previews' : undefined}
-              onclick={() => previewOpen ? folderPreview = undefined : showFolderPreview(parentPath(activeItem))}><Rows2 size={16} /></button>
                     <Outline sections={paneSections} source={layout.outlineWordCounts ? document.draftSnapshot : undefined} readonly
                       updating={document.outlineUpdating} selected={headingAtCursor(paneSections, ui.cursor)}
                       onjump={(section, headingIndex) => { if (!model.busy) jumpFromDocumentOutline(section, headingIndex, document, ui); }} />
@@ -10004,7 +10548,7 @@
                       {@const panel = plugin.manifest.panels?.find((panel) => panel.id === id)}
                       {#if panel}
                         {@const session = makeCommunityPanel(plugin, panel, () => localGraphOpen, activePath)}
-                        {#if session}<section aria-label={session.title}><h3>{session.title}</h3><CommunityPanel run={session.run} /></section>{/if}
+                         {#if session}<section aria-label={session.title}><h3>{session.title}</h3><CommunityPanel run={session.run} onrender={session.onrender} /></section>{/if}
                       {/if}
                     {/each}
                   {/if}
@@ -10247,16 +10791,17 @@
 {/snippet}
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
-{#if desktop && !detachedToken}
-  <LooseFileViewer bind:this={looseFileViewer} {model} openProject={openFolder} mobile={mobileApp} />
+{#if desktop}
+  <LooseFileViewer bind:this={looseFileViewer} {model} {systemPdfViewer} openProject={openFolder} mobile={mobileApp}
+    routeProject={openProjectDocument} onopen={finishFilePicker} />
 {/if}
 {#snippet projectPickerControl()}
-  {#if desktop && !detachedToken}
+  {#if mobileApp}
     <button type="button" class="icon-button" data-tooltip={toolbarTooltip(t('Open file'), 'open-loose-file')} aria-label={t('Open file')}
       aria-haspopup="dialog" disabled={workspaceBusy} onclick={() => looseFileViewer?.pick()}><FileText size={18} /></button>
   {/if}
   <button class="icon-button" data-tooltip={toolbarTooltip(t('Open project'), 'open-folder')} aria-label={t('Open project')} aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
-    onclick={openFolder}><FolderOpen size={19} /></button>
+    onclick={openFolder}><img src={lodeIcon} width="19" height="19" alt="" /></button>
 {/snippet}
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
@@ -10352,6 +10897,18 @@
   {:else if currentModal === 'recent-vaults' && !mobileApp}
     <ProjectPicker bind:this={projectPicker} recent={recentVaults} favorites={favoriteVaults} current={model.vault}
       {desktop} busy={model.busy} error={modalError} onopen={switchVault} onfavorite={favoriteProject} onclose={closeModal}
+      openProjects={filePickerState.projects} windowLabel={desktopWindow ? getCurrentWindow().label : undefined}
+      recentFiles={filePickerState.recent} dropToOpen={windowsDesktop && !detachedToken}
+      onfocusproject={desktopWindow ? focusOpenProject : undefined}
+      onopenfile={desktopWindow ? (path) => path ? looseFileViewer?.openRecent(path) : looseFileViewer?.pick() : undefined}
+      onforgetfile={desktopWindow ? forgetRecentFile : undefined}
+      ongitbranches={pickerGitBranches}
+      onbranches={desktopWindow ? (remote) => invoke('list_git_clone_branches', { remote }) : undefined}
+      onclone={desktopWindow ? cloneGitProject : undefined}
+      onreview={desktopWindow ? (source, destination) => invoke('preview_git_import', { source, destination }) : undefined}
+      onimport={desktopWindow ? importGitFiles : undefined}
+      onrecover={desktopWindow ? recoverGitHistory : undefined}
+      onopenclone={desktopWindow ? (root) => switchVault(undefined, undefined, root) : undefined}
       onnewwindow={desktopWindow ? openInNewProjectWindow : undefined}
       onactions={desktopWindow ? openRecentProjectActions : undefined}
       onsample={desktopWindow && (!sampleProjectRoot || !(recentVaults.includes(sampleProjectRoot) || favoriteVaults.includes(sampleProjectRoot))) ? openSampleProject : undefined} />
@@ -10449,7 +11006,7 @@
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>{t("Create base")}</button>
     </form>
   {:else if currentModal === 'community-panel' && communityPanel}
-    {#key communityPanel}<CommunityPanel run={communityPanel.run} />{/key}
+    {#key communityPanel}<CommunityPanel run={communityPanel.run} onrender={communityPanel.onrender} />{/key}
   {:else if currentModal === 'compare-notes' || currentModal === 'compare-recovery'}
     {#await import('./components/NoteComparison.svelte')}
       <p class="modal-form muted" role="status">{t("Opening note comparison…")}</p>
@@ -10503,7 +11060,8 @@
       <p class="modal-form muted" role="status">{t("Opening Project Terminal…")}</p>
     {:then { default: ProjectTerminal }}
       {#key terminalTarget}
-        <ProjectTerminal root={terminalTarget.root} folder={terminalTarget.folder} sha256={terminalTarget.sha256} oncancel={closeModal} />
+        <ProjectTerminal root={terminalTarget.root} folder={terminalTarget.folder} sha256={terminalTarget.sha256}
+          settings={terminalTarget.settings} oncancel={closeModal} />
       {/key}
     {:catch}
       <p class="modal-error" role="alert">{t("Could not open Project Terminal.")}</p>
@@ -10570,6 +11128,8 @@
     {:then { default: AttachmentInspector }}
       <AttachmentInspector project={model.vault.name} report={attachmentReport} interval={attachmentCheckMinutes}
         scanning={!!attachmentJob} busy={model.busy} oncheck={checkAttachments} oninterval={changeAttachmentCheckInterval} onopen={openInspectionFile}
+        ongallery={model.vault.synced ? undefined : () => openFileInfo('', true, true)}
+        onconsolidate={(keep) => openVaultMaintenance('consolidate-attachments', keep)}
         onlargest={model.vault.synced ? undefined : () => openFileInfo('', true)} />
     {:catch}
       <p class="modal-error" role="alert">{t("Could not load the attachment inspector.")}</p>
@@ -10678,10 +11238,27 @@
         <input id="mobile-project-name" bind:value={mobileProjectName} maxlength="160" disabled={mobileProjectBusy || model.busy} required />
         <div class="recovery-actions">
           <button class="primary" disabled={mobileProjectBusy || model.busy || !mobileProjectName.trim()}>{t("Create project")}</button>
-          <button type="button" class="secondary" disabled={mobileProjectBusy || model.busy || !mobileProjectName.trim()}
-            onclick={() => manageMobileProject('import', mobileProjectName)}>{t("Import ZIP")}</button>
+          <button type="button" class="secondary" disabled={mobileProjectBusy || model.busy}
+            onclick={openMobileZipPreview}>{t("Import ZIP")}</button>
         </div>
       </form>
+      {#if mobileZipPreview}
+        <fieldset class="palette-group" disabled={mobileProjectBusy || model.busy}>
+          <legend>{t('Archive preview')}</legend>
+          <p>{t('Verified entries:')} {mobileZipPreview.length}</p>
+          <ul>{#each mobileZipPreview.slice(0, mobileZipShown) as path (path)}<li><bdi>{path}</bdi></li>{/each}</ul>
+          {#if mobileZipPreview.length > mobileZipShown}
+            <button class="secondary" onclick={() => mobileZipShown += 100}>{t('Show more paths')}</button>
+          {/if}
+          <form class="mobile-project-form" onsubmit={(event) => { event.preventDefault(); void manageMobileProject('restore_zip', mobileZipName); }}>
+            <label>{t('New folder name')} <input bind:value={mobileZipName} maxlength="160" required /></label>
+            <div class="recovery-actions">
+              <button class="primary" disabled={!mobileZipName.trim()}>{t('Restore to a new folder')}</button>
+              <button type="button" class="secondary" onclick={dismissMobileZipPreview}>{t('Close preview')}</button>
+            </div>
+          </form>
+        </fieldset>
+      {/if}
       {#if !sampleProjectRoot}
         <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> {t("Open sample project")}</button>
       {/if}
@@ -10766,28 +11343,40 @@
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'editor-settings'}
     <div class="layout-settings">
-      <EditorSettings {showPasteOptions} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
+       <EditorSettings {showPasteOptions} {namePastedImages} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint} {imageAlignment}
         {rememberFoldedSections}
         onrememberfoldedsections={(checked) => {
           rememberFoldedSections = checked;
           saveEnabledPreference(rememberFoldedSectionsKey, checked);
         }}
+        onnamepastedimages={(checked) => {
+          namePastedImages = checked;
+          saveEnabledPreference(namePastedImagesKey, checked);
+        }}
+        onimagealignment={(alignment) => {
+          imageAlignment = alignment;
+          if (!saveActiveProjectSettings('imageAlignment')) {
+            try { localStorage.setItem(imageAlignmentKey, alignment); } catch { /* Storage unavailable */ }
+          }
+        }}
         onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
         onautoclosemarkdown={(checked) => {
           autoCloseMarkdown = checked;
-          saveEnabledPreference(autoCloseMarkdownKey, checked);
+          if (!saveActiveProjectSettings('autoCloseMarkdown')) saveEnabledPreference(autoCloseMarkdownKey, checked);
         }}
         onorderedlists={(settings) => {
           orderedLists = settings;
-          saveOrderedListSettings(settings);
+          if (!saveActiveProjectSettings('orderedLists')) saveOrderedListSettings(settings);
         }}
         onfootnoteplacement={(placement) => {
           newFootnotePlacement = placement;
-          try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
+          if (!saveActiveProjectSettings('newFootnotePlacement')) {
+            try { localStorage.setItem(newFootnotePlacementKey, placement); } catch { /* Storage unavailable */ }
+          }
         }}
         onfootnoteprompt={(checked) => {
           showFootnotePrompt = checked;
-          saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
+          if (!saveActiveProjectSettings('showFootnotePrompt')) saveEnabledPreference(footnotePromptKey, checked);
         }} />
       <EditorCaretSettings settings={caretPreferences} onchange={updateCaret} />
     </div>
@@ -10808,6 +11397,16 @@
       </div>
       <NetworkSettings />
       {#if desktopWindow}
+        <div class="settings-row">
+          <label for="default-pdf-viewer">{t('PDF viewer')}</label>
+          <select id="default-pdf-viewer" value={systemPdfViewer ? 'system' : 'lode'} onchange={(event) => {
+            systemPdfViewer = event.currentTarget.value === 'system';
+            saveEnabledPreference(systemPdfViewerKey, systemPdfViewer);
+          }}>
+            <option value="lode">{t('Lode')}</option>
+            <option value="system">{t('System default')}</option>
+          </select>
+        </div>
         <AppUpdateSettings offline={networkSettings.offline} {checkingAppUpdates} {downloadingAppUpdate}
           {appUpdateError} {appUpdateResult} appUpdaterAvailable={appUpdaterAvailable ?? false} {autoInstallAppUpdates} {autoCheckAppUpdates}
           oncheck={() => checkForAppUpdates()} oninstall={() => downloadAppUpdate(true)} onrelease={openAppRelease}
@@ -10854,14 +11453,54 @@
     </div>
   {:else if currentModal === 'project-files'}
     <div class="layout-settings">
-      <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => model.updateNewNoteFrontmatter(settings)} />
-      <LinkSettings settings={model.linkSettings} onchange={(settings) => model.updateLinkSettings(settings)} />
-      <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences} />
-      {#if model.vault}
-        {#if !model.vault.synced}
-          <p>{t('Add a lode.ignore file at the project root to exclude files and folders from Files and project search.')}</p>
-        {/if}
-        <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
+      {#if desktop && model.vault}
+        <div class="settings-row">
+          <div>
+            <strong>{t('Project settings')}</strong>
+            <p class="muted setting-description">
+              {projectSettings
+                ? t('Appearance, editor preferences, shortcuts, and file preferences are saved in .lode in this project.')
+                : t('Save appearance, editor preferences, shortcuts, and file preferences in this project. Update Lode on all devices before syncing project settings.')}
+            </p>
+            {#if projectSettingsError}<p class="modal-error" role="alert">{projectSettingsError}</p>{/if}
+          </div>
+          {#if projectSettings}
+            <label>
+              <input type="checkbox" checked={useProfileSettings} disabled={projectSettingsWriting}
+                onchange={(event) => useDeviceSettings(event.currentTarget.checked)} />
+              {t('Use profile settings on this device')}
+            </label>
+          {:else if model.vault.synced}
+            <p class="muted">{t('Create project settings on a linked desktop to use them on this device.')}</p>
+          {:else}
+            <button class="secondary" disabled={!projectSettingsReady || projectSettingsWriting}
+              onclick={() => {
+                useProfileSettings = false;
+                saveEnabledPreference(`lode.project-profile-settings.v1:${vaultKey}`, false);
+                queueProjectSettings(projectSettingsSnapshot());
+              }}>{t('Save settings in project')}</button>
+          {/if}
+        </div>
+      {/if}
+      <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => {
+        model.updateNewNoteFrontmatter(settings, !activeProjectSettings);
+        saveActiveProjectSettings('newNoteFrontmatter');
+      }} />
+      <LinkSettings settings={model.linkSettings} onchange={(settings) => {
+        model.updateLinkSettings(settings, !activeProjectSettings);
+        saveActiveProjectSettings('links');
+      }} />
+       <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences}
+         gitSyncStatus={desktopWindow ? showGitSyncStatus : undefined}
+         onGitSyncStatus={(enabled) => {
+           showGitSyncStatus = enabled;
+           saveEnabledPreference(gitSyncStatusKey, enabled);
+         }} />
+       {#if model.vault}
+         {#if !model.vault.synced}
+           <p>{t('Add a lode.ignore file at the project root to exclude files and folders from Files and project search.')}</p>
+         {/if}
+         <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
           {defaultSharedFolder} {attachmentFolders} {activePath} busy={model.busy}
           onchange={setAttachmentLocation} oninspect={(trigger) => showModal('attachment-inspector', trigger)} />
       {/if}
@@ -10895,6 +11534,29 @@
     <CommunityPluginsPanel bind:this={communitySettingsBrowser} manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
       {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
   {:else if currentModal === 'advanced'}
+    {#if desktopWindow}
+      <ProjectBackupSettings root={model.vault?.root} synced={model.vault?.synced}
+        flush={async (root) => {
+          const vault = model.vault;
+          if (vault?.root !== root) return true;
+          return !recordingPhase && !model.busy && await model.flush() && model.vault === vault;
+        }}
+        openRestored={async (path) => {
+          await switchVault(undefined, undefined, path);
+          if (model.vault?.root !== path) throw new Error(model.error || t('Could not open the restored folder.'));
+          closeModal();
+        }}
+        openSync={() => void showModal('lode-sync')} />
+    {:else if mobileApp}
+      <fieldset class="palette-group">
+        <legend>{t('Project ZIP backups')}</legend>
+        <p class="muted setting-description">{t('On this device, export a project ZIP or import one into a new project from Projects. For scheduled ZIP backups, use Lode on a computer.')}</p>
+        <div class="layout-controls">
+          {#if model.vault}<button class="primary" disabled={exportBusy} onclick={() => exportProjectArchive()}>{t('Export project ZIP')}</button>{/if}
+          <button class="secondary" onclick={() => showModal('recent-vaults')}>{t('Open Projects to import ZIP')}</button>
+        </div>
+      </fieldset>
+    {/if}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)}>
       {@render settingsTransfer('settings')}
     </BackupSettings>
@@ -10919,7 +11581,7 @@
       }}>
         <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} initialHistoryItem={model.entries.find(({ path }) => path === syncHistoryPath)?.syncItem} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
-          {showPasteOptions} onpasteoptionschange={setShowPasteOptions}
+          {showPasteOptions} {namePastedImages} onpasteoptionschange={setShowPasteOptions}
           onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
             await switchVault(undefined, undefined, root);
             if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';
@@ -10979,8 +11641,6 @@
       {#if recoveryPath}
         <p class="muted">{t("Versions for")} {recoveryPath}</p>
         <button class="secondary" disabled={loadingRecovery || model.busy} onclick={() => openRecovery()}>{t("Show all project versions")}</button>
-        ongallery={model.vault.synced ? undefined : () => openFileInfo('', true, true)}
-        onconsolidate={(keep) => openVaultMaintenance('consolidate-attachments', keep)}
       {/if}
       {#if loadingRecovery}
         <p class="muted">{t("Opening File Recovery…")}</p>

@@ -207,9 +207,7 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
 
     let launch_args = args.get(1..).unwrap_or_default();
     if let Some(path) = crate::loose_file::launch_path(launch_args, std::path::Path::new(&cwd)) {
-        if let Some(window) = launch_window(app).or_else(|| crate::tray::background_window(app)) {
-            crate::loose_file::queue_launch(&window, path);
-        }
+        crate::loose_file::forward_launch(app, path);
         return;
     }
     if launch_args.iter().filter(|arg| arg.starts_with("lode://mcp-note/"))
@@ -250,6 +248,33 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
             let _ = window.emit_to(window.label(), "quick-capture-requested", ());
         }
         let _ = window.emit_to(window.label(), "plugin-launch-requested", ());
+    } else if show_window {
+        // A Markdown file opened from the OS can start Lode without a workspace.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if launch_window(&app).is_some() {
+                return;
+            }
+            let Some(config) = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|config| config.label == "main")
+            else {
+                return;
+            };
+            match tauri::WebviewWindowBuilder::from_config(&app, config)
+                .and_then(|builder| builder.build())
+            {
+                Ok(window) => {
+                    #[cfg(windows)]
+                    let _ = crate::clipboard::allow_app_paste(&window);
+                    crate::tray::restore(&window);
+                }
+                Err(error) => eprintln!("Could not open the workspace: {error}"),
+            }
+        });
     }
 }
 

@@ -296,7 +296,9 @@ fn read(handle: &fs::File) -> io::Result<String> {
 pub(super) fn observe(root: &Path, relative: &str, kind: FileKind) -> io::Result<Observation> {
     let (handle, _pins) = open_entry(root, relative, kind == FileKind::Folder)?;
     let text = if kind == FileKind::Note {
-        Some(read(&handle)?)
+        let text = read(&handle)?;
+        super::super::super::record::validate_project_settings(relative, text.as_bytes())?;
+        Some(text)
     } else {
         None
     };

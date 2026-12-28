@@ -1,4 +1,5 @@
 import type { PluginCleanup, PluginCustomView, PluginJson, PluginMount, PluginViewHandle, PluginViewState } from '@lode/plugin-sdk';
+import type { MeasurePluginCallback } from '../plugins/performance';
 
 export type PluginViewPosition = Pick<PluginViewState, 'pane' | 'selected' | 'focused' | 'visible' | 'pinned'>;
 
@@ -7,6 +8,11 @@ type ViewHost = {
   focus(pane: number): Promise<boolean>;
   close(pane: number): Promise<boolean>;
   refreshTitle(): void;
+};
+
+type ViewTiming = {
+  measure: MeasurePluginCallback;
+  mount<T>(callback: () => T): T;
 };
 
 export class ManagedPluginView {
@@ -20,7 +26,8 @@ export class ManagedPluginView {
   title: string;
 
   constructor(id: string, path: string, private readonly type: PluginCustomView, data: PluginJson,
-    private readonly host: ViewHost, private readonly report: (error: unknown) => void) {
+    private readonly host: ViewHost, private readonly report: (error: unknown) => void,
+    private readonly timing?: ViewTiming) {
     this.title = type.title;
     this.data = structuredClone(data);
     this.handle = {
@@ -43,6 +50,10 @@ export class ManagedPluginView {
     };
   }
 
+  private measure<T>(label: string, callback: () => T, elapsed = false): T {
+    return this.timing ? this.timing.measure(label, callback, elapsed) : callback();
+  }
+
   private atPane(action: (pane: number) => Promise<boolean>) {
     const position = !this.controller.signal.aborted && this.host.position();
     return position ? action(position.pane) : Promise.resolve(false);
@@ -60,7 +71,7 @@ export class ManagedPluginView {
     queueMicrotask(() => {
       this.pendingChange = false;
       if (this.controller.signal.aborted) return;
-      try { this.instance?.onChange?.(this.snapshot()); }
+      try { this.measure('View change', () => this.instance?.onChange?.(this.snapshot()), true); }
       catch (error) { this.report(error); }
     });
   }
@@ -74,10 +85,10 @@ export class ManagedPluginView {
     this.position = position;
     if (!previous) {
       try {
-        const instance = this.type.create(this.handle);
+        const instance = this.measure('Create view', () => this.type.create(this.handle));
         if (typeof instance?.mount !== 'function') throw new Error('A custom view must provide a mount callback.');
         if (this.controller.signal.aborted) {
-          instance.onClose?.();
+          this.measure('Close view', () => instance.onClose?.());
           return false;
         }
         this.instance = instance;
@@ -101,14 +112,16 @@ export class ManagedPluginView {
       signal.removeEventListener('abort', stop);
       this.controller.signal.removeEventListener('abort', stop);
       controller.abort();
-      try { cleanup?.(); } catch (error) { this.report(error); }
+      try { if (cleanup) this.measure('Cleanup', cleanup); } catch (error) { this.report(error); }
     };
     signal.addEventListener('abort', stop, { once: true });
     this.controller.signal.addEventListener('abort', stop, { once: true });
     this.stopMount = stop;
     try {
-      cleanup = this.instance.mount(root, controller.signal);
-      if (controller.signal.aborted) cleanup?.();
+      const instance = this.instance;
+      const mount = () => instance.mount(root, controller.signal);
+      cleanup = this.timing ? this.timing.mount(mount) : mount();
+      if (controller.signal.aborted && cleanup) this.measure('Cleanup', cleanup);
     } catch (error) { this.report(error); }
     return stop;
   };
@@ -116,7 +129,7 @@ export class ManagedPluginView {
   dispose() {
     if (this.controller.signal.aborted) return;
     this.controller.abort();
-    try { this.instance?.onClose?.(); }
+    try { this.measure('Close view', () => this.instance?.onClose?.()); }
     catch (error) { this.report(error); }
     this.instance = undefined;
   }

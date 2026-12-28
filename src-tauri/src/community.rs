@@ -7,6 +7,8 @@ pub(crate) mod calibre;
 pub(crate) mod catalog;
 mod dependencies;
 #[cfg(desktop)]
+pub(crate) mod espeak;
+#[cfg(desktop)]
 pub(crate) mod mishkal;
 #[cfg(desktop)]
 pub(crate) mod mounts;

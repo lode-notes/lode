@@ -4,6 +4,7 @@
   import * as codeMirrorLanguage from '@codemirror/language';
 
   import { parseNoteMarkdown } from '../lib/markdown-syntax';
+  import { renderedImageOffset } from '../lib/image-alignment';
 
   export const pluginCodeMirror = { state: codeMirrorState, view: codeMirrorView, language: codeMirrorLanguage, parseMarkdown: parseNoteMarkdown };
 </script>
@@ -100,6 +101,8 @@
   import { sanitizeMarkdown, wikiSyntax } from '../lib/markdown';
   import { displayMathAt, inlineMathAt, renderEquation } from '../lib/markdown-math';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
+  import ImagePasteDialog from './ImagePasteDialog.svelte';
+  import { imageType } from '../lib/vault';
   import type { WatchMarkdownNote } from '../lib/markdown-embeds';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
   import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
@@ -123,7 +126,7 @@
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     rememberFoldedSections,
     markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
-    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
+    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, imagePasteFolder, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
     newFootnotePlacement = 'document', showFootnotePrompt = true,
   }: MarkdownPreviewOptions & {
@@ -174,6 +177,7 @@
     onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
     allowAttachments?: boolean;
     attachmentLink?: (path: string) => string | undefined;
+    imagePasteFolder?: string;
     ontoggleoverwrite: () => void;
     oncommanderror: (error: unknown) => void;
     onfindreplace: () => void;
@@ -214,6 +218,7 @@
   const pending = new Set<PasteRange>();
   const pasteMenu = pasteOptionsMenu(applyPasteChoice, () => showPasteOptions, (enabled) => onpasteoptionschange(enabled));
   let pasteRequest = 0;
+  let imagePaste = $state.raw<{ image: AttachmentInput; folder: string; onchoose: (name?: string) => void }>();
   let lastPaste: { doc: EditorState['doc']; options: PasteOptions } | undefined;
   $effect(() => {
     if (editor && (readonly || fileChangePending)) {
@@ -1051,6 +1056,21 @@
 
   async function pasteAttachments(view: EditorView, range: PasteRange, files: AttachmentInput[], request?: number) {
     const restoreFocus = view.hasFocus;
+    const folder = imagePasteFolder;
+    const [image] = files;
+    if (folder !== undefined && files.length === 1 && imageType(image.name)) {
+      if (imagePaste) return;
+      const target = path;
+      const project = vault;
+      const operation = pasteRequest;
+      const name = await new Promise<string | undefined>((onchoose) => {
+        imagePaste = { image, folder, onchoose };
+      });
+      imagePaste = undefined;
+      if (!name || path !== target || vault !== project || imagePasteFolder !== folder
+        || operation !== pasteRequest || !canPaste(view, range)) return;
+      files = [{ ...image, name }];
+    }
     await onattach(files, (markdown) => {
       if (request === undefined || request !== pasteRequest) return insertPaste(view, range, markdown, true);
       const parts = markdown.split('\n\n');
@@ -1275,9 +1295,9 @@
     }
     const padding = marker === '`' && /^`|`$/.test(text) ? ' ' : '';
     const prefix = delimiter + padding;
-    view.dispatch({
     const start = from + prefix.length;
     const end = start + text.length;
+    view.dispatch({
       changes: { from, to, insert: prefix + text + padding + delimiter },
       selection: backwards ? { anchor: end, head: start } : { anchor: start, head: end },
       annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format',
@@ -1579,6 +1599,13 @@
       },
     };
   });
+
+  export function contextImageOffset(target: EventTarget | null) {
+    const view = editableView();
+    const offset = renderedImageOffset(target);
+    const block = target instanceof Element ? target.closest('.cm-live-block') : null;
+    if (view && offset !== undefined && block && view.contentDOM.contains(block)) return view.posAtDOM(block) + offset;
+  }
 
   export function contextActions(event: MouseEvent, modKey: string, mode: ContextMenuMode, lookupEnabled = false) {
     const view = editor;
@@ -1973,6 +2000,7 @@
     </div>
   </div>
 {/if}
+{#if imagePaste}<ImagePasteDialog {...imagePaste} />{/if}
 <dialog class="table-paste-dialog" bind:this={tablePasteDialog} aria-label={t("Paste into table")} onclose={closeTablePaste}>
   {#if tablePaste}
     {@const { cells, overwritten, addedRows, addedColumns } = tablePaste.plan}

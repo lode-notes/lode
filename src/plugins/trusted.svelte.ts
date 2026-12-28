@@ -21,13 +21,14 @@ import type { BaseFunction, BaseFunctions } from '../lib/bases/expression';
 import { pluginFormulaResult, validateBaseViewOptions } from '../lib/plugin-bases';
 import type { LiveBaseView } from '../lib/plugin-bases';
 import type { GraphColorContribution, GraphLayoutContribution } from '../lib/project-graph';
-import type { GitRequest, ProjectGitAccess } from '../lib/plugin-project-git';
+import { projectGitId, type GitRequest, type ProjectGitAccess } from '../lib/plugin-project-git';
 import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-workspace';
 import type { GraphBookmark } from '../lib/bookmarks';
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 import { vimCodeNavigation } from '../lib/vim-code-navigation';
 import { codeFences } from '../lib/code-fences';
+import type { MeasurePluginCallback, PluginPerformance } from './performance';
 
 type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
   files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
@@ -134,11 +135,13 @@ export class TrustedPlugins {
   private publishedPanes = '';
 
   constructor(private readonly report: (id: string, error: string) => void,
-    private readonly confirmExternal: (request: PluginExternalRequest, plugin: InstalledPlugin) => Promise<boolean>) {}
+    private readonly confirmExternal: (request: PluginExternalRequest, plugin: InstalledPlugin) => Promise<boolean>,
+    private readonly performance: PluginPerformance) {}
 
   reconfigure(project: string | null, scope: object | undefined, plugins: InstalledPlugin[],
     allowed: (plugin: InstalledPlugin) => boolean, permissions: Map<string, readonly PluginPermission[]>,
-    host: (owner: string, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]) => Host) {
+    host: (owner: string, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup, signal: AbortSignal,
+      grants: readonly PluginPermission[], measure: MeasurePluginCallback) => Host) {
     if (this.scope !== scope) this.stop();
     this.scope = scope;
     for (const [id, session] of this.sessions) {
@@ -185,9 +188,15 @@ export class TrustedPlugins {
     const { plugin, controller, grants } = session;
     const platformGrants = grants.filter((permission) => platformPluginPermissions.includes(permission));
     const owner = plugin.manifest.id;
-    const officialProjectGit = plugin.official && owner === 'lode-tools.project-git';
+    const activationStarted = this.performance.now();
+    const measure = <T>(label: string, callback: () => T, elapsed = false) =>
+      this.performance.callback(plugin.manifest, project, label, callback, elapsed);
+    const mountView = <T>(callback: () => T) => this.performance.render(plugin.manifest, project, callback);
+    const cleanupCallback = (fn: PluginCleanup) => measure('Cleanup', fn);
+    const officialProjectGit = plugin.official && owner === projectGitId;
     const officialProjectPublish = plugin.official && owner === 'lode-tools.project-publish';
     const officialVisualWorkspace = plugin.official && owner === 'lode-tools.visual-workspace';
+    const officialEbookReader = plugin.official && owner === 'lode-tools.ebook-reader';
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
     const dispose = (fn: PluginCleanup) => {
@@ -212,11 +221,11 @@ export class TrustedPlugins {
       const cleanup = dispose(() => mounted.abort());
       context.signal.addEventListener('abort', cleanup, { once: true });
       try {
-        const result = mount(root, { ...context, signal: mounted.signal });
+        const result = mountView(() => mount(root, { ...context, signal: mounted.signal }));
         if (result) {
-          if (mounted.signal.aborted) result();
+          if (mounted.signal.aborted) cleanupCallback(result);
           else mounted.signal.addEventListener('abort', () => {
-            try { result(); } catch (error) { this.report(owner, message(error)); }
+            try { cleanupCallback(result); } catch (error) { this.report(owner, message(error)); }
           }, { once: true });
         }
       } catch (error) { this.report(owner, message(error)); onError?.(); cleanup(); }
@@ -231,7 +240,7 @@ export class TrustedPlugins {
     };
     const run = async (callback: () => void | Promise<void>) => {
       if (!active()) return;
-      try { await callback(); }
+      try { await measure('Callback', callback, true); }
       catch (error) { this.report(owner, message(error)); }
     };
     try {
@@ -240,7 +249,7 @@ export class TrustedPlugins {
       const token = crypto.randomUUID();
       const common: Pick<TrustedPluginDesktop, 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
         project, document, signal, settings: plugin.settings,
-        onDispose: dispose,
+        onDispose: (cleanup) => dispose(() => cleanupCallback(cleanup)),
         addStyle: (css) => {
           check();
           const style = document.createElement('style');
@@ -263,7 +272,7 @@ export class TrustedPlugins {
               get markdownMotions() { return options?.markdownMotions === true && untrack(active); },
               resolve: (request) => {
                 if (!untrack(active)) return;
-                try { return untrack(() => resolve(request)); }
+                try { return untrack(() => measure('Code navigation', () => resolve(request))); }
                 catch (error) { this.report(owner, message(error)); }
               },
             }));
@@ -273,7 +282,7 @@ export class TrustedPlugins {
       const serializeHtml = <Input>(serialize: (input: Input) => string | null) => (input: Input) => {
         if (!active()) return null;
         try {
-          const html = serialize(input);
+          const html = measure('Markdown serializer', () => serialize(input));
           if (html === null || typeof html === 'string') return html;
           throw new Error('Markdown serializers must return HTML or null synchronously.');
         } catch (error) { this.report(owner, message(error)); return null; }
@@ -285,7 +294,7 @@ export class TrustedPlugins {
           if (!grants.includes('editor:extensions') || !grants.includes('editor:write')) {
             throw new Error('Task edits need editor:extensions and editor:write.');
           }
-          const apply: PluginTaskEdit = (...args) => active() ? edit(...args) : undefined;
+          const apply: PluginTaskEdit = (...args) => active() ? measure('Task edit', () => edit(...args)) : undefined;
           this.taskEdits.push(apply);
           return dispose(() => { this.taskEdits = this.taskEdits.filter((item) => item !== apply); });
         },
@@ -340,7 +349,7 @@ export class TrustedPlugins {
         let previousError: string | undefined;
         return (...args: Args): Result => {
           if (!untrack(active)) return fallback;
-          try { return untrack(() => callback(...args)); }
+          try { return untrack(() => measure('Callback', () => callback(...args))); }
           catch (error) {
             const detail = message(error);
             if (detail !== previousError) {
@@ -357,7 +366,11 @@ export class TrustedPlugins {
           registration(id, mount, this.baseViews.some((view) => view.type === type));
           if (!title.trim()) throw new Error('Enter a Bases view title.');
           return add('baseViews', { type, title, options: validateBaseViewOptions(options), report,
-            mount: (root, context) => { if (active()) return mount(root, context); },
+            mount: (root, context) => {
+              if (!active()) return;
+              const cleanup = mountView(() => mount(root, context));
+              return cleanup && (() => cleanupCallback(cleanup));
+            },
           });
         },
         registerFormula: (id, calculate) => {
@@ -365,7 +378,7 @@ export class TrustedPlugins {
           registration(id, calculate, this.baseFormulas.some((formula) => formula.id === name));
           return add('baseFormulas', { id: name, calculate: (args) => {
             check();
-            try { return pluginFormulaResult(untrack(() => calculate(structuredClone(args)))); }
+            try { return pluginFormulaResult(untrack(() => measure('Bases formula', () => calculate(structuredClone(args))))); }
             catch (error) { throw new Error('Plugin formula “' + name + '”: ' + message(error)); }
           } });
         },
@@ -391,7 +404,7 @@ export class TrustedPlugins {
           }, []) });
         },
       };
-      const host = createHost(owner, active, dispose, signal, grants);
+      const host = createHost(owner, active, dispose, signal, grants, measure);
       const desktop = mobileApp ? undefined : {
         workspace: {
           ...host.workspace,
@@ -426,7 +439,7 @@ export class TrustedPlugins {
                 check();
                 const combined = AbortSignal.any([signal, job]);
                 combined.throwIfAborted();
-                const passages = await searchText(path, combined);
+                const passages = await measure('Attachment search', () => searchText(path, combined), true);
                 combined.throwIfAborted();
                 let total = 0;
                 return { passages: passages.flatMap(({ text, label, locator }) => {
@@ -445,7 +458,7 @@ export class TrustedPlugins {
           check();
           const key = `/${owner}/${action}`;
           if (!validId.test(action) || this.protocols.has(key)) throw new Error('Use a unique protocol action ID.');
-          const callback = (url: URL) => { if (active()) return handler(url); };
+          const callback = (url: URL) => { if (active()) return measure('Protocol handler', () => handler(url), true); };
           this.protocols.set(key, callback);
           const pending = this.pendingUrls.filter(({ expires }) => expires > Date.now());
           this.pendingUrls = pending.filter(({ value }) => pluginProtocolUrl(value)?.pathname !== key);
@@ -482,7 +495,7 @@ export class TrustedPlugins {
               path, label: label.trim().slice(0, 80),
               accepts: (source) => {
                 if (!active()) return false;
-                try { return accepts ? accepts({ ...source }) === true : true; }
+                try { return accepts ? measure('Drop target', () => accepts({ ...source })) === true : true; }
                 catch (error) { this.report(owner, message(error)); return false; }
               },
               onDrop: (event) => run(() => onDrop(event)),
@@ -498,7 +511,9 @@ export class TrustedPlugins {
         const key = `${type}:${owner}/${action}`;
         if (!declared?.includes(action) || this.externalHooks.has(key)) throw new Error('Register one callback for a declared external hook.');
         this.externalHooks.set(key, async (request) => {
-          if (active() && await this.confirmExternal(request, plugin) && active()) await callback(request);
+          if (active() && await this.confirmExternal(request, plugin) && active()) {
+            await measure('External hook', () => callback(request), true);
+          }
         });
         const pending = this.pendingExternal.filter(({ expires }) => expires > Date.now());
         const matches = ({ request }: typeof pending[number]) => request.type === type && request.owner === owner && request.action === action;
@@ -509,7 +524,8 @@ export class TrustedPlugins {
       const platformApi = pluginPlatform(plugin.manifest, token, platformGrants, active, dispose,
         (error) => this.report(owner, message(error)),
         (action, handler) => register('cli', action, (request) => { if (request.type === 'cli') return handler(request.args); }),
-        (action, handler) => register('protocol', action, (request) => { if (request.type === 'protocol') return handler(request.url); }));
+        (action, handler) => register('protocol', action, (request) => { if (request.type === 'protocol') return handler(request.url); }),
+        (handler) => measure('Background job callback', handler, true));
       const settingsListeners = new Set<(values: PluginSettings) => void>();
       const values = () => ({ ...untrack(() => session.plugin.settings) });
       const onSettingsChange = (callback: (settings: PluginSettings) => void, lifetime = signal) => {
@@ -565,7 +581,7 @@ export class TrustedPlugins {
               return closed;
             },
             refreshTitle: () => { this.views = untrack(() => [...this.views]); },
-          }, report);
+          }, report, { measure, mount: mountView });
           const view: View = { owner, path, scope, managed, mount: managed.mount, get title() { return managed.title; } };
           const unregister = add('views', view);
           let close = pass;
@@ -605,7 +621,7 @@ export class TrustedPlugins {
             const registered: Command = { id: key, plugin, title: command.title, keywords: command.keywords, available,
               run: async (context) => {
                 if (!active() || !untrack(() => this.commands.includes(registered)) || available(context) !== true) return false;
-                try { await command.run({ ...context }); return true; }
+                try { await measure('Command', () => command.run({ ...context }), true); return true; }
                 catch (error) { report(error); return false; }
               },
             };
@@ -664,7 +680,7 @@ export class TrustedPlugins {
             const provider: EditorSuggestionProvider = {
               id: key, report, signal: controller.signal,
               active: () => active() && !controller.signal.aborted,
-              provide,
+              provide: (...args) => measure('Editor suggestions', () => provide(...args), true),
             };
             const unregister = add('suggestions', provider);
             return dispose(() => { controller.abort(); unregister(); });
@@ -724,6 +740,9 @@ export class TrustedPlugins {
         let schedule: ReturnType<typeof git.createSchedule> | undefined;
         return {
           conflictResolution: true,
+          backupTools: true,
+          reviewedMerge: true,
+          recoveredHistory: true,
           createSchedule: () => schedule ??= git.createSchedule(sendGit, signal),
           watchAccess: git.watchAccess,
           prepareDiff: git.prepareDiff,
@@ -742,7 +761,7 @@ export class TrustedPlugins {
           registration('graph-bookmark-viewer', open, this.graphBookmarkViewers.some((viewer) => viewer.project === project));
           return add('graphBookmarkViewers', { project, open: async ({ path, view }) => {
             check();
-            await open({ path, view });
+            await measure('Graph bookmark', () => open({ path, view }), true);
           } });
         },
         openDialog: openWideDialog,
@@ -772,8 +791,17 @@ export class TrustedPlugins {
         check();
         return reading;
       } : undefined;
-      const api: TrustedPluginContextV15 & { mishkal?: typeof mishkal } = desktop
-        ? { ...shared, ...desktop, mishkal, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
+      const espeak = officialWritingTools && grants.includes('editor:read') ? {
+        canAnnotate: grants.includes('editor:write'),
+        async run(text: string, voice: string, rate: number, audio: boolean) {
+          check();
+          const bytes = await invoke<ArrayBuffer | number[]>('community_espeak', { token, text, voice, rate, audio });
+          check();
+          return new Uint8Array(bytes);
+        },
+      } : undefined;
+      const api: TrustedPluginContextV15 & { mishkal?: typeof mishkal; espeak?: typeof espeak } = desktop
+        ? { ...shared, ...desktop, mishkal, espeak, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };
       Object.defineProperty(api, 'settings', { get: values, enumerable: true });
       const event = `lode:trusted-plugin:${token}`;
@@ -781,12 +809,21 @@ export class TrustedPlugins {
         if (!active()) return;
         clearTimeout(timer);
         try {
-          const entry = (received as CustomEvent<(cm: typeof modules) => TrustedPluginModuleV15>).detail(modules);
-          Promise.resolve(entry.activate(api)).then((cleanup) => { if (cleanup) dispose(cleanup); }).catch(failed);
+          const activation = measure('Activation', () => {
+            const entry = (received as CustomEvent<(cm: typeof modules) => TrustedPluginModuleV15>).detail(modules);
+            return entry.activate(api);
+          });
+          Promise.resolve(activation).then((cleanup) => {
+            if (!signal.aborted) this.performance.activated(owner, activationStarted, true);
+            if (cleanup) dispose(() => cleanupCallback(cleanup));
+          }).catch(failed);
         } catch (error) { failed(error); }
       };
       const failed = (error: unknown) => {
-        if (!signal.aborted) this.report(owner, message(error));
+        if (!signal.aborted) {
+          this.performance.activated(owner, activationStarted, false);
+          this.report(owner, message(error));
+        }
         controller.abort();
       };
       const timer = setTimeout(() => failed(new Error('The trusted WebView entry point did not load.')), 5000);
@@ -794,11 +831,14 @@ export class TrustedPlugins {
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
         project: desktop || platformGrants.length ? project : null, grants: platformGrants,
-        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialWritingTools) ? grants : undefined });
+        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialEbookReader || officialWritingTools) ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {
-      if (!signal.aborted) this.report(owner, message(error));
+       if (!signal.aborted) {
+         this.performance.activated(owner, activationStarted, false);
+         this.report(owner, message(error));
+       }
       controller.abort();
     }
   }

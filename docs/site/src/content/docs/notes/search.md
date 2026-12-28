@@ -1,6 +1,6 @@
 ---
 title: Project Search for notes and attachments
-description: Search notes, PDFs, and screenshots offline. Filter by phrase, folder, tag, property, or task.
+description: Search notes, PDFs, screenshots, and audio transcripts offline. Filter by phrase, folder, tag, property, or task.
 sidebar:
   label: Project Search
 ---
@@ -117,7 +117,7 @@ path:/^Meetings\// tag:#decision
 ## Find text in images, scans, and recordings
 
 - Choose **Set up OCR** to index screenshots and scanned PDFs. See [OCR setup](../import-export/pdf-and-ocr.md#recognize-text-with-ocr).
-- Put a UTF-8 `.vtt` or `.srt` transcript beside its recording. For `Interview.wav`, use `Interview.wav.vtt` or `Interview.vtt` if the base name is unique in that folder. Click a cue to seek to its timestamp.
+- Use [Audio Transcription](../workflows/audio-transcription.md) to generate a searchable transcript offline, or put an existing UTF-8 `.vtt` or `.srt` beside its recording. For `Interview.wav`, use `Interview.wav.vtt` or `Interview.vtt` if the base name is unique in that folder. Click a matching cue to seek to its timestamp.
 - Use **Refresh search index** if edits to closed notes or attachments outside Lode don't appear. Edits in Lode are indexed as you type.
 
 ## Search by meaning with a local model

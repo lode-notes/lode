@@ -49,6 +49,7 @@
   let fileInput = $state<HTMLInputElement>();
   let searchInput = $state<HTMLInputElement>();
   let panel = $state<HTMLDivElement>();
+  let logDetails = $state<HTMLDetailsElement>();
   let initialization: Promise<void> | undefined;
   let browserScrollTop = 0;
   let repository = $state('');
@@ -129,6 +130,14 @@
   function hasSettings(plugin: InstalledPlugin) {
     return !!(plugin.manifest.settings?.length || hasAiSettings(plugin) || hasTrustedSettings?.(plugin.manifest.id) ||
       (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project)));
+  }
+
+  export function revealPluginLogs() {
+    if (!logDetails) return;
+    const tools = logDetails.parentElement?.closest('details');
+    if (tools) tools.open = true;
+    logDetails.open = true;
+    revealSetting(logDetails.querySelector('summary'));
   }
 
   export async function revealPluginSetting(result: NonNullable<SettingsSearchResult['plugin']>) {
@@ -496,7 +505,7 @@
     {#if hasAiSettings(plugin)}
       {#if manager.enabledFor(!!plugin.official) && !plugin.blocked}
         {#key plugin.sha256}
-          <div use:mountLodeAiSettings={{ plugin, openMcp: onopenmcp, active: () => manager.enabledFor(true) &&
+          <div use:mountLodeAiSettings={{ plugin, openMcp: onopenmcp, timing: { performance: manager.performance, project }, active: () => manager.enabledFor(true) &&
             manager.plugins.some((item) => isOfficialLodeAi(item) && item.sha256 === plugin.sha256 && !item.blocked) }}></div>
         {/key}
       {:else}
@@ -665,7 +674,7 @@
     })}><RefreshCw size={15} aria-hidden="true" /> {t("Check for plugin updates")}</button>
   </div>
   {#if !official && enabled && !busy && !refreshing}
-    <div class="drop-area" role="region" aria-label={t("Plugin package drop area")} ondragover={(event) => event.preventDefault()}
+    <div class="drop-area" data-plugin-package-drop role="region" aria-label={t("Plugin package drop area")} ondragover={(event) => event.preventDefault()}
       ondrop={(event) => { event.preventDefault(); void importFile(event.dataTransfer?.files[0]); }}><Upload size={15} aria-hidden="true" /> <span>{t("Drop a")} <code>.lode-plugin</code> {t("package here")}</span></div>
   {/if}
   {#if !official && !mobileApp}
@@ -678,7 +687,7 @@
       {/if}
     </div>
   {/if}
-  <details class="plugin-logs">
+  <details class="plugin-logs" bind:this={logDetails}>
     <summary>{t("Plugin logs (")}{logs.length})</summary>
     <button class="secondary" disabled={!manager.logs.length} onclick={() => manager.clearLogs()}>{t("Clear session logs")}</button>
     <ul>

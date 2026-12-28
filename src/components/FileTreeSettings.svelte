@@ -3,10 +3,12 @@
   import type { TreePreferences } from '../lib/vault-organization';
   import { settingsSwitch } from './SettingsSwitch.svelte';
 
-  let { projectName, settings, onchange }: {
+  let { projectName, settings, onchange, gitSyncStatus, onGitSyncStatus }: {
     projectName: string;
     settings: TreePreferences;
     onchange: (settings: TreePreferences) => void;
+    gitSyncStatus?: boolean;
+    onGitSyncStatus: (enabled: boolean) => void;
   } = $props();
 </script>
 
@@ -23,3 +25,10 @@
     onchange: (createFolderNotes) => onchange({ ...settings, createFolderNotes }),
   })}
 </fieldset>
+{#if gitSyncStatus !== undefined}
+  {@render settingsSwitch({
+    id: 'git-sync-status', label: t('Show Git sync status in Files'), checked: gitSyncStatus,
+    description: t('On this device, show the last known upstream status for projects with Project Git enabled.'),
+    onchange: onGitSyncStatus,
+  })}
+{/if}

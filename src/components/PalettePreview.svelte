@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ResultFile, ResultPreview } from '../lib/commands';
+  import { mediaTimeCopy } from '../lib/media-time-copy';
   import { fileName } from '../lib/paths';
   import { t } from '../lib/i18n.svelte';
 
@@ -47,11 +48,11 @@
   {:else if preview?.kind === 'image'}
     <img alt={fileName(file.path)} src={preview.url} onerror={() => error = t('Could not display the image.')} />
   {:else if preview?.kind === 'audio'}
-    <audio controls preload="metadata" aria-label={fileName(file.path)} src={preview.url}
+    <audio use:mediaTimeCopy={file.path} controls preload="metadata" aria-label={fileName(file.path)} src={preview.url}
       onerror={() => error = t('Could not play the audio.')}></audio>
   {:else if preview?.kind === 'video'}
     <!-- svelte-ignore a11y_media_has_caption (Project videos may provide their own embedded captions.) -->
-    <video controls playsinline preload="metadata" aria-label={fileName(file.path)} src={preview.url}
+    <video use:mediaTimeCopy={file.path} controls playsinline preload="metadata" aria-label={fileName(file.path)} src={preview.url}
       onerror={() => error = t('Could not play the video.')}></video>
   {:else}<p>{t('No preview available.')}</p>{/if}
 </aside>

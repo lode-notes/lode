@@ -14,6 +14,7 @@
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
+  import { projectSettingsPath } from '../lib/project-settings';
   import { markdownSnapshot } from '../lib/editor-text';
   import { fileName, LinkResolver, parentPath, portableProjectPath, requirePortableProjectPath, type VaultLink } from '../lib/paths';
   import { attachmentInput, type AttachmentInput } from '../lib/attachments';
@@ -22,11 +23,11 @@
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, initialHistoryPath, initialHistoryItem, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, showPasteOptions, onpasteoptionschange, oncopy, onsync, onopen, onopenlocal, onediting, onbusy, onofflinechange }: {
+  let { initialProject, initialHistoryPath, initialHistoryItem, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, showPasteOptions, namePastedImages, onpasteoptionschange, oncopy, onsync, onopen, onopenlocal, onediting, onbusy, onofflinechange }: {
     initialProject?: string; initialHistoryPath?: string; initialHistoryItem?: string;
     generation: number; recovered: number; issue: string; progress: MobileSyncProgress[]; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
-    showPasteOptions: boolean; onpasteoptionschange: (enabled: boolean) => void;
+    showPasteOptions: boolean; namePastedImages: boolean; onpasteoptionschange: (enabled: boolean) => void;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
     onopen: (project: MobileSyncProject) => Promise<void>;
     onopenlocal: (root: string) => Promise<void>;
@@ -205,7 +206,7 @@
     let stale = false;
     void mobileSync<Summary[]>({ type: 'notes', project: selected }).then((saved) => {
       if (!stale) {
-        notes = saved;
+        notes = saved.filter(({ path, state }) => path !== projectSettingsPath || state === 'conflict');
         listError = '';
       }
     }).catch((failure) => {
@@ -565,7 +566,7 @@
   {:then { default: Editor }}
     <div class="synced-editor">
       <Editor value={edit ?? ''} {path} {resolver} vault={null} {listPattern} {caret} {typography} {keyboard}
-        {showPasteOptions} {onpasteoptionschange}
+        {showPasteOptions} {onpasteoptionschange} imagePasteFolder={namePastedImages ? parentPath(path) : undefined}
         fileChangePending={busy} live={false} showLineNumbers={false} toolbar="hidden" typewriter={false}
         onchange={({ state }) => { edit = markdownSnapshot(state.doc); }} onselection={() => {}} onnavigate={navigate}
         onwikisuggestions={async () => []} oncreatelink={async () => {}} onpaste={() => {}} {oncopy}

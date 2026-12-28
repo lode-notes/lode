@@ -2175,10 +2175,22 @@
           "markdownDescription": "Enables the app_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the apply_git_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-apply-git-import",
+          "markdownDescription": "Enables the apply_git_import command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_app_update command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-app-update",
           "markdownDescription": "Enables the check_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clone_git_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clone-git-project",
+          "markdownDescription": "Enables the clone_git_project command without any pre-configured scope."
         },
         {
           "description": "Enables the community_activate_webview command without any pre-configured scope.",
@@ -2215,6 +2227,18 @@
           "type": "string",
           "const": "allow-community-ai-model",
           "markdownDescription": "Enables the community_ai_model command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the community_calibre_books command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-community-calibre-books",
+          "markdownDescription": "Enables the community_calibre_books command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the community_calibre_epub command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-community-calibre-epub",
+          "markdownDescription": "Enables the community_calibre_epub command without any pre-configured scope."
         },
         {
           "description": "Enables the community_catalog command without any pre-configured scope.",
@@ -2325,6 +2349,12 @@
           "markdownDescription": "Enables the export_project_archive command without any pre-configured scope."
         },
         {
+          "description": "Enables the first_launch_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-first-launch-language",
+          "markdownDescription": "Enables the first_launch_language command without any pre-configured scope."
+        },
+        {
           "description": "Enables the graphics_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-graphics-settings",
@@ -2335,6 +2365,12 @@
           "type": "string",
           "const": "allow-hide-to-tray",
           "markdownDescription": "Enables the hide_to_tray command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_git_clone_branches command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-git-clone-branches",
+          "markdownDescription": "Enables the list_git_clone_branches command without any pre-configured scope."
         },
         {
           "description": "Enables the lode_sync_account command without any pre-configured scope.",
@@ -2367,6 +2403,24 @@
           "markdownDescription": "Enables the lode_sync_project command without any pre-configured scope."
         },
         {
+          "description": "Enables the loose_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-loose-file",
+          "markdownDescription": "Enables the loose_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the mcp_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mcp-settings",
+          "markdownDescription": "Enables the mcp_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the mcp_workspace command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mcp-workspace",
+          "markdownDescription": "Enables the mcp_workspace command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mobile_export command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mobile-export",
@@ -2383,6 +2437,12 @@
           "type": "string",
           "const": "allow-mobile-projects",
           "markdownDescription": "Enables the mobile_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the move_project_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-move-project-file",
+          "markdownDescription": "Enables the move_project_file command without any pre-configured scope."
         },
         {
           "description": "Enables the offline_mode command without any pre-configured scope.",
@@ -2427,16 +2487,40 @@
           "markdownDescription": "Enables the prepare_pdf_engine command without any pre-configured scope."
         },
         {
+          "description": "Enables the preview_git_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-preview-git-import",
+          "markdownDescription": "Enables the preview_git_import command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the project_backups command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-project-backups",
+          "markdownDescription": "Enables the project_backups command without any pre-configured scope."
+        },
+        {
           "description": "Enables the recognize_pdf_page command without any pre-configured scope.",
           "type": "string",
           "const": "allow-recognize-pdf-page",
           "markdownDescription": "Enables the recognize_pdf_page command without any pre-configured scope."
         },
         {
+          "description": "Enables the recover_git_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-recover-git-history",
+          "markdownDescription": "Enables the recover_git_history command without any pre-configured scope."
+        },
+        {
           "description": "Enables the save_capture_shortcut command without any pre-configured scope.",
           "type": "string",
           "const": "allow-save-capture-shortcut",
           "markdownDescription": "Enables the save_capture_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_loose_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-loose-file",
+          "markdownDescription": "Enables the save_loose_file command without any pre-configured scope."
         },
         {
           "description": "Enables the save_print_pdf command without any pre-configured scope.",
@@ -2455,6 +2539,12 @@
           "type": "string",
           "const": "allow-search-embeddings",
           "markdownDescription": "Enables the search_embeddings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the select_project_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-select-project-folder",
+          "markdownDescription": "Enables the select_project_folder command without any pre-configured scope."
         },
         {
           "description": "Enables the set_tray_preferences command without any pre-configured scope.",
@@ -2517,10 +2607,22 @@
           "markdownDescription": "Denies the app_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the apply_git_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-apply-git-import",
+          "markdownDescription": "Denies the apply_git_import command without any pre-configured scope."
+        },
+        {
           "description": "Denies the check_app_update command without any pre-configured scope.",
           "type": "string",
           "const": "deny-check-app-update",
           "markdownDescription": "Denies the check_app_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clone_git_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clone-git-project",
+          "markdownDescription": "Denies the clone_git_project command without any pre-configured scope."
         },
         {
           "description": "Denies the community_activate_webview command without any pre-configured scope.",
@@ -2557,6 +2659,18 @@
           "type": "string",
           "const": "deny-community-ai-model",
           "markdownDescription": "Denies the community_ai_model command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the community_calibre_books command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-community-calibre-books",
+          "markdownDescription": "Denies the community_calibre_books command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the community_calibre_epub command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-community-calibre-epub",
+          "markdownDescription": "Denies the community_calibre_epub command without any pre-configured scope."
         },
         {
           "description": "Denies the community_catalog command without any pre-configured scope.",
@@ -2667,6 +2781,12 @@
           "markdownDescription": "Denies the export_project_archive command without any pre-configured scope."
         },
         {
+          "description": "Denies the first_launch_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-first-launch-language",
+          "markdownDescription": "Denies the first_launch_language command without any pre-configured scope."
+        },
+        {
           "description": "Denies the graphics_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-graphics-settings",
@@ -2677,6 +2797,12 @@
           "type": "string",
           "const": "deny-hide-to-tray",
           "markdownDescription": "Denies the hide_to_tray command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_git_clone_branches command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-git-clone-branches",
+          "markdownDescription": "Denies the list_git_clone_branches command without any pre-configured scope."
         },
         {
           "description": "Denies the lode_sync_account command without any pre-configured scope.",
@@ -2709,6 +2835,24 @@
           "markdownDescription": "Denies the lode_sync_project command without any pre-configured scope."
         },
         {
+          "description": "Denies the loose_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-loose-file",
+          "markdownDescription": "Denies the loose_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mcp_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mcp-settings",
+          "markdownDescription": "Denies the mcp_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mcp_workspace command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mcp-workspace",
+          "markdownDescription": "Denies the mcp_workspace command without any pre-configured scope."
+        },
+        {
           "description": "Denies the mobile_export command without any pre-configured scope.",
           "type": "string",
           "const": "deny-mobile-export",
@@ -2725,6 +2869,12 @@
           "type": "string",
           "const": "deny-mobile-projects",
           "markdownDescription": "Denies the mobile_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the move_project_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-move-project-file",
+          "markdownDescription": "Denies the move_project_file command without any pre-configured scope."
         },
         {
           "description": "Denies the offline_mode command without any pre-configured scope.",
@@ -2769,16 +2919,40 @@
           "markdownDescription": "Denies the prepare_pdf_engine command without any pre-configured scope."
         },
         {
+          "description": "Denies the preview_git_import command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-preview-git-import",
+          "markdownDescription": "Denies the preview_git_import command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the project_backups command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-project-backups",
+          "markdownDescription": "Denies the project_backups command without any pre-configured scope."
+        },
+        {
           "description": "Denies the recognize_pdf_page command without any pre-configured scope.",
           "type": "string",
           "const": "deny-recognize-pdf-page",
           "markdownDescription": "Denies the recognize_pdf_page command without any pre-configured scope."
         },
         {
+          "description": "Denies the recover_git_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-recover-git-history",
+          "markdownDescription": "Denies the recover_git_history command without any pre-configured scope."
+        },
+        {
           "description": "Denies the save_capture_shortcut command without any pre-configured scope.",
           "type": "string",
           "const": "deny-save-capture-shortcut",
           "markdownDescription": "Denies the save_capture_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_loose_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-loose-file",
+          "markdownDescription": "Denies the save_loose_file command without any pre-configured scope."
         },
         {
           "description": "Denies the save_print_pdf command without any pre-configured scope.",
@@ -2797,6 +2971,12 @@
           "type": "string",
           "const": "deny-search-embeddings",
           "markdownDescription": "Denies the search_embeddings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the select_project_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-select-project-folder",
+          "markdownDescription": "Denies the select_project_folder command without any pre-configured scope."
         },
         {
           "description": "Denies the set_tray_preferences command without any pre-configured scope.",

@@ -12,6 +12,7 @@ use tauri_plugin_fs::{FsExt, OpenOptions};
 
 type Result<T> = std::result::Result<T, String>;
 static PROJECT_CHANGES: Mutex<()> = Mutex::new(());
+static ZIP_PREVIEW: Mutex<Option<File>> = Mutex::new(None);
 const ZIP_LIMIT: u64 = 512 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -21,6 +22,9 @@ pub enum ProjectAction {
     Open { name: String },
     Create { name: String },
     Import { name: String },
+    PreviewZip,
+    CloseZipPreview,
+    RestoreZip { name: String },
     Export { name: String },
 }
 
@@ -29,6 +33,7 @@ pub enum ProjectAction {
 pub enum ProjectResult {
     List(Vec<String>),
     Value(Option<String>),
+    Preview { paths: Vec<String> },
 }
 
 fn error(error: impl std::fmt::Display) -> String {
@@ -109,6 +114,37 @@ pub async fn mobile_projects(app: AppHandle, action: ProjectAction) -> Result<Pr
         .map_err(error)?
 }
 
+fn pick_project_zip(app: &AppHandle, root: &Path) -> Result<Option<File>> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("ZIP archive", &["zip"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    // Android document providers can return a non-seekable descriptor.
+    let mut zip = tempfile::tempfile_in(root).map_err(error)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    let file = app.fs().open(picked.clone(), options).map_err(error)?;
+    let copied = io::copy(&mut file.take(ZIP_LIMIT + 1), &mut zip);
+    #[cfg(target_os = "ios")]
+    let _ = app.fs().stop_accessing_security_scoped_resource(picked);
+    if copied.map_err(error)? > ZIP_LIMIT {
+        return Err("The ZIP exceeds 512 MiB.".into());
+    }
+    zip.rewind().map_err(error)?;
+    Ok(Some(zip))
+}
+
+fn restore_zip(app: &AppHandle, name: &str, zip: &mut File) -> Result<String> {
+    let staging = stage_recovery(app, name)?;
+    zip.rewind().map_err(error)?;
+    project_archive::unpack(zip, staging.path()).map_err(error)?;
+    finish_recovery(app, name, staging)
+}
+
 fn run_projects(app: &AppHandle, action: ProjectAction) -> Result<ProjectResult> {
     let root = projects(app)?;
     let value = match action {
@@ -136,37 +172,31 @@ fn run_projects(app: &AppHandle, action: ProjectAction) -> Result<ProjectResult>
             Some(grant(app, &path)?)
         }
         ProjectAction::Import { name } => {
-            let path = project_path(&root, &name)?;
+            project_path(&root, &name)?;
             ensure_available(&root, &name)?;
-            let Some(picked) = app
-                .dialog()
-                .file()
-                .add_filter("ZIP archive", &["zip"])
-                .blocking_pick_file()
-            else {
+            let Some(mut zip) = pick_project_zip(app, &root)? else {
                 return Ok(ProjectResult::Value(None));
             };
-            // SAF providers can return a non-seekable descriptor. Stage it in private storage.
-            let mut zip = tempfile::tempfile_in(&root).map_err(error)?;
-            let mut options = OpenOptions::new();
-            options.read(true);
-            let file = app.fs().open(picked.clone(), options).map_err(error)?;
-            let copied = io::copy(&mut file.take(ZIP_LIMIT + 1), &mut zip);
-            #[cfg(target_os = "ios")]
-            let _ = app.fs().stop_accessing_security_scoped_resource(picked);
-            if copied.map_err(error)? > ZIP_LIMIT {
-                return Err("The ZIP exceeds 512 MiB.".into());
-            }
-            zip.rewind().map_err(error)?;
-            let staging = tempfile::Builder::new()
-                .prefix(".import-")
-                .tempdir_in(&root)
-                .map_err(error)?;
-            project_archive::unpack(zip, staging.path()).map_err(error)?;
-            let _lock = PROJECT_CHANGES.lock().map_err(error)?;
-            ensure_available(&root, &name)?;
-            fs::rename(staging.path(), &path).map_err(error)?;
-            Some(grant(app, &path)?)
+            Some(restore_zip(app, &name, &mut zip)?)
+        }
+        ProjectAction::PreviewZip => {
+            let Some(mut zip) = pick_project_zip(app, &root)? else {
+                return Ok(ProjectResult::Value(None));
+            };
+            let paths = project_archive::inspect(&mut zip, None).map_err(error)?;
+            *ZIP_PREVIEW.lock().map_err(error)? = Some(zip);
+            return Ok(ProjectResult::Preview { paths });
+        }
+        ProjectAction::CloseZipPreview => {
+            *ZIP_PREVIEW.lock().map_err(error)? = None;
+            None
+        }
+        ProjectAction::RestoreZip { name } => {
+            let mut preview = ZIP_PREVIEW.lock().map_err(error)?;
+            let zip = preview.as_mut().ok_or("Open a ZIP preview first.")?;
+            let result = restore_zip(app, &name, zip)?;
+            *preview = None;
+            Some(result)
         }
         ProjectAction::Export { name } => {
             project_path(&root, &name)?;

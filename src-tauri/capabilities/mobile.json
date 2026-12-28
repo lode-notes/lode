@@ -13,6 +13,7 @@
     "allow-take-capture-request",
     "allow-open-sample-project",
     "allow-save-project-text",
+    "allow-project-settings",
     "allow-move-project-file",
     "allow-mobile-export",
     "allow-mobile-print-document",

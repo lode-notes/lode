@@ -4,11 +4,12 @@
   import type { OrderedListSettings as OrderedListPreferences } from '../lib/ordered-list-style';
   import OrderedListSettings from './OrderedListSettings.svelte';
   import { settingsSwitch } from './SettingsSwitch.svelte';
+  import { imageAlignments, normalizeImageAlignment, type ImageAlignment } from '../lib/image-alignment';
 
   let {
     rememberFoldedSections, onrememberfoldedsections,
-    showPasteOptions, autoCloseMarkdown, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint,
-    onpasteoptions, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
+    showPasteOptions, autoCloseMarkdown, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint, imageAlignment, onimagealignment,
+    onpasteoptions, namePastedImages, onnamepastedimages, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
   }: {
     showPasteOptions: boolean;
     autoCloseMarkdown: boolean;
@@ -18,7 +19,11 @@
     newFootnotePlacement: NewFootnotePlacement;
     showFootnotePrompt: boolean;
     markdownLint: boolean;
+    imageAlignment: ImageAlignment;
+    onimagealignment: (alignment: ImageAlignment) => void;
     onpasteoptions: (checked: boolean) => void;
+    namePastedImages: boolean;
+    onnamepastedimages: (checked: boolean) => void;
     onautoclosemarkdown: (checked: boolean) => void;
     onorderedlists: (settings: OrderedListPreferences) => void;
     onfootnoteplacement: (placement: NewFootnotePlacement) => void;
@@ -45,7 +50,20 @@
     descriptionId: 'paste-options-description', description: t('Offer alternate formats next to what you just pasted.'),
     onchange: onpasteoptions,
   })}
+  {@render settingsSwitch({
+    id: 'name-pasted-images', label: t('Name pasted images before saving'), checked: namePastedImages,
+    description: t('Preview a single pasted image and choose its file name before saving it as an attachment.'),
+    onchange: onnamepastedimages,
+  })}
   <OrderedListSettings settings={orderedLists} onchange={onorderedlists} />
+  <div class="settings-row">
+    <label for="default-image-alignment">{t('Default image alignment')}</label>
+    <select id="default-image-alignment" value={imageAlignment} onchange={(event) => onimagealignment(normalizeImageAlignment(event.currentTarget.value))}>
+      {#each imageAlignments as alignment (alignment)}
+        <option value={alignment}>{alignment === 'left' ? t('Left') : alignment === 'right' ? t('Right') : t('Center')}</option>
+      {/each}
+    </select>
+  </div>
   <div class="settings-row">
     <div>
       <label for="new-footnote-placement">{t('New footnote placement')}</label>

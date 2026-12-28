@@ -1,9 +1,9 @@
-use super::record::{Record, MAX_NOTE};
+use super::record::{Record, MAX_NOTE, PROJECT_SETTINGS_PATH};
 use std::ops::Range;
 
 pub(super) fn notes(base: &Record, local: &Record, remote: &Record) -> Option<Record> {
     // A path change or deletion can conflict independently of the Markdown.
-    if base.path != local.path || base.path != remote.path {
+    if base.path == PROJECT_SETTINGS_PATH || base.path != local.path || base.path != remote.path {
         return None;
     }
     let text = merge(

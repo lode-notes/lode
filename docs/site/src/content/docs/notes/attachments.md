@@ -7,11 +7,36 @@ sidebar:
 
 Paste a screenshot or drop files into a project note. Lode copies them into the project and inserts relative links. **Live Preview** and **Read** show playback controls for standalone links to supported audio and video. Media support depends on your WebView and codecs.
 
+Turn on **Settings → Editor → Name pasted images before saving** to preview a single pasted image, see its file size and destination folder, and edit its name. Choose **Save image** to create the attachment and insert its link at the paste location. **Cancel** leaves the note and project unchanged.
+
 While editing, run **Attach local file** to copy one or more selected files into the configured attachment folder. Run **Insert existing attachment** to search files already in the project and insert a relative link. Images are embedded.
 
 Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, use **Open attachment in system viewer** to open a PDF in the default viewer.
 
 To show externally hosted images, audio, and video embedded in Markdown, enable **Allow remote media** in [Network settings](../settings/general.md#offline-mode-and-remote-media).
+
+Choose **Settings → Editor → Default image alignment** to position standalone images in Live Preview and Reading view. For a single image, right-click it and choose **Image alignment**, or add an attribute directly in Markdown:
+
+```markdown
+![Photo](photo.png){align=left}
+![[photo.png|320]]{align=right}
+```
+
+Use **Use default** in the image menu to remove the override. The attribute supports `left`, `center`, and `right`.
+
+## Edit an image attachment
+
+On desktop with [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids#edit-image-attachments) enabled, open a PNG, JPEG, or WebP attachment and choose **Edit image…** in the preview. Crop a selection, rotate the image, change its dimensions, or permanently cover selected pixels in the saved output. **Save as copy** creates a new attachment next to the original. The original stays intact unless you explicitly replace it; backups and sync history may still hold earlier versions.
+
+## Link to a playback time
+
+Pause or scrub a project audio or video file, then select **Copy link at current time** below the player. Paste the Markdown link into any note in the same project. Following the link opens the attachment at that time. Standalone links in Live Preview and Reading view also cue their inline player at that time.
+
+```markdown
+[Interview.wav · 1:23.250](/Attachments/Interview.wav#t=83.25)
+```
+
+The path starts at the project root, and `#t=` gives the time in seconds.
 
 ## Browse a note’s attachments
 
@@ -47,7 +72,11 @@ lode-cover:
 
 Position values are percentages: `0` aligns to the left or top, `50` centers the image, and `100` aligns to the right or bottom. Cropping only affects the note header.
 
+## Record audio
+
 To attach a recording, run **Record audio** and allow microphone access. **Stop recording** saves the file and adds a playback link.
+
+Use the desktop [Audio Transcription plugin](../workflows/audio-transcription.md) to turn a recording into a searchable transcript locally with Whisper.
 
 ## Read EPUB books
 

@@ -6,6 +6,7 @@ import type { AiScope, CommunityHostContext, CommunityCommandContext, CommunityP
   PluginEditorRanges, PluginSearchOptions, PluginNoteSearchOptions, PluginSettingValue, PluginSettings, PluginTextChange } from '@lode/plugin-sdk';
 import { t } from '../lib/i18n.svelte';
 import { mobileApp } from '../lib/mobile';
+import { PluginPerformance, type PluginPerformanceAlert, type SandboxPerformance } from './performance';
 
 const maxPackageMiB = 10;
 const maxPackageBytes = maxPackageMiB * 1024 * 1024;
@@ -82,6 +83,7 @@ type AnalyzeInvocation = { kind: 'analyze'; path: string; markdown: string };
 type CompleteInvocation = { kind: 'complete'; path: string; markdown: string; cursor: number; prefix: string; explicit: boolean };
 type RenderInvocation = { kind: 'render'; renderer: string; mode: PluginRenderInput['kind']; path: string; text: string; interaction?: PluginRenderAction };
 type PostprocessInvocation = { kind: 'postprocess'; path: string; html: string };
+type ServiceInvocation = { kind: 'service'; endpoint: string; caller: string; data: PluginJson };
 type Invocation = CommandInvocation | PasteInvocation | PanelInvocation | EventInvocation | AnalyzeInvocation | CompleteInvocation | RenderInvocation | PostprocessInvocation;
 type HookHost = CommunityHostContext;
 type CommandHost = HookHost & Pick<CommunityCommandContext, 'ai'>;
@@ -197,6 +199,11 @@ export class CommunityPlugins {
   catalog = $state.raw<Catalog>();
   officialCatalog = $state.raw<Catalog>();
   logs = $state.raw<PluginLog[]>([]);
+  performanceAlerts = $state.raw<PluginPerformanceAlert[]>([]);
+  readonly performance = new PluginPerformance(
+    (id, level, text) => this.record(id, level, text),
+    (alert) => { this.performanceAlerts = [...this.performanceAlerts, alert]; },
+  );
   watchedFile = $state('');
   autoUpdates = $state(readPreference(updatesKey) === 'true');
   private updating?: Promise<number>;
@@ -325,6 +332,23 @@ export class CommunityPlugins {
   }
 
   clearLogs() { this.logs = []; }
+
+  dismissPerformanceAlert(id: string) {
+    this.performanceAlerts = this.performanceAlerts.filter((alert) => alert.id !== id);
+  }
+
+  private async runSandbox<T>(plugin: InstalledPlugin, invocation: Invocation | ServiceInvocation, requests: Channel<HostRequest>, session?: string) {
+    const { id } = plugin.manifest;
+    const started = this.performance.now();
+    const diagnostics = this.performance.sampleSandbox(id) ? new Channel<SandboxPerformance>() : undefined;
+    if (diagnostics) diagnostics.onmessage = (sample) => this.performance.sandbox(id, invocation.kind, sample);
+    try {
+      return await invoke<T>('community_run', { id, sha256: plugin.sha256,
+        invocation, requests, session, diagnostics });
+    } finally {
+      this.performance.background(id, invocation.kind, started);
+    }
+  }
 
   stopWatching() { this.stopWatch?.(); }
 
@@ -728,8 +752,8 @@ export class CommunityPlugins {
     try {
       const process = this.processes.get(plugin.manifest.id);
       const session = context && process?.plugin.sha256 === plugin.sha256 && contextAllows(context, ['process:run']) ? process.token : undefined;
-      const result = await invoke<string | PluginPanelView | PluginEditorAnalysis | readonly PluginCompletion[] | PluginRenderView | null>('community_run',
-        { id: plugin.manifest.id, sha256: plugin.sha256, invocation, requests, session });
+      const result = await this.runSandbox<string | PluginPanelView | PluginEditorAnalysis | readonly PluginCompletion[] | PluginRenderView | null>(
+        plugin, invocation, requests, session);
       if (!alive()) return null;
       pending = false;
       await (context as CheckedCommunityHost | undefined)?.[communityAfterHook]();
@@ -748,8 +772,8 @@ export class CommunityPlugins {
     const target = this.forProject(project).find((entry) => entry.manifest.id === id && entry.manifest.services?.includes(endpoint));
     if (!target || !active()) throw new Error('The plugin service is unavailable in this project.');
     // Services run in a fresh, pure sandbox while the calling sandbox is waiting for its reply.
-    const result = await invoke<PluginJson>('community_run', { id, sha256: target.sha256,
-      invocation: { kind: 'service', endpoint, caller: caller.manifest.id, data }, requests: new Channel<HostRequest>() });
+    const result = await this.runSandbox<PluginJson>(target, { kind: 'service', endpoint, caller: caller.manifest.id, data },
+      new Channel<HostRequest>());
     if (!active() || !this.canRun(target, project)) throw new Error('The plugin service is no longer active.');
     return result;
   }

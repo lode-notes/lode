@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { checkCanvasEditing, checkCanvasFileCards, checkCanvasPng, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
+import { checkCanvasEditing, checkCanvasFileCards, checkCanvasPng, checkGraphAndBoard, checkSessionMap, trackWebGL } from './visual-workspace-browser.mjs';
 import { checkProjectGit } from './project-git-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -16,7 +16,9 @@ async function fixturePackage(path) {
 const gitOnly = process.env.LODE_TEST_PROJECT_GIT_ONLY === '1';
 const canvasOnly = process.env.LODE_TEST_CANVAS_ONLY === '1';
 const graphOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_GRAPH_ONLY === '1';
-test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
+const sessionOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_SESSION_ONLY === '1';
+test(sessionOnly ? 'Visual Workspace records followed links and reopens a previous branch'
+  : canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
   : gitOnly ? 'Project Git restores revisions and resolves Markdown conflicts in a scoped panel'
   : graphOnly ? 'Visual Workspace opens project, local, and saved graph bookmarks'
   : 'project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
@@ -29,7 +31,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
   const convertNotes = visual?.manifest.permissions.includes('vault:write');
   if (gitOnly && !git) throw new Error('Set LODE_TEST_PROJECT_GIT_PACKAGE to the built package.');
   if (canvasOnly && !editableCanvas) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to a Canvas editing build.');
-  if (graphOnly && !visual) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to the built package.');
+  if ((graphOnly || sessionOnly) && !visual) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to the built package.');
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -51,7 +53,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (visual) await page.addInitScript(trackWebGL);
-    await page.addInitScript(({ visual, git, gitReadOnly, noteCards, noteCardsReadOnly, wave }) => {
+    await page.addInitScript(({ visual, git, gitReadOnly, noteCards, noteCardsReadOnly, sessionOnly, wave }) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const fence = String.fromCharCode(96).repeat(3);
       const root = 'C:/Bases smoke';
@@ -99,6 +101,9 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         'Templates/Standup.md': 'Standup for {{title}}\n',
         'Budget.base': 'filters: price > 0\nformulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Budget\n    order: [file.name, note.price, formula.total]\n    groupBy: {property: note.status}\n    summaries: {formula.total: Sum}\n',
       }).map(([path, text]) => [root + '/' + path, encoder.encode(text)]));
+      if (sessionOnly) {
+        data.set(root + '/Starting point.md', encoder.encode('# Starting point\n\n[[Cedar]] · [Follow-up](Calendar%20follow-up.md)'));
+      }
       if (noteCards) {
         const files = ['Canvas card note.md', 'Card image.svg', 'Card audio.wav'];
         const nodes = files.map((file, index) => ({
@@ -129,8 +134,20 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
       let gitToken;
       const syncTarget = { branch: 'main', upstream: 'origin/main', remote: 'origin',
         remoteRef: 'refs/heads/main', trackingRef: 'refs/remotes/origin/main', url: 'https://example.test/notes.git' };
+      const assertRemote = (remote) => { if (remote !== syncTarget.url) throw new Error('Unexpected clone remote'); };
       window.fixture = {
         gitActions: [],
+        seedLegacySchedule: () => {
+          const key = 'lode.project-git-schedule.v1:' + root;
+          const value = JSON.stringify({
+            target: { ...syncTarget, url: 'https://example.test/old.git' },
+            direction: 'pullOnly', minutes: 60, lastPush: { at: Date.now(), commit: 'e'.repeat(40) },
+          });
+          localStorage.setItem(key, value);
+          window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
+        },
+        savedBackup: () => JSON.parse(localStorage.getItem('lode.project-git-backup.v1:' + root)),
+        gitImports: [],
         pngExport: { cancel: true, destination: '', text: [] },
         bytes: (path) => [...data.get(path) ?? []],
         read: (name) => decoder.decode(data.get(root + '/' + name)),
@@ -156,12 +173,38 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           const { path, rid } = args;
           switch (command) {
             case 'select_project_folder': return root;
+            case 'list_git_clone_branches': {
+              assertRemote(args.remote);
+              return { defaultBranch: 'main', branches: ['main', 'release/v2'] };
+            }
+            case 'clone_git_project': {
+              assertRemote(args.remote);
+              if (args.branch !== 'release/v2' || args.source !== root) throw new Error('Expected the selected branch and local project');
+              data.set(root + '-clone/Remote.md', encoder.encode('# Remote'));
+              return root + '-clone';
+            }
+            case 'preview_git_import': {
+              if (args.source !== root || args.destination !== root + '-clone') throw new Error('Expected scoped project paths');
+              return { identical: 1, files: [
+                { path: 'Local.md', destination: 'Local.md', digest: 'new', collision: false },
+                { path: 'Remote.md', destination: 'Recovered local files/Remote.md', digest: 'collision', collision: true },
+              ] };
+            }
+            case 'recover_git_history': {
+              if (args.source !== root || args.destination !== root + '-clone') throw new Error('Expected scoped project paths');
+              return 2;
+            }
+            case 'apply_git_import': {
+              if (args.source !== root || args.destination !== root + '-clone') throw new Error('Expected scoped project paths');
+              window.fixture.gitImports.push(args.selected);
+              return args.selected.length;
+            }
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:dialog|save':
               if (window.fixture.pngExport.cancel) return null;
               return window.fixture.pngExport.destination = `C:/Exports/${args.options.defaultPath}`;
-            case 'plugin:fs|exists': return path === root || path === root + '/Templates' || data.has(path);
+            case 'plugin:fs|exists': return path === root || path === root + '-clone' || path === root + '/Templates' || data.has(path);
             case 'plugin:fs|read_dir': return [...data.keys()].filter((key) => key.startsWith(path + '/'))
               .map((key) => key.slice(path.length + 1)).filter((name) => !name.includes('/'))
               .map((name) => ({ name, isFile: true, isDirectory: false, isSymlink: false }))
@@ -217,6 +260,16 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
               data.set(args.newPath, data.get(args.oldPath));
               data.delete(args.oldPath);
               return;
+            case 'project_git_badges': {
+              if (!git || args.roots.some((project) => project !== root)) throw new Error('Unexpected Git badge root');
+              return { [root]: {
+                label: args.includeChanges ? syncTarget.branch : 'worktree/review', detached: false,
+                sync: args.includeSync ? { state: dirty.size ? 'unsynced' : 'synced', upstream: syncTarget.trackingRef } : undefined,
+                changes: args.includeChanges ? [...dirty].map((path) => ({
+                  path, staged: staged.has(path) ? 'M' : null, unstaged: path === conflictPath ? 'U' : staged.has(path) ? null : 'M',
+                })) : [],
+              } };
+            }
             case 'community_native_git': {
               if (args.token !== gitToken || 'root' in args) throw new Error('Git request escaped its project session');
               const action = args.action;
@@ -258,7 +311,10 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
                 return diff;
               }
               if (action.kind === 'history') return [{ id: 'a'.repeat(40), shortId: 'aaaaaaa', author: 'Test',
-                date: '2026-01-01T00:00:00Z', subject: 'Edited Atlas' }];
+                date: '2026-01-01T00:00:00Z', subject: 'Edited Atlas' }, { id: 'b'.repeat(40), shortId: 'bbbbbbb',
+                author: 'Test', date: '2025-12-30T00:00:00Z', subject: 'Created Atlas', path: 'Old Atlas.md' }];
+              if (action.kind === 'recoveredRefs') return [{ id: 'b'.repeat(40), label: 'drafts', snapshot: 'c'.repeat(64),
+                reference: 'refs/lode-recovery/' + 'c'.repeat(64) + '/heads/drafts' }];
               if (action.kind === 'commitFiles') return [{ path: 'Atlas.md', status: 'M' }, { path: 'Cedar.md', status: 'M' }];
               if (action.kind === 'stage') { staged.add(action.path); return null; }
               if (action.kind === 'unstage') { staged.delete(action.path); return null; }
@@ -270,9 +326,20 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
               if (action.kind === 'syncTarget' || action.kind === 'scheduleTarget') return syncTarget;
               if (action.kind === 'scheduledSync' && !gitReadOnly) {
                 if (JSON.stringify(action.target) !== JSON.stringify(syncTarget)) throw new Error('Scheduled Git destination changed');
-                return window.fixture.gitScheduleResult ?? { status: 'complete', message: 'Pushed local commits.' };
+                return window.fixture.gitScheduleResult ?? { status: 'complete', message: 'Pushed local commits.', remoteHead: 'a'.repeat(40), pushed: true };
               }
-              if (action.kind === 'sync') return 'Pushed local commits.';
+              if (action.kind === 'publishPreview' && !gitReadOnly) return {
+                target: syncTarget, localHead: 'a'.repeat(40), remoteHead: 'b'.repeat(40),
+                changes: 'M\tAtlas.md', ignored: ['private.md'],
+                review: { local: [{ id: 'a'.repeat(40), shortId: 'aaaaaaa', subject: 'Review the notes' }], upstream: [] },
+              };
+              if (action.kind === 'publish' && !gitReadOnly && action.localHead === 'a'.repeat(40) && action.remoteHead === 'b'.repeat(40)) {
+                return { status: 'complete', message: 'Published reviewed commits.', remoteHead: 'c'.repeat(40), pushed: true };
+              }
+              if (action.kind === 'sync') {
+                if (window.fixture.gitSyncFailure) throw new Error('Remote is unreachable.');
+                return { status: 'complete', message: 'Pushed local commits.', remoteHead: 'd'.repeat(40), pushed: true };
+              }
               throw new Error(`Unexpected Git action ${action.kind}`);
             }
             case 'lode_sync_beta_available': return true;
@@ -333,8 +400,8 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           }
         },
       };
-    }, { visual, git, gitReadOnly, noteCards, noteCardsReadOnly, wave: [...wave] });
-    await page.goto(server.resolvedUrls.local[0]);
+    }, { visual, git, gitReadOnly, noteCards, noteCardsReadOnly, sessionOnly, wave: [...wave] });
+    await page.goto(server.resolvedUrls.local[0], { timeout: 45_000 });
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     const run = async (name) => {
@@ -347,6 +414,11 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     };
     const embed = page.getByRole('region', { name: 'Embedded base', exact: true }).filter({ has: page.getByRole('table', { name: 'Budget' }) });
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
+    if (sessionOnly) {
+      await checkSessionMap(page, run);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (graphOnly) {
       await checkGraphAndBoard(page, false);
       assert.deepEqual(errors, []);
@@ -364,12 +436,60 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
       return;
     }
     if (gitOnly) {
+      await page.locator('.vault-tree [data-tree-path="Atlas.md"]').getByRole('img', { name: 'Working tree: Modified' }).waitFor();
+      assert.equal(await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').getByRole('img', { name: 'Working tree: Modified' }).count(), 0);
+      await page.getByRole('button', { name: 'Open project', exact: true }).click();
+      const badgesPicker = page.getByRole('dialog', { name: 'Open project' });
+      await badgesPicker.getByTitle('Git branch: worktree/review').waitFor();
+      await badgesPicker.getByRole('button', { name: 'Recent projects', exact: true }).click();
+      await badgesPicker.getByRole('region', { name: 'Recent projects' }).getByTitle('Git branch: worktree/review').waitFor();
+      await badgesPicker.getByRole('button', { name: 'Close dialog' }).click();
+      const status = page.locator('#panel-files .files-git-status');
+      const setGitStatus = async (enabled) => {
+        await run('Open settings');
+        await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
+        await page.getByRole('switch', { name: 'Show Git sync status in Files' }).setChecked(enabled);
+        await page.getByRole('button', { name: 'Close dialog' }).click();
+      };
+      assert.equal(await status.count(), 0);
+      await setGitStatus(true);
+      await status.getByText('Git: Unsynced changes', { exact: true }).waitFor();
       await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
       await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
-      await checkProjectGit(page, gitReadOnly);
+      await checkProjectGit(page, gitReadOnly, status);
+      await setGitStatus(false);
+      await status.waitFor({ state: 'detached' });
+      if (!gitReadOnly) {
+        await page.getByRole('button', { name: 'Open project', exact: true }).click();
+        const picker = page.getByRole('dialog', { name: 'Open project' });
+        await picker.getByRole('button', { name: 'Clone and bring local files…' }).click();
+        await picker.getByLabel('Git remote').fill('https://example.test/notes.git');
+        await picker.getByRole('button', { name: 'List branches' }).click();
+        await picker.getByRole('option', { name: 'Remote default · main', exact: true }).waitFor({ state: 'attached' });
+        await picker.getByRole('combobox', { name: 'Branch' }).selectOption('release/v2');
+        await picker.getByRole('button', { name: 'Clone and review files…' }).click();
+        const review = picker.getByRole('region', { name: 'Local files to bring' });
+        await review.getByText('1 identical files skipped').waitFor();
+        await review.getByRole('button', { name: 'Recover Git history', exact: true }).click();
+        await review.getByText('Commit history recovered. Open Recovered history in Project Git.').waitFor();
+        assert.equal(await review.getByRole('checkbox', { name: 'Local.md', exact: true }).isChecked(), true);
+        const collision = review.getByRole('checkbox', { name: /Remote.md/ });
+        assert.equal(await collision.isChecked(), false);
+        await collision.check();
+        await review.getByRole('button', { name: 'Copy 2 files and open' }).click();
+        await page.waitForFunction(() => window.fixture.gitImports.length === 1);
+        const [selected] = await page.evaluate(() => window.fixture.gitImports);
+        assert.deepEqual(selected.map(({ destination }) => destination), ['Local.md', 'Recovered local files/Remote.md']);
+      }
       assert.deepEqual(errors, []);
       return;
     }
+    await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
+    await page.getByRole('tab', { name: 'Backlinks', exact: true }).click();
+    await page.locator('.link-occurrence').filter({ hasText: 'Planning.canvas' }).click();
+    await page.getByRole('tab', { name: 'Planning.canvas', exact: true, selected: true }).waitFor();
+    await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
+
     const dataview = page.getByRole('region', { name: 'Embedded Dataview' });
     await dataview.filter({ hasNot: page.getByRole('table', { name: 'Dataview calendar' }) })
       .getByRole('button', { name: 'Cedar', exact: true }).waitFor();
@@ -441,12 +561,6 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     await base.getByRole('searchbox', { name: 'Search base results' }).clear();
     await base.getByRole('button', { name: 'Add view', exact: true }).click();
     await base.getByLabel('View name').fill('Board');
-    await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
-    await page.getByRole('tab', { name: 'Backlinks', exact: true }).click();
-    await page.locator('.link-occurrence').filter({ hasText: 'Planning.canvas' }).click();
-    await page.getByRole('tab', { name: 'Planning.canvas', exact: true, selected: true }).waitFor();
-    await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
-
     await base.getByRole('combobox', { name: /^Layout/ }).selectOption('kanban');
     await base.getByLabel('Group by', { exact: true }).fill('note.status');
     await base.getByRole('button', { name: 'Save view', exact: true }).click();

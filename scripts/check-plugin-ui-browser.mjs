@@ -10,9 +10,9 @@ async function readPackage(path) {
   const bytes = await readFile(path);
   return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
-const [aiPackage, chartsPackage, spreadsheetPackage] = await Promise.all([
+const [aiPackage, chartsPackage, spreadsheetPackage, reviewPackage] = await Promise.all([
   readPackage(process.env.LODE_TEST_AI_PACKAGE), readPackage(process.env.LODE_TEST_CHARTS_PACKAGE),
-  readPackage(process.env.LODE_TEST_IRONCALC_PACKAGE),
+  readPackage(process.env.LODE_TEST_IRONCALC_PACKAGE), readPackage(process.env.LODE_TEST_PROJECT_REVIEW_PACKAGE),
 ]);
 
 async function testSettingsSearch(page) {
@@ -72,10 +72,16 @@ for (const mobile of [false, true]) {
       page.setDefaultTimeout(12_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await context.addInitScript(({ mobile, aiPackage, chartsPackage, spreadsheetPackage, workbookBytes }) => {
+      await context.addInitScript(({ mobile, aiPackage, chartsPackage, spreadsheetPackage, workbookBytes, reviewPackage }) => {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
+        if (reviewPackage) {
+          files.set(`${root}/Review source.md`, encoder.encode(
+            'Refer to Zebra Guide and [[Missing reference]]. [[Today]]\n\n- [ ] Send report [due:: 2000-01-01]\n',
+          ));
+          files.set(`${root}/Zebra Guide.md`, encoder.encode('# Zebra Guide\n'));
+        }
         const directories = new Set([root]);
         if (!mobile) {
           directories.add(`${root}/Shell & notes`);
@@ -146,6 +152,7 @@ for (const mobile of [false, true]) {
         };
         const charts = chartsPackage && { ...terminal, sha256: chartsPackage.sha256, manifest: chartsPackage.manifest };
         const spreadsheets = spreadsheetPackage && { ...terminal, sha256: spreadsheetPackage.sha256, manifest: spreadsheetPackage.manifest };
+        const projectReview = reviewPackage && { ...terminal, sha256: reviewPackage.sha256, manifest: reviewPackage.manifest };
         const catalogListing = {
           id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
           version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64),
@@ -156,7 +163,7 @@ for (const mobile of [false, true]) {
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
-        }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
+        }, ...[ai, charts, spreadsheets, projectReview].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
         const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], terminalOpens: [], models: ['local-model:latest'], updateProjectFile,
@@ -169,6 +176,7 @@ for (const mobile of [false, true]) {
             localStorage.setItem(grantsKey, JSON.stringify(grants));
           },
           hasProjectNote: (path) => files.has(`${root}/${path}`), mcpProject: null };
+        const pluginStartup = new Promise((resolve) => { fixture.finishPluginStartup = resolve; });
         if (aiPackage && !mobile) {
           Object.defineProperty(navigator, 'clipboard', {
             value: { writeText: async (text) => { fixture.copiedText = text; } },
@@ -299,10 +307,10 @@ for (const mobile of [false, true]) {
                 return;
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
-              case 'community_settings': return {
-                enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins',
-              };
-              case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, spreadsheets, imported, catalogInstall].filter(Boolean));
+              case 'community_settings':
+                await pluginStartup;
+                return { enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins' };
+              case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, spreadsheets, projectReview, imported, catalogInstall].filter(Boolean));
               case 'community_ai_key': return false;
               case 'community_ai_list_models':
                 if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
@@ -419,6 +427,12 @@ for (const mobile of [false, true]) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
                   return;
                 }
+                if (args.id === projectReview?.manifest.id) {
+                  if (args.sha256 !== projectReview.sha256) throw new Error('Expected the Project Review package');
+                  const detail = new Function(reviewPackage.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
+                  return;
+                }
                 if (args.id === imported?.manifest.id) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
                     activate() {
@@ -444,10 +458,12 @@ for (const mobile of [false, true]) {
             }
           },
         };
-      }, { mobile, aiPackage, chartsPackage, spreadsheetPackage: mobile ? undefined : spreadsheetPackage, workbookBytes });
+      }, { mobile, aiPackage, chartsPackage, spreadsheetPackage: mobile ? undefined : spreadsheetPackage,
+        workbookBytes, reviewPackage: mobile ? undefined : reviewPackage });
 
       await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
       if (!mobile && aiPackage) {
+        await page.evaluate(() => window.fixture.finishPluginStartup());
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Official plugins', exact: true }).click();
         const official = page.getByRole('dialog', { name: 'Official plugins' });
@@ -468,6 +484,11 @@ for (const mobile of [false, true]) {
       }
       await page.getByRole('button', { name: 'Open project', exact: true }).first().click();
       await page.getByRole('button', { name: mobile ? 'Review fixture' : 'Open folder…', exact: true }).click();
+      if (mobile || !aiPackage) {
+        await page.locator('.cm-content').getByText('Note', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.fixture.activations), 0);
+        await page.evaluate(() => window.fixture.finishPluginStartup());
+      }
       await page.waitForFunction(() => window.fixture.api);
       assert.equal(await page.evaluate(() => window.fixture.api.platform), mobile ? 'mobile' : 'desktop');
 
@@ -478,6 +499,35 @@ for (const mobile of [false, true]) {
         await page.getByRole('combobox', { name: 'Search the command palette' }).fill(title);
         return page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });
       };
+      if (!mobile) {
+        await page.evaluate(() => {
+          const { commands } = window.fixture.api;
+          window.fixture.removePerformanceCommand = commands.register('test-stall', {
+            title: 'Trigger test stall',
+            run() {
+              const until = performance.now() + 120;
+              while (performance.now() < until) { /* Simulate a blocked UI callback. */ }
+            },
+          });
+        });
+        const alert = page.getByRole('alert').filter({ hasText: 'Review fixture blocked the interface' });
+        for (let count = 0; count < 2; count++) await (await findCommand('Trigger test stall')).click();
+        assert.equal(await alert.count(), 0);
+        await (await findCommand('Trigger test stall')).click();
+        await alert.waitFor();
+        assert.match(await alert.innerText(), /3 times within one minute \(longest: \d+ ms\)/);
+        await page.getByRole('button', { name: 'Disable for this project', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'View plugin logs', exact: true }).click();
+        const community = page.getByRole('dialog', { name: 'Community plugins', exact: true });
+        const logs = community.locator('details.plugin-logs[open]');
+        await logs.getByText(/WebView activation: \d+ ms elapsed/).waitFor();
+        assert.equal(await logs.getByText(/Command: blocked the UI/).count(), 3);
+        await community.getByRole('button', { name: 'Close dialog' }).click();
+        await page.getByRole('button', { name: 'Dismiss plugin performance alert' }).click();
+        await (await findCommand('Trigger test stall')).click();
+        assert.equal(await alert.count(), 0);
+        await page.evaluate(() => window.fixture.removePerformanceCommand());
+      }
       await (await findCommand('Review open note')).click();
       await page.getByText('Reviewing Home.md in pane 1').waitFor();
       const unavailable = await findCommand('Review open note');
@@ -1255,11 +1305,36 @@ for (const mobile of [false, true]) {
         await spreadsheet.getByRole('button', { name: 'B1, 20', exact: true }).waitFor();
       }
 
+      if (!mobile && reviewPackage) {
+        await (await findCommand('Open project review')).click();
+        const review = page.locator('.lode-project-review');
+        const broken = review.getByRole('listitem').filter({ hasText: 'Missing reference' });
+        const overdue = review.getByRole('listitem').filter({ hasText: 'Send report' });
+        const suggested = review.getByRole('listitem').filter({ hasText: 'Zebra Guide' });
+        await Promise.all([broken.waitFor(), overdue.waitFor(), suggested.waitFor()]);
+        assert.equal(await review.getByRole('listitem').count(), 3);
+        await broken.getByRole('button', { name: 'Dismiss' }).click();
+        await broken.waitFor({ state: 'hidden' });
+        await overdue.getByRole('button', { name: 'Open source' }).click();
+        await page.locator('.cm-content').getByText(/Send report/).waitFor();
+        await (await findCommand('Open project review')).click();
+        await overdue.waitFor();
+        await review.getByRole('checkbox', { name: 'Show dismissed' }).check();
+        await broken.getByRole('button', { name: 'Restore' }).click();
+        await review.getByRole('checkbox', { name: 'Show dismissed' }).uncheck();
+        await review.getByRole('combobox', { name: 'Type' }).selectOption('broken');
+        await broken.waitFor();
+        assert.equal(await review.getByRole('listitem').count(), 1);
+        await review.getByRole('button', { name: 'Refresh findings' }).click();
+        await review.getByRole('status').getByText('Showing 1–1 of 1 findings.').waitFor();
+      }
+
       if (!mobile) {
         const peer = await context.newPage();
         peer.setDefaultTimeout(12_000);
         peer.on('pageerror', (error) => errors.push(error.message));
         await peer.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await peer.evaluate(() => window.fixture.finishPluginStartup());
         await peer.getByRole('button', { name: 'Open project', exact: true }).first().click();
         await peer.getByRole('button', { name: 'Open folder…', exact: true }).click();
         await peer.waitForFunction(() => window.fixture.api);
@@ -1268,6 +1343,10 @@ for (const mobile of [false, true]) {
           window.fixture.priorCleanups = window.fixture.cleanups;
         });
         assert.ok(await page.evaluate(() => window.fixture.beforeRevocation.notes.read('Home.md')));
+        assert.equal(await page.evaluate(async () => {
+          const [link] = await window.fixture.api.notes.links('Home.md', '[[Today]]');
+          return link.destination.path;
+        }), 'Today.md');
 
         await peer.getByRole('button', { name: 'Settings', exact: true }).click();
         await peer.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Community plugins', exact: true }).click();
@@ -1281,6 +1360,7 @@ for (const mobile of [false, true]) {
         assert.equal(await enabled.isChecked(), true);
         await assert.rejects(page.evaluate(() => window.fixture.beforeRevocation.notes.read('Home.md')), /needs vault:read/);
         await assert.rejects(page.evaluate(() => window.fixture.api.notes.read('Home.md')), /needs vault:read/);
+        await assert.rejects(page.evaluate(() => window.fixture.api.notes.links('Home.md', '[[Today]]')), /needs vault:read/);
 
         await enabled.click();
         await page.waitForFunction(() => window.fixture.cleanups === window.fixture.priorCleanups + 2);

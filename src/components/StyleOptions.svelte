@@ -65,9 +65,9 @@
         {@const description = option.description ? `${field}-description` : undefined}
         <div class="option-row">
           <div class="option-label">
-            <label for={field}>{option.label}</label>
+            <label for={field}>{shared ? t(option.label) : option.label}</label>
             {#if typeof option.default === 'object'}<small class="mode muted">{mode === 'dark' ? t('Dark') : t('Light')}</small>{/if}
-            {#if option.description}<small class="muted" id={description}>{option.description}</small>{/if}
+            {#if option.description}<small class="muted" id={description}>{shared ? t(option.description) : option.description}</small>{/if}
           </div>
           <div class="option-input">
             {#if option.type === 'toggle'}

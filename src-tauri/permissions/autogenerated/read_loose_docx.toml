@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-loose-docx"
+description = "Enables the read_loose_docx command without any pre-configured scope."
+commands.allow = ["read_loose_docx"]
+
+[[permission]]
+identifier = "deny-read-loose-docx"
+description = "Denies the read_loose_docx command without any pre-configured scope."
+commands.deny = ["read_loose_docx"]

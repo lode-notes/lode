@@ -27,6 +27,16 @@ mod pdf_engine;
 #[cfg(desktop)]
 mod pdf_ocr;
 mod project_archive;
+#[cfg(desktop)]
+mod project_backups;
+#[cfg(desktop)]
+mod project_git_badges;
+#[cfg(desktop)]
+mod project_git_clone;
+#[cfg(desktop)]
+mod project_git_import;
+#[cfg(desktop)]
+mod project_git_recovery;
 mod project_move;
 #[cfg(desktop)]
 mod project_file_manager;
@@ -92,13 +102,16 @@ fn open_workspace_window(
         )
     };
     let url = tauri::WebviewUrl::App(format!("index.html#{fragment}={token}").into());
-    let window = tauri::WebviewWindowBuilder::new(&app, format!("{label}-{token}"), url)
+    let builder = tauri::WebviewWindowBuilder::new(&app, format!("{label}-{token}"), url)
         .title(title)
         .inner_size(width, height)
-        .min_inner_size(min_width, min_height)
-        .disable_drag_drop_handler()
-        .build()
-        .map_err(|error| error.to_string())?;
+        .min_inner_size(min_width, min_height);
+    let builder = if cfg!(windows) && project {
+        builder
+    } else {
+        builder.disable_drag_drop_handler()
+    };
+    let window = builder.build().map_err(|error| error.to_string())?;
     #[cfg(windows)]
     if project {
         let _ = clipboard::allow_app_paste(&window);
@@ -158,8 +171,28 @@ pub fn run() {
             config.identifier = format!("{}.portable-{:016x}", config.identifier, hash.finish());
             config.app.app_directories_override = Some(AppDirectoriesOverride::Root(profile.clone()));
         }
+        for window in &mut config.app.windows {
+            window.drag_drop_enabled = true;
+        }
         let graphics = graphics::Graphics::configure(&config.identifier, portable.as_deref());
         (context, graphics)
+    };
+    #[cfg(desktop)]
+    let (context, loose_files, startup_document) = {
+        let mut context = context;
+        let (loose_files, document) = loose_file::LooseFiles::from_arguments();
+        if document.is_some() {
+            if let Some(main) = context
+                .config_mut()
+                .app
+                .windows
+                .iter_mut()
+                .find(|window| window.label == "main")
+            {
+                main.create = false;
+            }
+        }
+        (context, loose_files, document)
     };
 
     let builder = tauri::Builder::default()
@@ -175,6 +208,7 @@ pub fn run() {
                     window.state::<loose_file::LooseFiles>().close_window(window.label());
                     window.state::<terminal::Terminals>().close_window(window.label());
                     tray::forget_window(window.app_handle(), window.label());
+                    project_backups::close_window(window.app_handle(), window.label());
                     capture::close_capture_window(window);
                 }
             }
@@ -184,8 +218,9 @@ pub fn run() {
         .manage(local_mcp::LocalMcp::default())
         .manage(app_updates::AppUpdates::default())
         .manage(capture::PluginLaunches::from_arguments())
-        .manage(loose_file::LooseFiles::from_arguments())
+        .manage(loose_files)
         .manage(tray::Tray::default())
+        .manage(project_backups::Backups::default())
         .on_menu_event(tray::on_menu_event)
         .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -199,14 +234,22 @@ pub fn run() {
         .plugin(capture::mobile_shortcuts())
         .plugin(community::platform::mobile_folders::init());
     #[cfg(windows)]
-    let builder = builder.manage(graphics);
+    let builder = builder.manage(graphics).on_webview_event(|webview, event| {
+        if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position, .. }) = event {
+            loose_file::LooseFiles::record_drop(webview, paths, position);
+        }
+    });
 
-    let builder = builder.setup(|app| {
+    let builder = builder.setup(move |app| {
         offline::initialize(app.handle());
         #[cfg(desktop)]
         {
             capture::register_global_links(app.handle());
             tray::watch_minimized_windows(app.handle());
+            project_backups::start(app.handle().clone());
+            if let Some(path) = startup_document {
+                loose_file::open_loose_window(app.handle(), path)?;
+            }
         }
         #[cfg(windows)]
         {
@@ -256,8 +299,14 @@ pub fn run() {
             app_updates::app_update,
             sample_project::open_sample_project,
             note_save::save_project_text,
+            note_save::project_settings,
             #[cfg(desktop)]
             loose_file::loose_file,
+            #[cfg(desktop)]
+            loose_file::read_loose_pdf,
+            loose_file::read_loose_docx,
+            #[cfg(windows)]
+            loose_file::read_dropped_file,
             #[cfg(desktop)]
             loose_file::save_loose_file,
             project_move::move_project_file,
@@ -294,6 +343,20 @@ pub fn run() {
             project_file_manager::open_project_attachment,
             #[cfg(desktop)]
             project_archive::export_project_archive,
+            #[cfg(desktop)]
+            project_backups::project_backups,
+            #[cfg(desktop)]
+            project_git_clone::clone_git_project,
+            #[cfg(desktop)]
+            project_git_clone::list_git_clone_branches,
+            #[cfg(desktop)]
+            project_git_badges::project_git_badges,
+            #[cfg(desktop)]
+            project_git_import::preview_git_import,
+            #[cfg(desktop)]
+            project_git_import::apply_git_import,
+            #[cfg(desktop)]
+            project_git_recovery::recover_git_history,
             #[cfg(desktop)]
             document_export::save_print_pdf,
             pdf_engine::prepare_pdf_engine,
@@ -333,6 +396,8 @@ pub fn run() {
             community::native_export::community_native_export,
             community::mishkal::community_mishkal,
             #[cfg(desktop)]
+            community::espeak::community_espeak,
+            #[cfg(desktop)]
             community::calibre::community_calibre_books,
             #[cfg(desktop)]
             community::calibre::community_calibre_epub,
@@ -363,10 +428,8 @@ pub fn run() {
                 use tauri::{Emitter, Manager};
                 match _event {
                     tauri::RunEvent::Opened { urls } => {
-                        if let Some(window) = capture::launch_window(_app).or_else(|| tray::background_window(_app)) {
-                            for path in urls.iter().filter_map(|url| url.to_file_path().ok()) {
-                                loose_file::queue_launch(&window, path);
-                            }
+                        for path in urls.iter().filter_map(|url| url.to_file_path().ok()) {
+                            loose_file::forward_launch(_app, path);
                         }
                     }
                     tauri::RunEvent::Reopen { has_visible_windows: false, .. } => tray::open(_app),

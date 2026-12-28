@@ -66,7 +66,7 @@ export function listItemBlock(list: Tokens.List, item: Tokens.ListItem, index: n
 }
 
 export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem?: (item: ListBlock) => void,
-  onAnchor?: (id: string, from: number, idFrom: number) => void) {
+  onAnchor?: (id: string, from: number, idFrom: number) => void, onBlock?: (token: Token, positionAt: (index: number) => number) => void) {
   const blocks = new Map<string, Block>();
   function add(id: string, block: Block, idFrom?: number) {
     if (idFrom !== undefined) onAnchor?.(id, block.from, idFrom);
@@ -105,6 +105,7 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
       }
       const suffix = stripBlockId(token);
       if (suffix && add(suffix.id, block, tokenPosition(length - suffix.id.length))) suffix.tokens.unshift(anchor(suffix.id));
+      onBlock?.(token, tokenPosition);
       if (token.type === 'blockquote' && Array.isArray(token.tokens)) {
         visit(token.tokens, contentPosition(token.raw, token.text, tokenPosition), token.text, 'callout' in token);
       }

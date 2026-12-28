@@ -398,6 +398,7 @@ impl<'a> Store<'a> {
                 "Enter a note of up to 360 KiB of Markdown with a valid path.",
             ));
         }
+        super::record::validate_project_settings(&path, text.as_bytes())?;
         let record = Record {
             path,
             text: Some(text),
@@ -422,6 +423,7 @@ impl<'a> Store<'a> {
                 "Choose a portable Markdown path with at most 255 UTF-8 bytes per name and enter up to 360 KiB of text.",
             ));
         }
+        super::record::validate_project_settings(&path, text.as_bytes())?;
         if self.queued(item)?.is_some()
             || read_json::<CachedNote>(&self.notes_dir(), item)?.is_some()
         {
@@ -579,12 +581,12 @@ impl<'a> Store<'a> {
                 .path
                 .rsplit_once('/')
                 .map_or(("", record.path.as_str()), |(folder, file)| (folder, file));
-            let stem: String = file
-                .rsplit_once('.')
-                .map_or(file, |(stem, _)| stem)
-                .chars()
-                .take(42)
-                .collect();
+            let stem = if record.path == super::record::PROJECT_SETTINGS_PATH {
+                super::record::PROJECT_SETTINGS_TITLE
+            } else {
+                file.rsplit_once('.').map_or(file, |(stem, _)| stem)
+            };
+            let stem: String = stem.chars().take(42).collect();
             let name = format!("{stem} (Recovered {operation}).md");
             let path = if folder.is_empty() {
                 name.clone()
@@ -1316,7 +1318,14 @@ impl<'a> Store<'a> {
                 if bytes > 64 * 1024 * 1024 || notes.len() == 20_000 {
                     return Err(invalid("The project exceeds the ZIP archive’s note limits."));
                 }
-                notes.push((note.item, current.record.path, text));
+                let path = if note.state == "conflict"
+                    && current.record.path == super::record::PROJECT_SETTINGS_PATH
+                {
+                    format!("{} (sync conflict {}).md", super::record::PROJECT_SETTINGS_TITLE, current.operation)
+                } else {
+                    current.record.path
+                };
+                notes.push((note.item, path, text));
             }
         }
         Ok(notes)
@@ -1538,6 +1547,21 @@ mod tests {
             ]
         );
         assert!(store.note(conflicted, true).unwrap().is_some());
+    }
+
+    #[test]
+    fn device_export_does_not_activate_a_conflicted_project_settings_draft() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([7; 32]);
+        let store = Store::new(account.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let path = super::super::record::PROJECT_SETTINGS_PATH;
+        let text = r#"{"format":"lode-project-settings","version":1,"settings":{"appearance":{"mode":"dark"}}}"#;
+        assert!(store.save_edit(Uuid::new_v4(), Uuid::new_v4(), path.into(), text.into()).unwrap());
+        let exported = store.export_notes().unwrap();
+        assert_eq!(exported.len(), 1);
+        assert!(exported[0].1.starts_with("Lode project settings (sync conflict "));
+        assert_eq!(exported[0].2, text);
     }
 
     #[test]

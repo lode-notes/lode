@@ -1,6 +1,8 @@
 import { downloadBlob } from './browser-download';
+import { t } from './i18n.svelte';
 import { attachmentBase64, mobileSync, mobileSyncProjectName, setMobileAttachmentOffline, type MobileAttachmentList, type MobileDeviceExport, type MobileSyncAttachment, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
+import { projectSettingsPath } from './project-settings';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
 
 type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
@@ -34,7 +36,7 @@ export class MobileSyncVault extends DesktopVault {
       mobileSync<string[]>({ type: 'folders', project }),
     ]);
     signal?.throwIfAborted();
-    const liveNotes = notes.filter(({ state, path }) => state !== 'conflict' && safeRelative(path));
+    const liveNotes = notes.filter(({ state, path }) => path !== projectSettingsPath && state !== 'conflict' && safeRelative(path));
     const liveFiles = attachments.files.filter(({ path }) => safeRelative(path));
     const folders = new Set(explicitFolders.filter((path) => safeRelative(path)));
     const files = [...liveNotes, ...liveFiles].sort((a, b) => a.item.localeCompare(b.item, 'en'));
@@ -71,6 +73,33 @@ export class MobileSyncVault extends DesktopVault {
 
   itemAt(path: string) {
     return this.notes.get(path)?.item;
+  }
+
+  private async projectSettingsNote() {
+    const project = this.project.id;
+    // Settings can change in a Sync round even when the workspace cannot refresh its file tree.
+    const notes = await mobileSync<SyncedNote[]>({ type: 'notes', project });
+    const settings = notes.filter(({ path, state }) => path === projectSettingsPath && state !== 'conflict');
+    if (!settings.length) return;
+    if (settings.length > 1) throw new Error('Lode Sync found more than one .lode file.');
+    const { item } = settings[0];
+    const note = await mobileSync<(Note & { path: string }) | null>({ type: 'read', project, item, conflict: false });
+    if (!note || note.path !== projectSettingsPath) throw new Error('The .lode file changed during sync.');
+    return { ...note, item };
+  }
+
+  override async readProjectSettings() {
+    return (await this.projectSettingsNote())?.text;
+  }
+
+  override async writeProjectSettings(previous: string | undefined, text: string) {
+    const project = this.project.id;
+    const note = await this.projectSettingsNote();
+    if (!note || note.text !== previous) throw new Error('Project settings changed during sync.');
+    const conflict = await mobileSync<boolean>({ type: 'save', project, item: note.item, operation: note.operation,
+      path: projectSettingsPath, text, original: note.text });
+    this.wrote();
+    if (conflict) throw new Error(t('Project settings changed during sync. Your edit was saved as a recovery copy.'));
   }
 
   private async note(path: string) {

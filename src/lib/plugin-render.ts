@@ -1,7 +1,7 @@
 import type { PluginMarkdownRenderContext, PluginMarkdownSurface, PluginRenderAction, PluginRenderInput, PluginRenderView } from '@lode/plugin-sdk';
 
 export type PluginMarkdownRenderer = (id: string, mode: PluginRenderInput['kind'], path: string, text: string,
-  signal: AbortSignal, interaction?: PluginRenderAction) => Promise<PluginRenderView | null>;
+  signal: AbortSignal, interaction?: PluginRenderAction) => Promise<(PluginRenderView & { onrender?: () => void }) | null>;
 
 export interface TrustedMarkdownHooks {
   legacy?: (surface: PluginMarkdownSurface, root: HTMLElement, path: string, signal: AbortSignal) => void;
@@ -63,6 +63,7 @@ export function pluginMarkdownHydrator(render: PluginMarkdownRenderer | undefine
               output.remove();
               fallback?.removeAttribute('hidden');
             }, { once: true });
+            view.onrender?.();
           }
           if (focusedAction) output.querySelector('button')?.focus();
           onLayout?.();

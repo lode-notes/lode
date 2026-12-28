@@ -9,6 +9,28 @@ use std::{
 use tauri_plugin_fs::FsExt;
 
 static SAVES: Mutex<()> = Mutex::new(());
+pub(crate) const PROJECT_SETTINGS_PATH: &str = ".lode";
+pub(crate) const PROJECT_SETTINGS_LIMIT: u64 = 360 * 1024;
+
+pub(crate) fn is_project_settings_file(bytes: &[u8]) -> bool {
+    if bytes.len() as u64 > PROJECT_SETTINGS_LIMIT {
+        return false;
+    }
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let Ok(file) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return false;
+    };
+    // Keep the stored format check independent of what this app can apply.
+    file["format"] == "lode-project-settings"
+        && file["version"].as_u64().is_some()
+        && file["settings"].is_object()
+}
+
+#[derive(serde::Deserialize)]
+pub struct ProjectSettingsWrite {
+    previous: Option<String>,
+    text: String,
+}
 
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
@@ -72,12 +94,69 @@ pub async fn save_project_text(
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+pub async fn project_settings(
+    window: tauri::WebviewWindow,
+    root: PathBuf,
+    write: Option<ProjectSettingsWrite>,
+) -> Result<Option<String>, String> {
+    let scope = window.fs_scope();
+    tauri::async_runtime::spawn_blocking(move || {
+        let denied = "Select the project folder before opening its settings.";
+        if !root.is_absolute() || !scope.is_allowed(&root) {
+            return Err(denied.into());
+        }
+        let root = dunce::canonicalize(root).map_err(|error| error.to_string())?;
+        let path = root.join(PROJECT_SETTINGS_PATH);
+        // Authorize the fixed settings path through its project folder so other
+        // dotfiles remain subject to Tauri's normal leading-dot rules.
+        if !scope.is_allowed(&root) || scope.is_forbidden(&path) {
+            return Err(denied.into());
+        }
+        access_project_settings(&path, write)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn access_project_settings(path: &Path, write: Option<ProjectSettingsWrite>) -> Result<Option<String>, String> {
+    let limit = Some(PROJECT_SETTINGS_LIMIT);
+    let Some(write) = write else {
+        return match read_note(path, limit) {
+            Ok((text, _)) => Ok(Some(text)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        };
+    };
+    if write.text.len() as u64 > PROJECT_SETTINGS_LIMIT {
+        return Err("Project settings exceed 360 KiB.".into());
+    }
+    if !is_project_settings_file(write.text.as_bytes()) {
+        return Err("The .lode file is not a Lode project settings file.".into());
+    }
+    if let Some(previous) = write.previous {
+        return match save_text(path, &previous, &write.text, limit, || {}) {
+            Ok(None) => Ok(None),
+            Ok(Some(_)) => Err("Project settings changed on disk.".into()),
+            Err(NoteSaveError::Message(error) | NoteSaveError::Unavailable { unavailable: error }) => Err(error),
+        };
+    }
+    let mut draft = tempfile::Builder::new()
+        .prefix("._lode-save-")
+        .tempfile_in(path.parent().expect("project settings have a parent"))
+        .map_err(|error| error.to_string())?;
+    draft.write_all(write.text.as_bytes()).map_err(|error| error.to_string())?;
+    draft.as_file().sync_all().map_err(|error| error.to_string())?;
+    draft.persist_noclobber(path).map_err(|error| error.error.to_string())?;
+    Ok(None)
+}
+
 fn read_note(path: &Path, limit: Option<u64>) -> io::Result<(String, fs::Metadata)> {
     let (mut file, metadata) = open_regular_file(path)?;
     let mut text = String::new();
     if let Some(limit) = limit {
         if metadata.len() > limit || file.take(limit + 1).read_to_string(&mut text)? as u64 > limit {
-            return Err(io::Error::other("The file exceeds the 2 MiB loose-file limit."));
+            return Err(io::Error::other(format!("The file exceeds the {} KiB limit.", limit / 1024)));
         }
     } else {
         file.read_to_string(&mut text)?;
@@ -274,6 +353,28 @@ fn replace(path: &Path, incoming: &Path, backup: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_settings_can_be_created_and_compare_before_replacing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(PROJECT_SETTINGS_PATH);
+        let first = r#"{"format":"lode-project-settings","version":1,"settings":{"appearance":{"mode":"light"}}}"#;
+        let second = r#"{"format":"lode-project-settings","version":1,"settings":{"appearance":{"mode":"dark"}}}"#;
+        let write = |previous: Option<&str>, text: &str| {
+            access_project_settings(&path, Some(ProjectSettingsWrite {
+                previous: previous.map(str::to_owned),
+                text: text.to_owned(),
+            }))
+        };
+        assert_eq!(access_project_settings(&path, None).unwrap(), None);
+        assert!(write(None, "unrelated file").is_err());
+        write(None, first).unwrap();
+        assert!(write(None, second).is_err());
+        assert!(write(Some("stale"), second).is_err());
+        assert!(write(Some(first), "<<<<<<< HEAD").is_err());
+        write(Some(first), second).unwrap();
+        assert_eq!(access_project_settings(&path, None).unwrap().as_deref(), Some(second));
+    }
 
     #[cfg(unix)]
     #[test]

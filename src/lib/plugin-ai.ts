@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
 import { supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
+import type { PluginPerformance } from '../plugins/performance';
 
 export function isOfficialLodeAi(plugin: InstalledPlugin) {
   return !!plugin.official && plugin.manifest.id === 'lode-tools.ai'
@@ -125,12 +126,17 @@ export interface McpView {
   saveDaily?(id: string): Promise<McpStatus>;
 }
 
-export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal): Promise<AiUi> {
+type UiTiming = { performance: PluginPerformance; project: string | null };
+
+export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal, timing: UiTiming): Promise<AiUi> {
   if (!hasLodeAiUi(plugin)) throw new Error('Update Lode AI from Official plugins to use its chat and model settings.');
   signal.throwIfAborted();
+  const { performance, project } = timing;
+  const manifest = plugin.manifest;
+  const started = performance.now();
   const token = crypto.randomUUID();
   const event = `lode:trusted-plugin:${token}`;
-  return new Promise((resolve, reject) => {
+  return new Promise<AiUi>((resolve, reject) => {
     const timer = setTimeout(() => fail(new Error('Lode AI’s interface did not load.')), 4000);
     const cleanup = () => {
       clearTimeout(timer);
@@ -141,12 +147,20 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal)
     const abort = () => fail(signal.reason);
     const load = (received: Event) => {
       try {
-        const ui = (received as CustomEvent<() => AiUi>).detail();
+        const ui = performance.callback(manifest, project, 'Activation', () => (received as CustomEvent<() => AiUi>).detail());
         if (typeof ui?.mountChat !== 'function' || typeof ui.mountSettings !== 'function') {
           throw new Error('This Lode AI release has no compatible interface.');
         }
         cleanup();
-        resolve(ui);
+        const mount = (run: () => PluginCleanup) => {
+          const cleanup = performance.render(manifest, project, run);
+          return () => performance.callback(manifest, project, 'Cleanup', cleanup);
+        };
+        resolve({
+          mountChat: (root, host) => mount(() => ui.mountChat(root, host)),
+          mountSettings: (root, host) => mount(() => ui.mountSettings(root, host)),
+          mountMcp: ui.mountMcp && ((root, view) => mount(() => ui.mountMcp!(root, view))),
+        });
       } catch (problem) { fail(problem); }
     };
     window.addEventListener(event, load, { once: true });
@@ -154,26 +168,32 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal)
     void invoke('community_activate_webview', {
       id: plugin.manifest.id, sha256: plugin.sha256, token, officialAiUi: true,
     }).catch(fail);
+  }).then((ui) => {
+    performance.activated(manifest.id, started, true);
+    return ui;
+  }, (error) => {
+    if (!signal.aborted) performance.activated(manifest.id, started, false);
+    throw error;
   });
 }
 
-export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp }: {
-  plugin: InstalledPlugin; active: () => boolean; openMcp?: () => void;
+export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp, timing }: {
+  plugin: InstalledPlugin; active: () => boolean; openMcp?: () => void; timing: UiTiming;
 }) {
-  return mountLodeAiView(root, plugin, active, 'Loading model settings…',
+  return mountLodeAiView(root, plugin, active, timing, 'Loading model settings…',
     (ui, signal) => ui.mountSettings(root, { ...aiConnectionHost(plugin, active, signal), openMcp }));
 }
 
-export function mountLodeMcp(root: HTMLElement, { plugin, active, view }: {
-  plugin: InstalledPlugin; active: () => boolean; view: McpView;
+export function mountLodeMcp(root: HTMLElement, { plugin, active, view, timing }: {
+  plugin: InstalledPlugin; active: () => boolean; view: McpView; timing: UiTiming;
 }) {
-  return mountLodeAiView(root, plugin, active, 'Loading MCP sharing…', (ui) => {
+  return mountLodeAiView(root, plugin, active, timing, 'Loading MCP sharing…', (ui) => {
     if (!ui.mountMcp) throw new Error('Update Lode AI from Official plugins to use local MCP sharing.');
     return ui.mountMcp(root, view);
   });
 }
 
-function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () => boolean, loading: string,
+function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () => boolean, timing: UiTiming, loading: string,
   mount: (ui: AiUi, signal: AbortSignal) => PluginCleanup) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -183,7 +203,7 @@ function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () 
   status.setAttribute('role', 'status');
   status.textContent = loading;
   root.append(status);
-  void loadLodeAiUi(plugin, signal).then((ui) => {
+  void loadLodeAiUi(plugin, signal, timing).then((ui) => {
     if (signal.aborted || !active()) return;
     status.remove();
     unmount = mount(ui, signal);

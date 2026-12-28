@@ -112,6 +112,7 @@ pub(super) fn missing_choices<'a>(
             selection
                 .excluded_notes
                 .iter()
+                .filter(|path| path.as_str() != record::PROJECT_SETTINGS_PATH)
                 .map(|path| (path.as_str(), Kind::Note)),
         )
         .filter(|(path, kind)| paths.get(path) != Some(kind))
@@ -389,6 +390,7 @@ fn preflight(root: &Path, entry: &Entry) -> std::result::Result<Option<[u8; 32]>
         let mut bytes = Vec::new();
         let read = source.read_to_end(&mut bytes).map_err(|_| UNREADABLE)?;
         std::str::from_utf8(&bytes).map_err(|_| record::NOTE_ENCODING)?;
+        record::validate_project_settings(&entry.path, &bytes).map_err(|_| record::INVALID_PROJECT_SETTINGS)?;
         digest.update(&bytes);
         read as u64
     } else {

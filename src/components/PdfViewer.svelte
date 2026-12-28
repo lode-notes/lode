@@ -5,17 +5,15 @@
   import { tick } from 'svelte';
   import { t } from '../lib/i18n.svelte';
   import { preparePdfEngine, withPdfDocument } from '../lib/pdf-engine';
-  import { pdfByteLimit } from '../lib/pdf-file';
   import { pdfHighlightLimit, pdfHighlightMarkdown, pdfRectangle } from '../lib/pdf-highlight';
   import type { PdfDestination, PdfRectangle } from '../lib/pdf-highlight';
-  import type { DesktopVault } from '../lib/vault';
 
-  let { vault, path, destination, scrollPane, oncopy }: {
-    vault: DesktopVault;
+  let { loadBytes, path, destination, scrollPane, oncopy }: {
+    loadBytes: (signal: AbortSignal) => Promise<ArrayBuffer | Uint8Array<ArrayBuffer>>;
     path: string;
     destination?: PdfDestination;
-    scrollPane?: HTMLDivElement;
-    oncopy: (markdown: string) => Promise<void>;
+    scrollPane?: HTMLElement;
+    oncopy?: (markdown: string) => Promise<void>;
   } = $props();
 
   type DocumentSession = { pdf: PDFDocumentProxy; TextLayer: typeof TextLayer; lifetime: AbortSignal };
@@ -45,15 +43,14 @@
   const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
   $effect(() => {
-    const project = vault;
-    const file = path;
+    const load = loadBytes;
     const controller = new AbortController();
     const { signal } = controller;
     session = undefined;
     documentError = '';
     void (async () => {
       const engine = await preparePdfEngine(signal, () => {});
-      const bytes = await project.readAttachmentWithin(file, pdfByteLimit, signal);
+      const bytes = await load(signal);
       await withPdfDocument(engine, bytes, signal, (pdf, _stopped, lifetime) => {
         session = { pdf, TextLayer: engine.pdfjs.TextLayer, lifetime };
         // Keep the PDF worker alive while the viewer is open so page changes reuse the document.
@@ -151,6 +148,7 @@
   });
 
   function readSelection() {
+    if (!oncopy) return;
     if (!pageReady || regionMode || !textLayer || !surface) return;
     const selection = document.getSelection();
     if (!selection?.rangeCount || selection.isCollapsed) return;
@@ -224,7 +222,7 @@
   async function copyHighlight() {
     const highlight = selected;
     const page = number;
-    if (!pageReady || !highlight) return;
+    if (!oncopy || !pageReady || !highlight) return;
     try {
       await oncopy(pdfHighlightMarkdown(path, page, highlight.rectangles, highlight.quote));
       if (number === page && selected === highlight) {
@@ -261,10 +259,10 @@
       <button class="secondary" type="button" aria-label={t('Next page')} disabled={!pageCount || number >= pageCount}
         onclick={() => goToPage(number + 1)}><ChevronRight size={16} /></button>
     </form>
-    <div class="pdf-controls">
+    {#if oncopy}<div class="pdf-controls">
       <button class="secondary" type="button" aria-pressed={regionMode} disabled={!pageReady} onclick={toggleRegion}>{t('Select region')}</button>
       <button class="primary" type="button" disabled={!pageReady || !selected} onclick={copyHighlight}>{t('Copy highlight')}</button>
-    </div>
+    </div>{/if}
     {#if status}<span class="pdf-status" role="status">{status}</span>{/if}
   </div>
   {#if documentError || pageError}<p role="alert">{documentError || pageError}</p>

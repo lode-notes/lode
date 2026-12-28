@@ -8,6 +8,7 @@ import { noteTagSyntax, tagInBranch, tagKey, tagName } from './note-tags';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
 import { clippedCaptionAt } from './search-transcripts';
+import { mediaTimeLabel } from './media-time';
 import { pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { trimSplitSurrogates } from './text-cleanup';
@@ -54,13 +55,7 @@ export function searchMatchLabel({ location, line }: SearchMatch) {
   if (location.kind === 'pdf') return `Page ${location.page}`;
   if (location.kind === 'image') return 'OCR';
   if (location.kind === 'plugin') return location.label;
-  const milliseconds = Math.round(location.seconds * 1000);
-  const total = Math.floor(milliseconds / 1000);
-  const minutes = Math.floor(total / 60);
-  const fraction = milliseconds % 1000;
-  const seconds = String(total % 60).padStart(2, '0') + (fraction ? '.' + String(fraction).padStart(3, '0') : '');
-  return minutes < 60 ? `${minutes}:${seconds}`
-    : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}`;
+  return mediaTimeLabel(location.seconds);
 }
 
 export function searchResultLinks(paths: readonly string[], resolver: LinkResolver) {

@@ -35,6 +35,8 @@ Downloaded desktop attachments follow later cloud moves, replacements, and delet
 
 When devices edit separate lines of the same Markdown revision, Lode can combine their changes under the original note. Overlapping edits and edits without a known merge base keep recovery copies. Renames and deletions still use the recovery path when they conflict with edits.
 
+Project settings use a single UTF-8 `.lode` file at the project root. Sync includes it when the root is selected and the file passes the upload review. It uses the existing small-file revisions and recovery copies, without Markdown line merging. Update every device that opens a project before enabling its `.lode` file.
+
 Each note, folder, and attachment name can use up to 255 UTF-8 bytes, including the extension. Older cloud revisions with longer names are available under shortened recovery names on desktop. Choose **Review filenames** in Lode Sync to rename a recovered note or folder. For an attachment, download its recovered copy from **List cloud attachments**. On mobile, open the saved item and choose **Rename** to shorten its path.
 
 On another device, choose **List cloud attachments**, then **Download** beside a file. Lode checks the current revision, authenticates the bytes, verifies size and SHA-256, and writes only if the destination is vacant. In version history, choose **Restore a file version** to review the contents and destination. Desktop writes a new cloud revision with the historical path and contents. Mobile restores an earlier note’s text to the existing path and queues it for upload.

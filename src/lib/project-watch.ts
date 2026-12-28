@@ -1,5 +1,6 @@
 import { watch } from '@tauri-apps/plugin-fs';
 import { projectIgnorePath, visibleVaultPath } from './vault';
+import { projectSettingsPath } from './project-settings';
 
 const pollInterval = 30_000;
 const reconciliationInterval = 60_000;
@@ -74,6 +75,7 @@ export function watchProject(root: string, native: boolean,
         if (!key.startsWith(prefix)) continue;
         const local = path.slice(prefix.length);
         if (compare(local) === projectIgnorePath) full = true;
+        else if (compare(local) === projectSettingsPath) relative.push(projectSettingsPath);
         else if (visibleVaultPath(local)) relative.push(local);
       }
       queue(relative, full);

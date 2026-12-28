@@ -9,6 +9,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
+  import type { PluginSettings } from '@lode/plugin-sdk';
   import '@xterm/xterm/css/xterm.css';
 
   type Action = { kind: 'open'; root: string; folder?: string; sha256: string; cols: number; rows: number }
@@ -16,7 +17,9 @@
     | { kind: 'resize'; cols: number; rows: number }
     | { kind: 'read' | 'close' };
 
-  let { root, folder, sha256, oncancel }: { root: string; folder?: string; sha256: string; oncancel: () => void } = $props();
+  let { root, folder, sha256, settings, oncancel }: {
+    root: string; folder?: string; sha256: string; settings: PluginSettings; oncancel: () => void;
+  } = $props();
   let host: HTMLElement;
   let status = $state('Waiting for shell confirmation…');
   let failure = $state('');
@@ -24,12 +27,15 @@
   onMount(() => {
     const id = ++nextSessionId;
     const request = (action: Action) => invoke<ArrayBuffer>('terminal_session', { id, action });
+    const fontSize = Number(settings['font-size']);
+    const scrollback = Number(settings.scrollback);
     const terminal = new Terminal({
-      cursorBlink: true,
+      cursorBlink: settings['cursor-blink'] !== false,
       disableStdin: true,
       fontFamily: 'ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace',
+      fontSize: [12, 13, 14, 15, 16, 18, 20, 24].includes(fontSize) ? fontSize : 15,
       linkHandler: { activate: () => {} },
-      scrollback: 2000,
+      scrollback: [500, 2000, 5000, 10000].includes(scrollback) ? scrollback : 2000,
       windowsPty: /Windows/.test(navigator.userAgent) ? { backend: 'conpty' } : undefined,
     });
     const fit = new FitAddon();

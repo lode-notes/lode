@@ -35,7 +35,8 @@ export function pluginGlobalUrl(value: string): PluginExternalRequest | undefine
 
 export function pluginPlatform(manifest: InstalledManifest, token: string, grants: readonly PluginPermission[],
   active: () => boolean, dispose: (cleanup: PluginCleanup) => PluginCleanup, report: (error: unknown) => void,
-  registerCli: Registration<readonly string[]>, registerProtocol: Registration<URL>) {
+  registerCli: Registration<readonly string[]>, registerProtocol: Registration<URL>,
+  runJob: (callback: () => void | Promise<void>) => void | Promise<void>) {
   const allowed = (permission: PluginPermission) => supportsPluginPermissionOnPlatform(permission) && grants.includes(permission);
   const check = () => { if (!active()) throw new Error('This plugin session has ended.'); };
   const send = async <T>(type: string, details?: object) => {
@@ -88,7 +89,7 @@ export function pluginPlatform(manifest: InstalledManifest, token: string, grant
           if (!active() || !handler || job.dueAt > Date.now()) continue;
           const claimed = await send<PluginOsJob | null>('job-take', { id: job.id });
           if (claimed && handlers.get(job.task) === handler) {
-            try { await handler(claimed); } catch (error) { report(error); }
+            try { await runJob(() => handler(claimed)); } catch (error) { report(error); }
           }
         }
         lastError = '';

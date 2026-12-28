@@ -6,8 +6,12 @@
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import { mediaKind } from '../lib/attachments';
   import type { ContextAction } from '../lib/context-menu';
+  import { docxByteLimit, isDocx } from '../lib/docx-file';
   import { supportsExternalAttachment } from '../lib/external-attachments';
+  import { seekMedia } from '../lib/media-time';
+  import { mediaTimeCopy } from '../lib/media-time-copy';
   import { fileName } from '../lib/paths';
+  import { pdfByteLimit } from '../lib/pdf-file';
   import type { PdfDestination } from '../lib/pdf-highlight';
   import { decodePreviewText, isTextPreview, textPreviewByteLimit } from '../lib/text-preview';
   import { imageType, isPdf } from '../lib/vault';
@@ -17,11 +21,15 @@
   import { message } from '../lib/workspace.svelte';
   import { mobileApp } from '../lib/mobile';
 
-  let { path, vault, match, pdfLink, oncopy, onedit, oncontextmenu }: {
+  let { path, vault, match, pdfLink, mediaTime, imageRevision, imageActions, onaction, oncopy, onedit, oncontextmenu }: {
     path: string;
     vault: DesktopVault;
     match?: SearchMatch;
     pdfLink?: PdfDestination;
+    mediaTime?: { seconds: number };
+    imageRevision?: number;
+    imageActions?: ContextAction[];
+    onaction?: (action: ContextAction) => void;
     oncopy: (markdown: string) => Promise<void>;
     onedit?: (vault: DesktopVault, path: string, text: string, refresh: () => void) => void;
     oncontextmenu: (event: MouseEvent, actions: ContextAction[]) => void;
@@ -39,10 +47,21 @@
   let player = $state<HTMLMediaElement>();
   const media = $derived(mediaKind(path));
   const pdf = $derived(isPdf(path));
+  const docx = $derived(isDocx(path));
   const spreadsheet = $derived(/\.xlsx$/i.test(path));
   const textPreview = $derived(isTextPreview(path));
   const canOpenExternally = $derived(isTauri() && !mobileApp && !vault.synced && supportsExternalAttachment(path));
   const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
+  const loadPdf = $derived.by(() => {
+    const project = vault;
+    const file = path;
+    return (signal: AbortSignal) => project.readAttachmentWithin(file, pdfByteLimit, signal);
+  });
+  const loadDocx = $derived.by(() => {
+    const project = vault;
+    const file = path;
+    return (signal: AbortSignal) => project.readAttachmentWithin(file, docxByteLimit, signal);
+  });
 
   async function openDefaultApp() {
     actionError = '';
@@ -57,13 +76,11 @@
   }
 
   function attachmentContextMenu(event: MouseEvent) {
-    oncontextmenu(event, [{ label: t('Save a copy'), run: saveCopy }]);
+    oncontextmenu(event, [...(url && !media ? imageActions ?? [] : []), { label: t('Save a copy'), run: saveCopy }]);
   }
 
   function seek(element: HTMLMediaElement) {
-    if (match?.location?.kind === 'transcript' && element.readyState >= 1) {
-      element.currentTime = Math.min(match.location.seconds, element.duration || Infinity);
-    }
+    seekMedia(element, mediaTime?.seconds ?? (match?.location?.kind === 'transcript' ? match.location.seconds : undefined));
   }
 
   $effect(() => { if (player) seek(player); });
@@ -91,7 +108,9 @@
   $effect(() => {
     const file = path;
     const playable = media;
-    const load = playable ? vault.media(file) : imageType(file) ? vault.image(file) : undefined;
+    const image = imageType(file);
+    if (image) void imageRevision;
+    const load = playable ? vault.media(file) : image ? vault.image(file) : undefined;
     url = '';
     error = '';
     actionError = '';
@@ -116,7 +135,7 @@
   });
 </script>
 
-<div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet} class:text-attachment={textPreview}
+<div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet} class:text-attachment={textPreview || docx}
   bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
     <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
@@ -125,9 +144,17 @@
     {#await import('./PdfViewer.svelte')}
       <p role="status">{t('Opening PDF…')}</p>
     {:then { default: PdfViewer }}
-      <PdfViewer {vault} {path} destination={pdfTarget} scrollPane={pane} {oncopy} />
+      <PdfViewer {path} loadBytes={loadPdf} destination={pdfTarget} scrollPane={pane} {oncopy} />
     {:catch}
       <p role="alert">{t('Could not load the PDF viewer.')}</p>
+    {/await}
+  {:else if docx}
+    {#await import('./DocxViewer.svelte')}
+      <p role="status">{t('Opening Word document…')}</p>
+    {:then { default: DocxViewer }}
+      <DocxViewer name={fileName(path)} loadBytes={loadDocx} />
+    {:catch}
+      <p role="alert">{t('Could not load the Word document viewer.')}</p>
     {/await}
   {:else if spreadsheet}
     {#await import('./SpreadsheetViewer.svelte')}
@@ -154,11 +181,11 @@
   {:else if url && media}
     <div class="empty-state"><h1>{fileName(path)}</h1></div>
     {#if media === 'audio'}
-      <audio bind:this={player} controls preload="metadata" src={url} aria-label={fileName(path)}
+      <audio bind:this={player} use:mediaTimeCopy={path} controls preload="metadata" src={url} aria-label={fileName(path)}
         onloadedmetadata={(event) => seek(event.currentTarget)} onerror={() => { error = 'Could not play audio.'; }}></audio>
     {:else}
       <!-- svelte-ignore a11y_media_has_caption (The vault supplies the video and any embedded captions.) -->
-      <video bind:this={player} controls playsinline preload="metadata" src={url} aria-label={fileName(path)}
+      <video bind:this={player} use:mediaTimeCopy={path} controls playsinline preload="metadata" src={url} aria-label={fileName(path)}
         onloadedmetadata={(event) => {
           event.currentTarget.classList.toggle('audio-only', event.currentTarget.videoWidth === 0);
           seek(event.currentTarget);
@@ -177,6 +204,11 @@
     {/if}
     {#if canOpenExternally}
       <button class={pdf ? 'primary' : 'secondary'} onclick={openDefaultApp}><ExternalLink size={16} /> {t('Open in default app')}</button>
+    {/if}
+    {#if url && !media}
+      {#each imageActions ?? [] as action}
+        <button class="secondary" disabled={action.disabled} onclick={() => onaction?.(action)}>{action.label}</button>
+      {/each}
     {/if}
     <button class="secondary" onclick={saveCopy}><ArrowDownToLine size={16} /> {t('Save a copy')}</button>
   </div>

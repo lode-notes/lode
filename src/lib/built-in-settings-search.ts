@@ -28,6 +28,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'settings', label: t('Accelerate Canvas pan and zoom'), target: 'setting-canvasAcceleration' },
     ...(options.windows ? [{ page: 'settings', label: t('Hardware acceleration'), target: 'setting-hardware-acceleration' }] as const : []),
     ...(options.desktop ? [
+      { page: 'settings', label: t('PDF viewer'), target: 'default-pdf-viewer', description: t('System default') },
       { page: 'settings', label: t('Automatically check for updates'), target: 'auto-check-app-updates' },
       { page: 'settings', label: t('Close to tray'), target: 'close-to-tray' },
       { page: 'settings', label: t('Minimize to tray'), target: 'minimize-to-tray' },
@@ -37,6 +38,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'editor-settings', label: t('New footnote placement'), target: 'new-footnote-placement' },
     { page: 'editor-settings', label: t('Show footnote editing prompt'), target: 'footnote-prompt' },
     { page: 'editor-settings', label: t('Show paste options'), target: 'paste-options-setting' },
+    { page: 'editor-settings', label: t('Name pasted images before saving'), target: 'name-pasted-images', description: t('Preview a pasted screenshot before saving it as an attachment.') },
     { page: 'editor-settings', label: t('Auto-close Markdown pairs'), target: 'auto-close-markdown' },
     { page: 'editor-settings', label: t('Remember folded sections'), target: 'remember-folded-sections' },
     { page: 'editor-settings', label: t('Markdown linting'), target: 'markdown-lint' },
@@ -90,6 +92,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'project-files', label: t('Update links after file changes'), target: 'update-file-links' },
     { page: 'project-files', label: t('Folder notes'), target: 'folder-notes' },
     { page: 'project-files', label: t('Automatically create folder notes'), target: 'create-folder-notes' },
+    ...(options.desktop ? [{ page: 'project-files', label: t('Show Git sync status in Files'), target: 'git-sync-status' }] as const : []),
     ...(options.project ? [
       { page: 'project-files', label: t('Save new attachments'), target: 'attachment-location' },
       { page: 'project-files', label: t('Use a subfolder for each note'), target: 'attachment-per-note' },

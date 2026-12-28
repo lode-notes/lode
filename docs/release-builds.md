@@ -1,6 +1,6 @@
 # Release builds
 
-Follow the [version-bump policy](../AGENTS.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently.
+Follow the [version-bump policy](../AGENTS.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
 
 Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [platform prerequisites and desktop checks](platform-compatibility.md) and [mobile prerequisites and device checklist](mobile.md#build-and-install).
 
@@ -18,6 +18,14 @@ In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm 
 Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Android APK to the matching GitHub Release with SHA-256 checksums. The configured desktop updater workflow attaches the Windows, macOS, and Linux packages for stable releases. Otherwise, attach Windows and macOS packages manually and let the Linux workflow attach its assets. Update the website and the install guide to point to those assets and the available mobile distribution links.
 
 Write release highlights and any upgrade instructions in the release description. After the Linux, Nix, and desktop updater jobs finish, the workflow adds a download table with platform logos, architecture labels, installation guidance, and direct links to the assets on that release. For an older release or a manual upload after the table was generated, open **Actions → Release download guide → Run workflow** and enter the published tag. The workflow replaces its existing table and preserves the surrounding release notes.
+
+### Project Git desktop smoke check
+
+For a release that changes Project Git, install the candidate app and plugin together. On Windows, macOS, and Linux, use disposable HTTPS and SSH repositories to check branch discovery, clone, first publish, and opening a recovery copy. Use a test repository and normal Git credentials. The targeted native smoke test lists branches and clones the default branch. Set `LODE_TEST_GIT_CLONE_REMOTE` to the read-access test repository URL and run this command once per transport.
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml git_clone_live_remote -- --ignored
+```
 
 ### Signed desktop updates
 

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createServer } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { EditorState, Text } from '@codemirror/state';
-import { gutterLineClass } from '@codemirror/view';
+import { EditorView, gutterLineClass } from '@codemirror/view';
 
 const server = await createServer({
   configFile: false,
+  plugins: [svelte({ configFile: false })],
   optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true, ws: false, watch: null },
 });
@@ -22,7 +24,7 @@ test('Live Preview reuses a frontmatter boundary for body edits and rechecks cha
   const noop = () => {};
   const header = '\ufeff---\nkey: value\n# YAML comment\n...\n';
   let state = EditorState.create({ doc: header + '# Body\nText', extensions: [markdownEditor, livePreview(noop, noop, noop, noop, noop)] });
-  const firstHeading = () => state.doc.lineAt(state.facet(gutterLineClass)[0].iter().from).text;
+  const firstHeading = () => state.doc.lineAt(state.facet(gutterLineClass).find((set) => set.size).iter().from).text;
   assert.equal(firstHeading(), '# Body');
 
   state = state.update({ changes: { from: header.length, insert: 'Paragraph\n\n' } }).state;
@@ -175,6 +177,38 @@ test('ruby syntax leaves code, escaped braces, empty fields, and template fields
   assert.doesNotMatch(html, /<ruby>/u);
   assert.match(html, /<code>\{漢字\|かんじ\}<\/code>/u);
   assert.doesNotMatch(markdownEditor.language.parser.parse(source).toString(), /\bRuby\b/u);
+});
+
+test('standalone image alignment preserves image syntax and locates each occurrence', () => {
+  const image = '![A photo](photo.png "Title")';
+  const wiki = '![[photo.png|320x200]]';
+  const source = ['---', 'title: Photos', '---', image, '', '> ' + image + '{align=left}', '',
+    wiki + '{align=right}', '', 'Text ' + image + '{align=center}', '', image + '{align=invalid}'].join('\r\n');
+  const html = renderMarkdownMarkup(source, { interactiveTasks: true });
+  assert.deepEqual([...html.matchAll(/<div class="inline-image"[^>]*data-image-offset="(\d+)"[^>]*>/g)]
+    .map((match) => [Number(match[1]), /data-image-alignment="(\w+)"/.exec(match[0])?.[1]]), [
+    [source.indexOf(image) + image.length, undefined],
+    [source.indexOf(image, source.indexOf(image) + 1) + image.length, 'left'],
+    [source.indexOf(wiki) + wiki.length, 'right'],
+  ]);
+  assert.match(html, /data-image-alignment="right"[^>]*>320x200<\/div>/);
+  assert.match(html, /<\/span>\{align=center\}/);
+  assert.match(html, /<\/span>\{align=invalid\}/);
+});
+
+test('Live Preview renders an aligned image as a block', () => {
+  const noop = () => {};
+  const doc = '# Photos\n\n![[photo.png|320]]{align=center}\n';
+  const state = EditorState.create({ doc, extensions: [markdownEditor, livePreview(noop, noop, noop, noop, noop)] });
+  const blocks = state.facet(EditorView.decorations).filter((value) => typeof value !== 'function');
+  const widgets = blocks.flatMap((block) => {
+    const result = [];
+    block.between(0, doc.length, (from, to, decoration) => {
+      if (decoration.spec.block && decoration.spec.widget) result.push(doc.slice(from, to));
+    });
+    return result;
+  });
+  assert.ok(widgets.includes('![[photo.png|320]]{align=center}'));
 });
 
 test('export text-style ranges distinguish inline styles from literal Markdown', async () => {

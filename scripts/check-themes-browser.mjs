@@ -3,6 +3,50 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
+test('editor gutter controls bring text beside line numbers and reset to the original spacing', { timeout: 90000 }, async () => {
+  const server = await createServer({ server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    for (const view of ['source', 'live']) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.addInitScript((view) => {
+        localStorage.setItem('lode.guided-tour.v1', 'seen');
+        localStorage.setItem('lode.layout.v1', JSON.stringify({ view, lineNumbers: true, foldArrows: true }));
+      }, view);
+      await page.goto(server.resolvedUrls.local[0]);
+      await page.locator('.source-editor .cm-lineNumbers').first().waitFor();
+      const gap = () => page.locator('.source-editor').first().evaluate((editor) => {
+        const content = editor.querySelector('.cm-content');
+        const number = editor.querySelector('.cm-lineNumbers .cm-gutterElement');
+        const range = document.createRange();
+        range.selectNodeContents(number);
+        return content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft) - range.getBoundingClientRect().right;
+      });
+      const baseline = await gap();
+      assert.ok(baseline > 10, `${view}: initial gap ${baseline}`);
+      await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+      await page.getByRole('tab', { name: 'Style settings', exact: true }).click();
+      await page.getByText('Note page', { exact: true }).click();
+      const labels = ['Editor text inset', 'Line number end padding', 'Fold arrow gutter width'];
+      for (const label of labels) {
+        const input = page.getByLabel(label, { exact: true });
+        assert.equal(await input.inputValue(), '');
+        await input.fill('0');
+        await input.press('Tab');
+      }
+      assert.ok(Math.abs(await gap()) < 1, `${view}: compact gap ${await gap()}`);
+      for (const label of labels) await page.getByRole('button', { name: `Reset ${label}`, exact: true }).click();
+      assert.ok(Math.abs(await gap() - baseline) < 1, `${view}: restored gap`);
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('community theme browser installs palettes and asks before downloading advanced releases', { timeout: 90000 }, async () => {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;

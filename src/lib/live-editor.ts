@@ -7,6 +7,7 @@ import { isolateHistory } from '@codemirror/commands';
 import { aiReview } from './editor-ai-review';
 import { mediaKind } from './attachments';
 import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { imageAlignmentAt } from './image-alignment';
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
 import { t } from './i18n.svelte';
@@ -559,7 +560,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'InlineMath' || name === 'Image' || name === 'WikiImage') {
       const parent = node.parent;
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
-        parent.from === from && parent.to === to;
+        parent.from === from && standaloneImageEnd(doc.sliceString(to, parent.to));
       if (!standaloneImage && (!focused || !selectionTouches(state, from, to))) {
         add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), name === 'InlineMath' ? 'math' : 'asset', hydrate,
           defaultPluginRendering, undefined, name === 'InlineMath' && !state.readOnly ? editEquation : undefined) }), from, to);
@@ -718,6 +719,11 @@ export function renderedTablePosition(view: EditorView, target: EventTarget | nu
   return from;
 }
 
+function standaloneImageEnd(suffix: string) {
+  const attribute = imageAlignmentAt(suffix);
+  return !suffix.slice(attribute?.length ?? 0).trim();
+}
+
 class RenderedBlock extends WidgetType {
   constructor(readonly markdown: string,
     readonly rendering: PluginMarkdownRendering, readonly tasks: boolean, readonly listPattern: readonly OrderedListMarker[] | undefined,
@@ -733,7 +739,7 @@ class RenderedBlock extends WidgetType {
     const container = document.createElement('div');
     container.className = 'markdown-body cm-live-block';
     container.innerHTML = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
-      () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks, listPattern: this.listPattern })));
+      () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks, listPattern: this.listPattern, imageOffsets: !view.state.readOnly })));
     if (this.tableOffsets.length) {
       const tables = container.querySelectorAll('table');
       if (tables.length === this.tableOffsets.length) tables.forEach((table, index) => { table.dataset.tableOffset = String(this.tableOffsets[index]); });
@@ -878,7 +884,8 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         continue;
       }
       const standalone = name === 'Paragraph' && child?.from === from && child.to === to;
-      const image = standalone && (child.name === 'Image' || child.name === 'WikiImage');
+      const image = name === 'Paragraph' && child?.from === from &&
+        (child.name === 'Image' || child.name === 'WikiImage') && standaloneImageEnd(state.sliceDoc(child.to, to));
       const url = standalone && child.name === 'Link' ? child.getChild('URL') : undefined;
       const destination = url ? state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '')
         : standalone && child.name === 'WikiLink' ? wikiSyntax.exec(state.sliceDoc(from, to))?.[2] : undefined;

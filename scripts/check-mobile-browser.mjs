@@ -3,13 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
-import { createServer } from 'vite';
+import { createServer, preview } from 'vite';
 
 async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null, captureRequests = []) {
-  const server = await createServer({ server: { port: 0, strictPort: false } });
+  const outDir = process.env.LODE_TEST_MOBILE_DIST;
+  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
-    await server.listen();
+    if ('listen' in server) await server.listen();
     browser = await chromium.launch({
       ...(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' }),
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
@@ -18,7 +20,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle, captureRequests }) => {
+    const sessionOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_SESSION_ONLY === '1';
+    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle, captureRequests, sessionOnly }) => {
       const dataViews = pluginEnabled === 'bases';
       const platformFixture = pluginEnabled === 'platform';
       const vaultFixture = pluginEnabled === 'vault';
@@ -90,9 +93,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
       let remoteDeleted = false;
       let edit = JSON.parse(sessionStorage.getItem('sync-edit') ?? 'null');
       const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
-      const syncNotes = () => edit?.state === 'queued'
-        ? [edit, ...captures]
-        : [...(remoteDeleted ? [] : [remoteNote]), ...captures, ...(edit ? [edit] : [])];
+      const syncNotes = () => {
+        const note = JSON.parse(sessionStorage.getItem('sync-project-settings') ?? 'null');
+        const notes = edit?.state === 'queued' ? [edit, ...captures]
+          : [...(remoteDeleted ? [] : [remoteNote]), ...captures, ...(edit ? [edit] : [])];
+        return note ? [...notes, note] : notes;
+      };
       if (syncEnabled) {
         Object.defineProperty(navigator, 'onLine', { get: () => sessionStorage.getItem('sync-offline') !== 'true' });
         localStorage.setItem('lode.guided-tour.v1', 'seen');
@@ -111,7 +117,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
         callbacks.get(captureListener)({ event: 'quick-capture-requested', id: captureListener });
       };
       window.isTauri = true;
-      window.__TAURI_INTERNALS__ = { transformCallback: (callback) => {
+      window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        transformCallback: (callback) => {
         const id = callbacks.size + 1;
         callbacks.set(id, callback);
         return id;
@@ -136,16 +143,19 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           }
           case 'mobile_projects': {
             if (action.type === 'list') return [...projects];
+            if (action.type === 'close_zip_preview') return null;
+            if (action.type === 'preview_zip') return { paths: ['Imported.md', 'Private.md'] };
             const root = `/private/Projects/${action.name}`;
             if (action.type === 'export') return `Saved ${action.name}.zip.`;
-            if (action.type === 'create' || action.type === 'import') {
+            if (action.type === 'create' || action.type === 'restore_zip') {
               projects.add(action.name);
               sessionStorage.setItem('projects', JSON.stringify([...projects]));
-              if (action.type === 'import') {
+              if (action.type === 'restore_zip') {
                 files.set(`${root}/Imported.md`, '# Imported\n\nPortable Markdown.');
                 files.set(`${root}/Private.md`, '---\npublish: false\n---\n\nPrivate site content.');
                 if (officialPlugin?.manifest.id === 'lode-tools.visual-workspace') {
-                  files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n![[Map.canvas]]');
+                  files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n'
+                    + (sessionOnly ? '[[Private]]' : '![[Map.canvas]]'));
                   files.set(`${root}/Map.canvas`, JSON.stringify({ nodes: [
                     { id: 'intro', type: 'text', x: 0, y: 0, width: 250, height: 120, text: '# Mobile map' },
                     { id: 'note', type: 'file', x: 0, y: 150, width: 250, height: 170, file: 'Imported.md', subpath: '#Imported' },
@@ -358,6 +368,19 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               case 'save': {
                 const previous = syncNotes().find(note => note.item === action.item && note.operation === action.operation);
                 if (!previous || previous.path !== action.path) throw new Error('The editor did not send the opened version.');
+                if (action.path === '.lode') {
+                  if (sessionStorage.getItem('race-project-settings')) {
+                    captures.push({
+                      item: 'settings-recovery', path: 'Lode project settings (Recovered).md',
+                      operation: 'recovery', state: 'queued', text: action.text,
+                    });
+                    return true;
+                  }
+                  sessionStorage.setItem('sync-project-settings', JSON.stringify({
+                    ...previous, operation: 'settings-edit', state: 'queued', text: action.text,
+                  }));
+                  return false;
+                }
                 if (captures.includes(previous)) {
                   Object.assign(previous, { operation: 'edit', state: 'queued', text: action.text });
                   sessionStorage.setItem('sync-captures', JSON.stringify(captures));
@@ -430,10 +453,15 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, { syncEnabled, pluginEnabled, officialBundle, captureRequests });
+    }, { syncEnabled, pluginEnabled, officialBundle, captureRequests, sessionOnly });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
-    await check(page, tools);
+    try {
+      await check(page, tools);
+    } catch (error) {
+      if (errors.length) throw new AggregateError([error, ...errors], `Mobile page errors: ${errors.join('; ')}`);
+      throw error;
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
@@ -441,14 +469,6 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
   }
 }
 
-test('mobile shortcuts preserve capture review and open today’s journal note', { timeout: 120_000 }, () => {
-  const prefilled = 'Résumé & +\nCapture from another app';
-  const capture = (text, path = null) => ({ text, path, today: false });
-  return withMobile(async (page) => {
-    const review = page.getByRole('dialog', { name: 'Quick capture' });
-    const text = review.getByLabel('Capture text');
-    const destination = review.getByLabel('Destination note');
-    const readCapture = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'))
 test('mobile opens an external file read-only and imports only on request', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await page.getByRole('button', { name: 'Skip tour' }).tap();
@@ -492,6 +512,14 @@ test('mobile opens an external file read-only and imports only on request', { ti
     await textViewer.getByRole('button', { name: 'Close', exact: true }).tap();
   }));
 
+test('mobile shortcuts preserve capture review and open today’s journal note', { timeout: 120_000 }, () => {
+  const prefilled = 'Résumé & +\nCapture from another app';
+  const capture = (text, path = null) => ({ text, path, today: false });
+  return withMobile(async (page) => {
+    const review = page.getByRole('dialog', { name: 'Quick capture' });
+    const text = review.getByLabel('Capture text');
+    const destination = review.getByLabel('Destination note');
+    const readCapture = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'))
       .get('/private/Projects/Fieldnotes/Inbox/Meeting notes.md'));
     await review.waitFor();
     assert.equal(await text.inputValue(), prefilled);
@@ -632,8 +660,10 @@ function checkPhoneWorkspace(publishBundle = null) {
     await openProjects();
     await projects.getByRole('button', { name: 'Export current project as ZIP' }).tap();
     await projects.getByText('Saved Fieldnotes.zip.').waitFor();
-    await projects.getByLabel('New project name').fill('Imported notes');
     await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    await projects.getByText('Imported.md', { exact: true }).waitFor();
+    await projects.getByLabel('New folder name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
     await editor.filter({ hasText: 'Portable Markdown.' }).waitFor();
 
     await runCommand('Print and export');
@@ -729,14 +759,27 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
     await tour.getByRole('button', { name: 'Skip tour' }).tap();
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     const projects = page.getByRole('dialog', { name: 'Projects on this device' });
-    await projects.getByLabel('New project name').fill('Imported notes');
     await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    await projects.getByLabel('New folder name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
     const command = async (title) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>' + title);
       await page.getByRole('option', { name: new RegExp(title) }).tap();
     };
     await command('Switch to Read');
+    if (process.env.LODE_TEST_VISUAL_WORKSPACE_SESSION_ONLY === '1') {
+      const preview = page.getByRole('article', { name: 'Markdown preview' });
+      await preview.getByRole('link', { name: 'Private', exact: true }).tap();
+      await command('Open session map');
+      const map = page.getByRole('dialog', { name: 'Session map' });
+      await map.getByText('Imported → Private', { exact: true }).waitFor();
+      await map.getByRole('button', { name: 'Imported', exact: true }).tap();
+      await map.getByRole('button', { name: 'Reopen branch' }).tap();
+      await map.waitFor({ state: 'hidden' });
+      await preview.getByRole('link', { name: 'Private', exact: true }).waitFor();
+      return;
+    }
     const inline = page.locator('.lode-canvas-embed[data-embed-path="Map.canvas"]');
     await inline.getByRole('heading', { name: 'Mobile map', exact: true }).waitFor();
     if (bundle.manifest.permissions.includes('vault:modify')) {
@@ -938,9 +981,63 @@ test('mobile workspace opens and renames individual copies with colliding synced
     assert.match(merged.find(({ item }) => item === '11111111').text, /First device\s+Third device/);
   }, true));
 
+test('mobile Sync reads and edits project settings offline without showing .lode as a note', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'mobile@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+      sessionStorage.setItem('sync-offline', 'true');
+      sessionStorage.setItem('sync-project-settings', JSON.stringify({
+        item: 'settings', path: '.lode', operation: 'base', state: 'synced',
+        text: JSON.stringify({ format: 'lode-project-settings', version: 1, settings: { appearance: { mode: 'light' } } }),
+      }));
+    });
+    await page.reload();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const toggleTree = page.getByRole('button', { name: 'Toggle project sidebar' });
+    if (!await tree.isVisible()) await toggleTree.tap();
+    assert.equal(await tree.locator('[data-tree-path=".lode"]').count(), 0);
+    await toggleTree.tap();
+    await tools.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to dark mode');
+    await palette.getByRole('option').filter({ hasText: 'Switch to dark mode' }).tap();
+    await page.waitForFunction(() => {
+      const note = JSON.parse(sessionStorage.getItem('sync-project-settings'));
+      return note.state === 'queued' && JSON.parse(note.text).settings.appearance.mode === 'dark';
+    });
+    await page.evaluate(() => sessionStorage.setItem('race-project-settings', 'true'));
+    await tools.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to light mode');
+    await palette.getByRole('option', { name: /^Switch to light mode/ }).tap();
+    await page.getByText(/Your edit was saved as a recovery copy/).first().waitFor();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+
+    // The local Sync store can replace the record before the file tree refreshes.
+    await page.evaluate(() => {
+      const note = JSON.parse(sessionStorage.getItem('sync-project-settings'));
+      sessionStorage.removeItem('race-project-settings');
+      sessionStorage.setItem('sync-project-settings', JSON.stringify({
+        ...note, item: 'replacement-settings', operation: 'replacement', state: 'synced',
+      }));
+    });
+    await tools.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to light mode');
+    await palette.getByRole('option', { name: /^Switch to light mode/ }).tap();
+    await page.waitForFunction(() => {
+      const note = JSON.parse(sessionStorage.getItem('sync-project-settings'));
+      return note.item === 'replacement-settings' && note.state === 'queued' &&
+        JSON.parse(note.text).settings.appearance.mode === 'light';
+    });
+  }, true));
+
 test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
-    const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+    const sync = page.getByRole('dialog', { name: 'Lode Sync', exact: true });
     const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
     await openSync();
     await sync.getByLabel('Email address').fill('fixture@example.com');

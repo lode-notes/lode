@@ -24,6 +24,7 @@ import type { LinkSettings } from './link-settings';
 import { newNoteFrontmatterKey, normalizeNewNoteFrontmatter } from './new-note-frontmatter';
 import type { NewNoteFrontmatter } from './new-note-frontmatter';
 import { normalizeOrderedListSettings, orderedListStorageKey } from './ordered-list-style';
+import { imageAlignmentKey, normalizeImageAlignment, type ImageAlignment } from './image-alignment';
 import type { OrderedListSettings } from './ordered-list-style';
 import { readStyleFile } from './style-library';
 import { normalizePerformanceSettings, performanceStorageKeys } from './performance-settings';
@@ -40,6 +41,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
   minimizeToTray: boolean;
   showPasteOptions: boolean;
+  namePastedImages: boolean;
   autoCloseMarkdown: boolean;
   newFootnotePlacement: NewFootnotePlacement;
   showFootnotePrompt: boolean;
@@ -50,6 +52,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   links: LinkSettings;
   newNoteFrontmatter: NewNoteFrontmatter;
   orderedLists: OrderedListSettings;
+  imageAlignment: ImageAlignment;
   contextMenu: ContextMenuMode;
   backups: BackupSettings;
   fileTrees: { vault: string | null; preferences: TreePreferences }[];
@@ -61,6 +64,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 export const closeToTrayStorageKey = 'lode.close-to-tray.v1';
 export const minimizeToTrayStorageKey = 'lode.minimize-to-tray.v1';
 export const pasteOptionsStorageKey = 'lode.paste-options.v1';
+export const namePastedImagesKey = 'lode.name-pasted-images.v1';
 export const autoCloseMarkdownKey = 'lode.auto-close-markdown.v1';
 
 export type SettingsFileKind = 'settings' | 'theme';
@@ -146,6 +150,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
     showPasteOptions: payload.showPasteOptions !== false,
+    namePastedImages: payload.namePastedImages === true,
     autoCloseMarkdown: payload.autoCloseMarkdown !== false,
     newFootnotePlacement: normalizeNewFootnotePlacement(payload.newFootnotePlacement),
     showFootnotePrompt: payload.showFootnotePrompt !== false,
@@ -153,6 +158,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
     newNoteFrontmatter: normalizeNewNoteFrontmatter(payload.newNoteFrontmatter),
     orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),
+    imageAlignment: normalizeImageAlignment(payload.imageAlignment),
     backups: normalizeBackupSettings(backups), fileTrees: [...trees].map(([vault, preferences]) => ({ vault, preferences })),
     bookmarks: normalizeBookmarks(bookmarks), workspaces: normalizeSavedWorkspaces(workspaces), recentVaults: normalizeRecentVaults(recentVaults),
   };
@@ -169,10 +175,12 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(linkSettingsKey, JSON.stringify(settings.links));
   writes.set(newNoteFrontmatterKey, JSON.stringify(settings.newNoteFrontmatter));
   writes.set(orderedListStorageKey, JSON.stringify(settings.orderedLists));
+  writes.set(imageAlignmentKey, settings.imageAlignment);
   writes.set(contextMenuStorageKey, settings.contextMenu);
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
+  writes.set(namePastedImagesKey, String(settings.namePastedImages));
   writes.set(autoCloseMarkdownKey, String(settings.autoCloseMarkdown));
   writes.set(newFootnotePlacementKey, settings.newFootnotePlacement);
   writes.set(footnotePromptKey, String(settings.showFootnotePrompt));

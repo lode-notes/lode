@@ -5,8 +5,9 @@
   import { message } from '../lib/workspace.svelte';
   import { t } from '../lib/i18n.svelte';
 
-  let { run }: {
+  let { run, onrender }: {
     run: (action: string | null, state: string | null, values: PluginPanelValues, request: AbortController) => Promise<PluginPanelView | null>;
+    onrender?: (started: number) => void;
   } = $props();
 
   let view = $state.raw<PluginPanelView>();
@@ -42,6 +43,7 @@
     const request = new AbortController();
     pending = request;
     error = '';
+    const started = performance.now();
     try {
       const next = await run(action, view?.state ?? null, submitted, request);
       if (pending !== request) return;
@@ -54,10 +56,10 @@
         else if (block.type === 'select') initial.set(block.id, block.value ?? block.options[0]);
       }
       values = Object.fromEntries(initial);
-      if (action !== null) {
-        await tick();
-        if (pending === request) content.focus({ preventScroll: true });
-      }
+      await tick();
+      if (pending !== request) return;
+      if (action === null) onrender?.(started);
+      else content.focus({ preventScroll: true });
     } catch (problem) {
       if (pending === request) error = message(problem);
     } finally {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function checkProjectGit(page, readOnly = false) {
+export async function checkProjectGit(page, readOnly = false, status) {
   const panel = page.getByRole('dialog', { name: 'Project Git', exact: true });
   const run = async (title) => {
     await page.getByRole('button', { name: 'Command palette', exact: true }).click();
@@ -91,10 +91,24 @@ export async function checkProjectGit(page, readOnly = false) {
     await checkConflict();
     return;
   }
+  const restorePreview = panel.getByLabel('Restore preview: current note to selected revision');
+  const cancelRestore = panel.getByRole('button', { name: 'Cancel', exact: true });
   await restore.click();
-  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await restorePreview.getByText('+Historical content.', { exact: true }).waitFor();
+  assert.equal(await panel.getByLabel('Unified diff').count(), 0);
+  await cancelRestore.click();
+  await restorePreview.waitFor({ state: 'hidden' });
   assert.equal(await read('Atlas.md'), atlas);
-  await restore.click();
+  await panel.getByRole('button', { name: 'Compare two commits', exact: true }).click();
+  await panel.getByRole('button', { name: 'Compare', exact: true }).click();
+  await panel.getByRole('button', { name: 'Copy from bbbbbbbb', exact: true }).waitFor();
+  assert.ok((await log()).some(({ source }) => source?.kind === 'compare' && source.from === 'b'.repeat(40) && source.to === 'a'.repeat(40) && source.fromPath === 'Old Atlas.md' && source.toPath === 'Atlas.md'));
+  const restoreTo = panel.getByRole('button', { name: 'Restore To revision', exact: true });
+  await restoreTo.click();
+  await restorePreview.getByText('+Historical content.', { exact: true }).waitFor();
+  await cancelRestore.click();
+  assert.equal(await read('Atlas.md'), atlas);
+  await restoreTo.click();
   await confirmRestore.waitFor();
   const concurrent = `${atlas}${newline}Concurrent edit.${newline}`;
   await page.evaluate((text) => window.fixture.write('Atlas.md', text), concurrent);
@@ -102,7 +116,9 @@ export async function checkProjectGit(page, readOnly = false) {
   await panel.getByRole('alert').filter({ hasText: 'The note changed' }).waitFor();
   assert.equal(await read('Atlas.md'), concurrent);
   await page.locator('.document-pane[data-active] .cm-content').getByText('Concurrent edit.', { exact: true }).waitFor();
-  await restore.click();
+  await restoreTo.click();
+  await restorePreview.getByText('-Concurrent edit.', { exact: true }).waitFor();
+  await restorePreview.getByText('+Historical content.', { exact: true }).waitFor();
   await confirmRestore.click();
   await panel.getByText('Restored Atlas.md.', { exact: true }).waitFor();
   assert.equal(await read('Atlas.md'), `${atlas}${newline}Historical content.${newline}`);
@@ -117,7 +133,19 @@ export async function checkProjectGit(page, readOnly = false) {
   await page.keyboard.press('Escape');
   await recovery.waitFor({ state: 'hidden' });
 
+  await page.evaluate(() => window.fixture.seedLegacySchedule());
   await run('Open Project Git');
+  const legacySchedule = panel.getByRole('region', { name: 'Scheduled Git sync' });
+  await legacySchedule.getByText(/Last pushed · eeeeeeeeee/u).waitFor();
+  await legacySchedule.getByLabel('Direction').selectOption('pushOnly');
+  await legacySchedule.getByRole('button', { name: 'Save schedule' }).click();
+  await page.getByRole('dialog', { name: 'Schedule Git sync' }).getByRole('button', { name: 'Enable schedule' }).click();
+  await legacySchedule.getByText(/Next run at/).waitFor();
+  await page.waitForFunction(() => window.fixture.savedBackup()?.lastPush?.commit === 'e'.repeat(40));
+  const migrated = await page.evaluate(() => window.fixture.savedBackup());
+  assert.equal(migrated.lastPush.url, 'https://example.test/old.git');
+  await legacySchedule.getByRole('button', { name: 'Turn off' }).click();
+  await legacySchedule.getByText('Off', { exact: true }).waitFor();
   await panel.getByRole('button', { name: 'History', exact: true }).click();
   await panel.getByRole('button', { name: /Edited Atlas/ }).click();
   await panel.getByRole('list', { name: 'Files in commit' }).getByRole('button', { name: /Atlas\.md/ }).click();
@@ -132,6 +160,15 @@ export async function checkProjectGit(page, readOnly = false) {
   await panel.getByRole('button', { name: 'Commit 2 files', exact: true }).click();
   await panel.getByText('Created commit bbbbbbb.', { exact: true }).waitFor();
 
+  await panel.getByRole('button', { name: 'Review and push…', exact: true }).click();
+  const preview = panel.getByRole('region', { name: 'Push preview' });
+  await preview.getByText(/M\s+Atlas\.md/u).waitFor();
+  await preview.getByText('Local ignored paths (1)', { exact: true }).click();
+  await preview.getByText('private.md', { exact: true }).waitFor();
+  await preview.getByRole('button', { name: 'Push commits', exact: true }).click();
+  await panel.getByText('Published reviewed commits.', { exact: true }).waitFor();
+  await panel.getByText(/Last pushed · cccccccccc/u).waitFor();
+
   const sync = panel.getByRole('button', { name: 'Sync', exact: true });
   const confirmation = page.getByRole('dialog', { name: 'Sync Git branch' });
   await sync.click();
@@ -142,9 +179,23 @@ export async function checkProjectGit(page, readOnly = false) {
   await sync.click();
   await confirmation.getByRole('button', { name: 'Sync', exact: true }).click();
   await panel.getByText('Pushed local commits.', { exact: true }).waitFor();
+  await panel.getByText(/Last pushed · dddddddddd/u).waitFor();
   const synced = (await log()).filter(({ kind }) => kind === 'sync');
   assert.equal(synced.length, 1);
   assert.equal(synced[0].target.url, 'https://example.test/notes.git');
+  if (status) {
+    await close();
+    await status.getByText('Git: Synced with last known upstream', { exact: true }).waitFor();
+    await page.evaluate(() => { window.fixture.gitSyncFailure = true; });
+    await run('Open Project Git');
+    await sync.click();
+    await confirmation.getByRole('button', { name: 'Sync', exact: true }).click();
+    await panel.getByRole('alert').filter({ hasText: 'Remote is unreachable.' }).waitFor();
+    await close();
+    await status.getByText('Git: Last sync failed', { exact: true }).waitFor();
+    await page.evaluate(() => { window.fixture.gitSyncFailure = false; });
+    await run('Open Project Git');
+  }
   const schedule = panel.getByRole('region', { name: 'Scheduled Git sync' });
   if (process.env.LODE_TEST_PROJECT_GIT_ONLY === '1') await schedule.waitFor();
   if (await schedule.count()) {
@@ -162,20 +213,32 @@ export async function checkProjectGit(page, readOnly = false) {
     await schedule.getByText(/Next run at/).waitFor();
     await schedule.getByRole('button', { name: 'Run now' }).click();
     await schedule.getByText(/Completed at .*Pushed local commits/).waitFor();
+    await schedule.getByText(/Last pushed · aaaaaaaaaa/u).waitFor();
     await close();
     await page.evaluate(() => {
-      window.fixture.gitScheduleResult = { status: 'paused', message: 'Local and upstream histories have diverged.' };
+      window.fixture.gitScheduleResult = { status: 'paused', message: 'Branches diverged.', ahead: 1, behind: 2, remoteHead: 'f'.repeat(40) };
     });
     await page.clock.fastForward(5 * 60_000);
     await page.waitForFunction(() => window.fixture.gitActions.filter(({ kind }) => kind === 'scheduledSync').length === 2);
+    if (status) await status.getByText('Git: Last sync paused', { exact: true }).waitFor();
     await run('Open Project Git');
     await schedule.getByText('Paused', { exact: true }).waitFor();
+    await schedule.getByText(/Last pushed · aaaaaaaaaa/u).waitFor();
+    await schedule.getByText(/Remote checked · ffffffffff/u).waitFor();
+    await schedule.getByRole('button', { name: 'Review branches' }).waitFor();
     assert.equal(await schedule.getByRole('button', { name: 'Run now' }).isEnabled(), false);
     const attempts = (await log()).filter(({ kind }) => kind === 'scheduledSync');
     assert.ok(attempts.every(({ direction, target }) => direction === 'pushOnly' && target.upstream === 'origin/main'));
     await schedule.getByRole('button', { name: 'Turn off' }).click();
     await schedule.getByText('Off', { exact: true }).waitFor();
+    await schedule.getByText(/Last pushed · aaaaaaaaaa/u).waitFor();
   }
+  await panel.getByRole('button', { name: 'Recovered history', exact: true }).click();
+  await panel.getByRole('button', { name: /drafts · bbbbbbbb/u }).click();
+  await panel.getByText(/Recovered · drafts/u).waitFor();
+  await panel.getByRole('button', { name: /Created Atlas/ }).click();
+  await panel.getByRole('button', { name: 'Atlas.md Modified', exact: true }).click();
+  await panel.getByRole('button', { name: 'Copy note text', exact: true }).waitFor();
   await close();
   await checkConflict();
 }

@@ -635,6 +635,17 @@ export class DesktopVault {
     this.wrote();
   }
 
+  async readProjectSettings(): Promise<string | undefined> {
+    if (this.synced) throw new Error('This action requires a local project folder.');
+    return (await invoke<string | null>('project_settings', { root: this.root })) ?? undefined;
+  }
+
+  async writeProjectSettings(previous: string | undefined, text: string) {
+    if (this.synced) throw new Error('This action requires a local project folder.');
+    await invoke('project_settings', { root: this.root, write: { previous, text } });
+    this.wrote();
+  }
+
   private directory(path: string) {
     if (this.synced) throw new Error('This action requires a local project folder.');
     return path ? this.absolute(path) : Promise.resolve(this.root);
@@ -809,6 +820,18 @@ export class DesktopVault {
 
   async attachmentIdentity(path: string, signal = new AbortController().signal, expectedSize?: number) {
     if (!await this.changeFileExists(path)) throw new Error(`“${path}” is no longer available.`);
+    const { size, digest } = await this.digestAttachment(path, signal, fingerprintFile, expectedSize);
+    return `${size}:${digest}`;
+  }
+
+  async attachmentChecksum(path: string, signal: AbortSignal) {
+    if (isMarkdown(path)) throw new Error('Choose a project attachment.');
+    await this.fileInfo(path, signal);
+    return (await this.digestAttachment(path, signal, checksumFile)).digest;
+  }
+
+  private async digestAttachment(path: string, signal: AbortSignal, calculate: typeof fingerprintFile, expectedSize?: number) {
+    signal.throwIfAborted();
     const file = await this.openAttachmentReadOnly(path);
     try {
       const before = await file.stat();
@@ -823,18 +846,6 @@ export class DesktopVault {
   }
 
   async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>, originalPath = path) {
-    const { size, digest } = await this.digestAttachment(path, signal, fingerprintFile, expectedSize);
-    return `${size}:${digest}`;
-  }
-
-  async attachmentChecksum(path: string, signal: AbortSignal) {
-    if (isMarkdown(path)) throw new Error('Choose a project attachment.');
-    await this.fileInfo(path, signal);
-    return (await this.digestAttachment(path, signal, checksumFile)).digest;
-  }
-
-  private async digestAttachment(path: string, signal: AbortSignal, calculate: typeof fingerprintFile, expectedSize?: number) {
-    signal.throwIfAborted();
     return this.transferChangeArchive(path, stored, restore, false, verify, originalPath);
   }
 

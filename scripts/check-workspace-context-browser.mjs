@@ -40,7 +40,7 @@ async function runPaletteCommand(page, title) {
   const dialog = page.getByRole('dialog', { name: 'Command palette' });
   const input = dialog.getByRole('combobox', { name: 'Search the command palette' });
   await input.fill(`>${title}`);
-  const option = dialog.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+  const option = dialog.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });
   await option.waitFor();
   assert.equal(await option.getAttribute('aria-selected'), 'true', title);
   assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
@@ -457,19 +457,116 @@ test('project ignore rules prune folders, filter search, and reload from the wat
   await results.getByRole('button', { name: /Generated\.md/u }).waitFor();
 }, installWatchFixture));
 
-test('project polling reconciles changes when the native watcher cannot start', { timeout: 60000 }, () => withApp(async (page) => {
-  await page.clock.install();
-  await page.evaluate(() => window.watchFixture.failWatch());
+test('project settings save separately from the profile and reload from the watcher', { timeout: 60000 }, () => withApp(async (page) => {
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
   const tree = page.getByRole('navigation', { name: 'Project files' });
   await tree.locator('[data-tree-path="00 Home.md"]').waitFor();
+  const mode = () => page.locator('html').getAttribute('data-theme');
+  const profileMode = await mode();
+  const projectMode = profileMode === 'dark' ? 'light' : 'dark';
+  const openProjectSettings = async () => {
+    await page.getByRole('navigation', { name: 'Workspace tools' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
+  };
+
+  await openProjectSettings();
+  await page.getByRole('button', { name: 'Save settings in project' }).click();
+  await page.getByRole('checkbox', { name: 'Use profile settings on this device' }).waitFor();
+  await page.keyboard.press('Escape');
+  await runPaletteCommand(page, `Switch to ${projectMode} mode`);
+  await page.waitForFunction((mode) => JSON.parse(window.watchFixture.text('.lode')).settings.appearance.mode === mode, projectMode);
+  assert.equal(await mode(), projectMode);
+  assert.equal(await tree.locator('[data-tree-path=".lode"]').count(), 0);
+
+  await openProjectSettings();
+  const useProfile = page.getByRole('checkbox', { name: 'Use profile settings on this device' });
+  await useProfile.check();
+  assert.equal(await mode(), profileMode);
+  await useProfile.uncheck();
+  assert.equal(await mode(), projectMode);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate((mode) => {
+    const fixture = window.watchFixture;
+    const file = JSON.parse(fixture.text('.lode'));
+    file.settings.appearance.mode = mode;
+    file.settings.keyboard = { extraPreference: true };
+    delete file.settings.tree;
+    fixture.add('.lode', '\uFEFF' + JSON.stringify(file));
+    fixture.emit({ modify: { kind: 'data' } }, ['.lode']);
+  }, profileMode);
+  await page.waitForFunction((mode) => document.documentElement.dataset.theme === mode, profileMode);
+  await runPaletteCommand(page, 'Repeat last command');
+  await page.waitForFunction((mode) => JSON.parse(window.watchFixture.text('.lode').replace(/^\uFEFF/, '')).settings.appearance.mode === mode, projectMode);
+  const saved = await page.evaluate(() => JSON.parse(window.watchFixture.text('.lode')).settings);
+  assert.deepEqual(saved.keyboard, { extraPreference: true });
+  assert.equal(saved.tree, undefined);
+
+  // A sync client can replace .lode before its watcher event arrives.
+  const outside = await page.evaluate(() => {
+    const fixture = window.watchFixture;
+    const file = JSON.parse(fixture.text('.lode').replace(/^\uFEFF/, ''));
+    file.settings.showPasteOptions = false;
+    const text = JSON.stringify(file);
+    fixture.add('.lode', text);
+    return text;
+  });
+  await runPaletteCommand(page, `Switch to ${profileMode} mode`);
+  await page.getByText(/Could not save project settings/).first().waitFor();
+  const reads = await page.evaluate(() => {
+    const fixture = window.watchFixture;
+    fixture.emit({ modify: { kind: 'name' } }, ['.lode']);
+    return fixture.settingsReads();
+  });
+  await page.waitForFunction((reads) => window.watchFixture.settingsReads() > reads, reads);
+  await openProjectSettings();
+  assert.match(await page.getByRole('dialog').getByRole('alert').textContent(), /Project settings changed on disk/);
+  assert.equal(await page.evaluate(() => window.watchFixture.text('.lode')), outside);
+
+  // A Git checkout can first leave conflict markers and then remove the file.
+  await page.evaluate(() => {
+    const fixture = window.watchFixture;
+    fixture.add('.lode', '<<<<<<< HEAD\n');
+    fixture.emit({ modify: { kind: 'data' } }, ['.lode']);
+  });
+  await page.getByRole('dialog').getByText(/Could not read project settings/).waitFor();
+  assert.equal(await mode(), projectMode);
+  await page.evaluate(() => {
+    const fixture = window.watchFixture;
+    fixture.remove('.lode');
+    fixture.emit({ remove: { kind: 'file' } }, ['.lode']);
+  });
+  await page.getByRole('button', { name: 'Save settings in project' }).waitFor();
+  assert.equal(await mode(), profileMode);
+}, installWatchFixture));
+
+test('opening a Nextcloud folder works with polling when the native watcher cannot start', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.clock.install();
+  await page.evaluate(() => window.watchFixture.failWatch());
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Open project' });
+  await picker.getByText('Use a Nextcloud folder', { exact: true }).click();
+  assert.equal(await picker.getByRole('link', { name: 'Nextcloud setup and conflict guide' }).getAttribute('href'),
+    'https://docs.lodenotes.com/start/projects/#sync-a-project-with-nextcloud');
+  await picker.getByRole('button', { name: 'Open synced folder…' }).click();
+  const tree = page.getByRole('navigation', { name: 'Project files' });
+  await tree.locator('[data-tree-path="00 Home.md"]').waitFor();
   await page.waitForFunction(() => window.watchFixture.attempted());
-  await page.evaluate(() => window.watchFixture.add('Recovered by fallback.md', '# Fallback'));
+  const profileMode = await page.locator('html').getAttribute('data-theme');
+  const projectMode = profileMode === 'dark' ? 'light' : 'dark';
+  await page.evaluate((mode) => {
+    const fixture = window.watchFixture;
+    fixture.add('Recovered by fallback.md', '# Fallback');
+    fixture.add('.lode', JSON.stringify({
+      format: 'lode-project-settings', version: 1, settings: { appearance: { mode } },
+    }));
+  }, projectMode);
   await page.clock.runFor(5500);
   assert.equal(await tree.locator('[data-tree-path="Recovered by fallback.md"]').count(), 0);
   await page.clock.fastForward(25_000);
   await tree.locator('[data-tree-path="Recovered by fallback.md"]').waitFor();
+  await page.waitForFunction((mode) => document.documentElement.dataset.theme === mode, projectMode);
 }, installWatchFixture));
 
 test('date sorting reuses metadata and refresh reads only changed closed notes', { timeout: 60000 }, () => withApp(async (page) => {
@@ -598,6 +695,11 @@ test('File Info reads metadata and Largest Attachments cancels, rescans, and fil
   const paths = () => results.locator('strong').allTextContents();
   const allPaths = ['Notes/big.zip', 'Notes/small.zip', 'Notes/undated.zip'];
   assert.deepEqual(await paths(), allPaths);
+  const sort = sizes.getByLabel('Sort by');
+  await sort.selectOption('date');
+  assert.deepEqual(await sizes.getByRole('list', { name: 'Attachments', exact: true }).locator('strong').allTextContents(),
+    ['Notes/small.zip', 'Notes/big.zip', 'Notes/undated.zip']);
+  await sort.selectOption('size');
   const min = sizes.getByLabel('Minimum size (KiB)');
   const max = sizes.getByLabel('Maximum size (KiB)');
   const from = sizes.getByLabel('Modified from');
@@ -635,26 +737,53 @@ function installWatchFixture() {
   const fileReads = new Map();
   const metadataReads = new Map();
   const modifiedAt = new Map();
-  const fileManagerRequests = [];
   const projectFolderRequests = [];
+  const fileManagerRequests = [];
+  const eventCallbacks = new Map();
+  const eventHandlers = new Map();
+  const pendingDocuments = [];
+  const loosePath = 'C:/Outside/Release Notes.md';
+  const looseFile = { path: loosePath, kind: 'markdown', name: 'Release Notes.md', text: '# Standalone note' };
+  const recentFiles = [];
+  const openFiles = new Map();
+  let nextFileId = 100;
+  let openingDocument;
   let watcher;
   let failWatch = false;
   let attempted = false;
   let heldNotePath;
   let releaseNoteRead;
-  const openFiles = new Map();
-  let nextFileId = 100;
+  let settingsReads = 0;
   const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
     mtime: modifiedAt.get(path) ?? null, birthtime: null, size: new TextEncoder().encode(entries.get(path) ?? '').length });
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-    transformCallback: () => 1,
+    transformCallback: (callback) => {
+      const id = eventCallbacks.size + 1;
+      eventCallbacks.set(id, callback);
+      return id;
+    },
     invoke: async (command, args = {}) => {
       const path = args.path?.slice(root.length + 1);
       switch (command) {
-        case 'show_project_in_file_manager': fileManagerRequests.push(args); return null;
+        case 'plugin:event|listen': eventHandlers.set(args.event, eventCallbacks.get(args.handler)); return args.handler;
+        case 'loose_file':
+          switch (args.request.action) {
+            case 'launch': return pendingDocuments.shift() ?? null;
+            case 'drop': if (args.request.open) pendingDocuments.push(looseFile); return null;
+            case 'recent': return recentFiles.includes(args.request.path) ? looseFile : null;
+            case 'remember': recentFiles.splice(0, recentFiles.length, loosePath); return null;
+            case 'forget': recentFiles.splice(recentFiles.indexOf(args.request.path), 1); return null;
+            case 'pickerState': return { recent: [...recentFiles], projects: [
+              { label: 'project-other', root: 'C:/Projects/Journal', name: 'Journal' },
+            ] };
+            case 'focusProject': openingDocument = args.request.label; return null;
+            case 'detach': openingDocument = loosePath; return null;
+            default: return null;
+          }
         case 'select_project_folder': projectFolderRequests.push(args.recent ?? null); return root;
+        case 'show_project_in_file_manager': fileManagerRequests.push(args); return null;
         case 'plugin:dialog|open': throw new Error('Project selection should use select_project_folder.');
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|watch':
@@ -688,11 +817,6 @@ function installWatchFixture() {
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
           fileReads.set(path, (fileReads.get(path) ?? 0) + 1);
-  const sort = sizes.getByLabel('Sort by');
-  await sort.selectOption('date');
-  assert.deepEqual(await sizes.getByRole('list', { name: 'Attachments', exact: true }).locator('strong').allTextContents(),
-    ['Notes/small.zip', 'Notes/big.zip', 'Notes/undated.zip']);
-  await sort.selectOption('size');
           if (path === heldNotePath) await new Promise((resolve) => { releaseNoteRead = resolve; });
           return new TextEncoder().encode(entries.get(path));
         case 'save_project_text': {
@@ -701,15 +825,32 @@ function installWatchFixture() {
           entries.set(path, args.markdown);
           return null;
         }
+        case 'project_settings': {
+          const current = entries.get('.lode');
+          if (!args.write) {
+            settingsReads++;
+            return current ?? null;
+          }
+          if (current !== args.write.previous) throw new Error('Project settings changed on disk.');
+          entries.set('.lode', args.write.text);
+          return null;
+        }
         default: return null;
       }
     },
   };
   window.watchFixture = {
     root,
-    fileManagerRequests,
     projectFolderRequests,
+    fileManagerRequests,
+    openProjectNote: (relative) => {
+      pendingDocuments.push({ project: { root, relative } });
+      eventHandlers.get('loose-file-requested')?.({ payload: null });
+    },
+    dropLooseNote: () => eventHandlers.get('lode-files-dropped')?.({ payload: [1, [loosePath], { x: 12, y: 240 }] }),
+    openingDocument: () => openingDocument,
     add: (path, content, time = null) => { entries.set(path, content); modifiedAt.set(path, time); },
+    text: (path) => entries.get(path),
     remove: (path) => entries.delete(path),
     failWatch: () => { failWatch = true; },
     attempted: () => attempted,
@@ -717,6 +858,7 @@ function installWatchFixture() {
     noteReadHeld: () => Boolean(releaseNoteRead),
     releaseNoteRead: () => { heldNotePath = undefined; releaseNoteRead?.(); releaseNoteRead = undefined; },
     reads: (path) => reads.get(path) ?? 0,
+    settingsReads: () => settingsReads,
     clearReads: () => reads.clear(),
     directoryReads: () => [...reads],
     clearFileReads: () => { fileReads.clear(); metadataReads.clear(); },
@@ -2258,6 +2400,45 @@ test('selecting a recent project after reloading opens it directly', { timeout: 
   assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), ['C:/Projects/Native watch']);
 }, installWatchFixture));
 
+test('Windows document opens reuse project tabs and remember loose files in the project picker', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+  await page.reload();
+  const openProject = page.getByRole('button', { name: 'Open project', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Open project' });
+  const loose = page.getByRole('dialog', { name: 'Release Notes.md' });
+  await openProject.click();
+  await picker.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('[data-tree-path="Notes"]').getByText('Notes', { exact: true }).click();
+  await page.locator('[data-tree-path="Notes/First.md"]').click();
+  await page.getByRole('tab', { name: 'First', exact: true, selected: true }).waitFor();
+
+  await page.evaluate(() => window.watchFixture.openProjectNote('00 HOME.md'));
+  await page.getByRole('tab', { name: '00 Home', exact: true, selected: true }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: '00 Home', exact: true }).count(), 1);
+  assert.equal(await page.locator('.loose-file-viewer[open]').count(), 0);
+
+  await openProject.click();
+  const projects = picker.getByRole('region', { name: 'Projects', exact: true });
+  const files = picker.getByRole('region', { name: 'Open files', exact: true });
+  await projects.getByText('Current project', { exact: true }).waitFor();
+  assert.ok((await files.boundingBox()).x > (await projects.boundingBox()).x);
+  await projects.getByRole('button', { name: /^Journal C:/ }).click();
+  assert.equal(await page.evaluate(() => window.watchFixture.openingDocument()), 'project-other');
+
+  await openProject.click();
+  await page.evaluate(() => window.watchFixture.dropLooseNote());
+  await loose.getByRole('heading', { name: 'Standalone note' }).waitFor();
+  await loose.getByRole('button', { name: 'Close', exact: true }).click();
+  await openProject.click();
+  await files.getByRole('button', { name: /^Release Notes.md C:/ }).click();
+  await loose.getByRole('button', { name: 'Open in new window', exact: true }).click();
+  await loose.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.watchFixture.openingDocument()), 'C:/Outside/Release Notes.md');
+  await openProject.click();
+  await files.getByRole('button', { name: 'Remove Release Notes.md from recent files' }).click();
+  await files.getByText('Files opened outside a project will appear here.').waitFor();
+}, installWatchFixture));
+
 test('recent project actions show and copy the folder and forget it without closing it', { timeout: 60000 }, () => withApp(async (page) => {
   const root = 'C:/Projects/Native watch';
   await page.evaluate((path) => {
@@ -2355,7 +2536,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await recent.click();
   await picker.getByText('No recent projects yet.').waitFor();
   assert.equal(await filter.evaluate((input) => input === document.activeElement), true);
-  assert.ok((await filter.boundingBox()).x > (await recent.boundingBox()).x + (await recent.boundingBox()).width);
+  assert.ok((await filter.boundingBox()).y > (await recent.boundingBox()).y);
   await filter.press('Escape');
   assert.equal(await recent.getAttribute('aria-expanded'), 'false');
   assert.equal(await recent.evaluate((button) => button === document.activeElement), true);
@@ -2363,7 +2544,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await firstNote.waitFor();
   await openPicker();
   await recent.click();
-  await picker.getByRole('button', { name: 'Add to favorites: Studio', exact: true }).click();
+  await picker.getByRole('button', { name: 'Add Studio to favorites', exact: true }).click();
   await picker.getByRole('list', { name: 'Favorites' }).getByText('Studio', { exact: true }).waitFor();
 
   await page.evaluate(() => window.chooseFolder('/Projects/Fieldnotes'));

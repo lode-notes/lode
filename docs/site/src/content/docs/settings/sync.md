@@ -7,7 +7,7 @@ sidebar:
 
 Lode Sync is now in production on Windows, Linux, and Android as of Lode 1.4.3. It’s an optional paid service. App settings and plugin data stay local. Visit the [Lode Sync account page](https://lodenotes.com/sync/) to start a trial or manage your subscription.
 
-If you already run [Syncthing](../start/projects.md#sync-a-project-with-syncthing), you can use it to sync a local project folder between desktops. For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
+For desktop-to-desktop sync without a Lode subscription, see [Self-hosted sync with Nextcloud or Syncthing](self-hosted-sync.md). For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
 
 | Platform | Sync support |
 | --- | --- |
@@ -30,6 +30,14 @@ Open **Lode Sync** again to see whether the current project is up to date on thi
 To use an existing folder, choose **Set up Sync → Connect a folder that already has notes**. Select the folder and the synced project, then choose **Preview connection**. The preview counts matching notes, notes to download, and notes to review. Matching notes share a file. If the text differs, Lode keeps your local file and saves the cloud copy under a different name. After connecting, wait for the first download to finish before reviewing which local files to upload. Files at unresolved collision paths stay local.
 
 When Lode saves a copy during a conflict, choose **Review saved copy** to compare it with the other version. Choose **Keep both** to clear the review and leave the files in the project.
+
+### Sync project settings
+
+Before enabling [project settings](../start/projects.md#keep-settings-with-a-project) for a synced project, update Lode on every device that opens it. Create `.lode` from a linked desktop, select the whole project (the root folder) in the desktop upload selection, and leave `.lode` included. Sync transfers `.lode` independently of the attachment options. Let the desktop finish syncing before changing the settings on another device.
+
+If devices make competing changes, Lode preserves a recovery copy rather than combining individual settings. On mobile, the settings are stored with the offline project data and included in its export.
+
+To keep a desktop copy of `.lode` out of paid Sync, exclude it in **Review upload selection**. The exclusion stays in effect if the file is removed and later recreated. To use different preferences on one device while still receiving `.lode`, use **Use profile settings on this device** instead.
 
 ## Repair Sync on desktop
 

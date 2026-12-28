@@ -11,7 +11,7 @@ use {
     cap_std::ambient_authority,
     std::path::{Component, PathBuf},
 };
-#[cfg(any(mobile, test))]
+#[cfg(any(desktop, mobile, test))]
 use {std::collections::HashMap, std::fs::OpenOptions, zip::ZipArchive};
 
 const PROJECT_LIMIT: u64 = 1024 * 1024 * 1024;
@@ -48,7 +48,8 @@ fn ignored(name: &str) -> bool {
     matches!(
         name,
         ".git" | "__MACOSX" | ".DS_Store" | "Thumbs.db" | "desktop.ini"
-    ) || name.starts_with("._")
+    ) || (cfg!(windows) && name.eq_ignore_ascii_case(".git"))
+        || name.starts_with("._")
         || (name.starts_with("lode-save-") && name.ends_with(".tmp"))
 }
 
@@ -60,13 +61,20 @@ fn archive_parts(name: &str) -> Result<Vec<&str>> {
     Ok(parts)
 }
 
-#[cfg(any(mobile, test))]
+#[cfg(any(desktop, mobile, test))]
 pub fn unpack(source: impl Read + Seek, destination: &Path) -> Result<()> {
+    inspect(source, Some(destination)).map(|_| ())
+}
+
+#[cfg(any(desktop, mobile, test))]
+pub(crate) fn inspect(source: impl Read + Seek, destination: Option<&Path>) -> Result<Vec<String>> {
     let mut zip = ZipArchive::new(source)?;
     if zip.len() > ENTRY_LIMIT {
         return Err("This ZIP has too many files and folders (maximum 20,000).".into());
     }
     let mut seen = HashMap::<String, (String, bool)>::new();
+    let mut entries = std::collections::HashSet::new();
+    let mut paths = Vec::new();
     let mut remaining = PROJECT_LIMIT;
     for index in 0..zip.len() {
         let mut item = zip.by_index(index)?;
@@ -75,19 +83,24 @@ pub fn unpack(source: impl Read + Seek, destination: &Path) -> Result<()> {
         if parts.iter().any(|part| ignored(part)) {
             continue;
         }
+        if !entries.insert(raw.trim_end_matches('/').to_owned()) {
+            return Err(format!("ZIP contains a duplicate path: {raw}").into());
+        }
         if item.is_symlink() || (!item.is_file() && !item.is_dir()) {
             return Err(
                 "ZIP entries must be regular files or folders, without symbolic links.".into(),
             );
         }
         let mut relative = String::new();
-        let mut path = destination.to_owned();
+        let mut path = destination.map(Path::to_owned);
         for (i, part) in parts.iter().enumerate() {
             if i != 0 {
                 relative.push('/');
             }
             relative.push_str(part);
-            path.push(part);
+            if let Some(path) = &mut path {
+                path.push(part);
+            }
             let directory = i + 1 != parts.len() || item.is_dir();
             let existing = seen
                 .entry(relative.to_lowercase())
@@ -95,26 +108,34 @@ pub fn unpack(source: impl Read + Seek, destination: &Path) -> Result<()> {
             if *existing != (relative.clone(), directory) {
                 return Err(format!("ZIP contains conflicting paths: {relative}").into());
             }
-            if directory {
-                fs::create_dir_all(&path)?;
+            if let Some(path) = path.as_ref().filter(|_| directory) {
+                fs::create_dir_all(path)?;
             }
         }
         if item.is_dir() {
+            paths.push(raw);
             continue;
         }
         if item.size() > remaining {
             return Err("This project exceeds the 1 GiB unpacked limit.".into());
         }
-        let mut output = OpenOptions::new().create_new(true).write(true).open(path)?;
-        let written = io::copy(&mut item.by_ref().take(remaining + 1), &mut output)?;
+        let mut input = item.by_ref().take(remaining + 1);
+        let written = if let Some(path) = path {
+            let mut output = OpenOptions::new().create_new(true).write(true).open(path)?;
+            io::copy(&mut input, &mut output)?
+        } else {
+            io::copy(&mut input, &mut io::sink())?
+        };
         if written > remaining || written != item.size() {
             return Err(
                 "The ZIP has an invalid file size or exceeds the 1 GiB unpacked limit.".into(),
             );
         }
         remaining -= written;
+        paths.push(raw);
     }
-    Ok(())
+    paths.sort_unstable();
+    Ok(paths)
 }
 
 pub(crate) fn validate_entry(metadata: &Metadata, directory: bool) -> Result<()> {
@@ -171,10 +192,37 @@ pub(crate) fn open_project_dir(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
+#[cfg(all(desktop, unix))]
+pub(crate) fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?;
+    Ok(())
+}
+
+#[cfg(all(desktop, windows))]
+pub(crate) fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
+    use windows::{
+        core::HSTRING,
+        Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH},
+    };
+    let from = HSTRING::from(from.as_os_str());
+    let to = HSTRING::from(to.as_os_str());
+    unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.map_err(io::Error::other)
+}
+
 pub(crate) fn pack(
     root: Dir,
     output: impl Write + Seek,
     include: impl Fn(&Path) -> Result<bool>,
+) -> Result<()> {
+    pack_with_report(root, output, |path, _| include(Path::new(path)), |_| {})
+}
+
+pub(crate) fn pack_with_report(
+    root: Dir,
+    output: impl Write + Seek,
+    include: impl Fn(&str, bool) -> Result<bool>,
+    mut excluded: impl FnMut(&str),
 ) -> Result<()> {
     let mut zip = ZipWriter::new(output);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -199,11 +247,16 @@ pub(crate) fn pack(
             .file_name()
             .into_string()
             .map_err(|_| "Project contains a filename that is not UTF-8.")?;
+        let path = format!("{prefix}{name}");
         if ignored(&name) {
+            excluded(&path);
             continue;
         }
-        let path = format!("{prefix}{name}");
-        if !include(Path::new(&path))? {
+        // The directory entry hints at which kind of handle to open. The
+        // opened handle determines whether it is safe to traverse or read.
+        let kind = entry.file_type()?;
+        if !include(&path, kind.is_file())? {
+            excluded(&path);
             continue;
         }
         archive_parts(&path)?;
@@ -214,28 +267,36 @@ pub(crate) fn pack(
             return Err("This project has too many files and folders (maximum 20,000).".into());
         }
 
-        // The directory entry hints at which kind of handle to open. The
-        // opened handle determines whether it is safe to traverse or read.
-        let kind = entry.file_type()?;
         if kind.is_dir() {
-            let dir = open_directory(parent, Path::new(&name))?;
+            let dir = open_directory(parent, Path::new(&name))
+                .map_err(|error| format!("Cannot read {path}: {error}"))?;
             let prefix = format!("{path}/");
             zip.add_directory(&prefix, options)?;
             folders.push((dir.entries()?, dir, prefix));
         } else if kind.is_file() {
-            let file = parent.open_with(&name, &file_options)?;
+            let mut file = parent
+                .open_with(&name, &file_options)
+                .map_err(|error| format!("Cannot read {path}: {error}"))?;
             let metadata = file.metadata()?;
-            validate_entry(&metadata, false)?;
+            validate_entry(&metadata, false).map_err(|error| format!("{path}: {error}"))?;
             if metadata.len() > remaining {
                 return Err("This project exceeds the 1 GiB unpacked limit.".into());
             }
-            zip.start_file(path, options)?;
-            let written = io::copy(&mut file.take(remaining + 1), &mut zip)?;
+            zip.start_file(&path, options)?;
+            let written = io::copy(&mut Read::by_ref(&mut file).take(remaining + 1), &mut zip)
+                .map_err(|error| format!("Cannot archive {path}: {error}"))?;
             remaining = remaining
                 .checked_sub(written)
                 .ok_or("This project exceeds the 1 GiB unpacked limit.")?;
+            let after = file.metadata()?;
+            if written != metadata.len()
+                || after.len() != metadata.len()
+                || after.modified().ok() != metadata.modified().ok()
+            {
+                return Err(format!("File changed while being archived: {path}").into());
+            }
         } else {
-            return Err(UNSUPPORTED_ENTRY.into());
+            return Err(format!("{path}: {UNSUPPORTED_ENTRY}").into());
         }
     }
     zip.finish()?;
@@ -330,12 +391,14 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn project_archive_preserves_markdown_paths_and_binary_attachments() {
+    fn project_archive_preserves_markdown_paths_attachments_and_project_settings() {
         let source = tempfile::tempdir().unwrap();
         fs::create_dir(source.path().join("Folder")).unwrap();
         fs::create_dir(source.path().join("Empty")).unwrap();
         fs::write(source.path().join("Folder/Café.md"), "[[Photo.png]]\n").unwrap();
         fs::write(source.path().join("Photo.png"), [0, 42, 255]).unwrap();
+        let settings = r#"{"format":"lode-project-settings","version":1,"settings":{"appearance":{"mode":"light"}}}"#;
+        fs::write(source.path().join(".lode"), settings).unwrap();
         fs::write(source.path().join(".DS_Store"), []).unwrap();
         let mut bytes = Cursor::new(Vec::new());
         let dir = open_project_dir(&dunce::canonicalize(source.path()).unwrap()).unwrap();
@@ -350,6 +413,7 @@ mod tests {
             fs::read(target.path().join("Photo.png")).unwrap(),
             [0, 42, 255]
         );
+        assert_eq!(fs::read_to_string(target.path().join(".lode")).unwrap(), settings);
         assert!(target.path().join("Empty").is_dir());
         assert!(!target.path().join(".DS_Store").exists());
     }
@@ -422,5 +486,26 @@ mod tests {
             assert!(unpack(zip.finish().unwrap(), &target).is_err());
             assert!(!root.path().join("Escape.md").exists());
         }
+    }
+
+    #[test]
+    fn project_archive_verification_detects_corrupt_file_contents() {
+        let payload = b"unique backup integrity payload";
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "Note.md",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(payload).unwrap();
+        let intact = zip.finish().unwrap().into_inner();
+        assert_eq!(inspect(Cursor::new(&intact), None).unwrap(), ["Note.md"]);
+        let mut corrupt = intact;
+        let offset = corrupt
+            .windows(payload.len())
+            .position(|part| part == payload)
+            .unwrap();
+        corrupt[offset] ^= 1;
+        assert!(inspect(Cursor::new(corrupt), None).is_err());
     }
 }

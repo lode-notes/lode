@@ -8,6 +8,7 @@
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { headingId, renderMarkdown } from '../lib/markdown';
+  import { renderedImageOffset } from '../lib/image-alignment';
   import { followRenderedFootnote } from '../lib/markdown-obsidian';
   import { backgroundNoteLength } from '../lib/note-analysis-client';
   import { contextLink, tagPageGesture } from '../lib/context-menu';
@@ -36,7 +37,7 @@
     onnavigate: (link: VaultLink) => void;
     ontoggletask?: (source: string, offset: number, checked: boolean) => boolean;
     tasksDisabled?: boolean;
-    oncontextmenu?: (event: MouseEvent, block?: number | string) => void;
+    oncontextmenu?: (event: MouseEvent, block?: number | string, imageOffset?: number) => void;
     onclosefind?: () => void;
     renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern: MarkdownPreviewOptions['listPattern']) => Promise<string>;
     afterEditor?: Promise<unknown>;
@@ -217,7 +218,8 @@
 </script>
 
 <div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} ondragstart={tagDragStarted}
-  oncontextmenu={oncontextmenu ? (event) => oncontextmenu(event, blockAt(event)) : undefined}>
+  oncontextmenu={oncontextmenu ? (event) => oncontextmenu(event, blockAt(event),
+    sanitizedMarkup === undefined && renderedText === source && !tasksDisabled ? renderedImageOffset(event.target) : undefined) : undefined}>
   {#if onclosefind}<ReadingFind article={node} rendered={html} onclose={onclosefind} />{/if}
   <div class="reading-content">
     {#if title}<NoteTitle {title} {titleIcon} {cover} {onrename} disabled={tasksDisabled} />{/if}

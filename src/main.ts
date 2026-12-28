@@ -31,6 +31,11 @@ async function start() {
     mount(QuickCaptureWindow, { target });
     return;
   }
+  if (isTauri() && getCurrentWindow().label.startsWith('loose-')) {
+    const { default: LooseFileViewer } = await import('./components/LooseFileViewer.svelte');
+    mount(LooseFileViewer, { target, props: { standalone: true } });
+    return;
+  }
   await initializeNetworkSettings().catch(console.error);
   if (!savedInterfaceLanguage() && isTauri() && /Win/.test(navigator.platform) && getCurrentWindow().label === 'main') {
     const initial = await invoke<string | null>('first_launch_language').catch(() => null);

@@ -43,6 +43,14 @@ export default defineConfig({
       }
       this.emitFile({ type: 'asset', fileName: 'licenses/pdfjs.txt', source: readFileSync(require.resolve('pdfjs-dist/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/sheetjs.txt', source: readFileSync(new URL('./LICENSE', pathToFileURL(require.resolve('xlsx')))) });
+      const docxEntry = require.resolve('docx-preview');
+      const docxRequire = createRequire(docxEntry);
+      const zipRequire = createRequire(docxRequire.resolve('jszip'));
+      for (const [name, path] of [
+        ['docx-preview', new URL('../LICENSE', pathToFileURL(docxEntry))],
+        ['jszip', docxRequire.resolve('jszip/LICENSE.markdown')],
+        ['pako', zipRequire.resolve('pako/LICENSE')],
+      ]) this.emitFile({ type: 'asset', fileName: `licenses/${name}.txt`, source: readFileSync(path) });
       this.emitFile({ type: 'asset', fileName: 'licenses/mermaid.txt', source: readFileSync(new URL('./docs/licenses/mermaid.txt', import.meta.url)) });
       this.emitFile({ type: 'asset', fileName: 'licenses/temml.txt', source: readFileSync(require.resolve('temml/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/noto-sans-math.txt', source: readFileSync(require.resolve('@fontsource/noto-sans-math/LICENSE')) });
@@ -55,7 +63,7 @@ export default defineConfig({
   }],
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
-  optimizeDeps: { include: ['@lezer/markdown', 'xlsx/dist/xlsx.mini.min.js'] },
+  optimizeDeps: { include: ['@lezer/markdown', 'docx-preview', 'xlsx/dist/xlsx.mini.min.js'] },
   css: { postcss: { plugins: [{
     postcssPlugin: 'lode-base-layer',
     OnceExit(root) {

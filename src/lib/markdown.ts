@@ -22,6 +22,7 @@ import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
 import { isOrderedListDirective, orderedListDirectiveMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
+import { imageAlignmentAt, type ImageAlignment } from './image-alignment';
 
 export const codeLanguages = hljs.listLanguages().sort();
 
@@ -42,14 +43,31 @@ function link(target: string, label: string, kind: string) {
   return `<a href="${externalUrl(target) ? escape(target) : '#'}" data-target="${escape(target)}" data-kind="${kind}">${label}</a>`;
 }
 
-function wikiEmbed(target: string, label: string, tag = 'span') {
+function wikiEmbed(target: string, label: string, tag = 'span', attributes = '') {
   const plugin = pluginRendererReference(target);
   if (plugin) return `<${tag} data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="embed" data-plugin-argument="${escape(plugin.argument)}"><span>${escape(label)}</span></${tag}>`;
-  return `<${tag} class="inline-image" data-target="${escape(target)}" data-kind="wiki-embed">${escape(label)}</${tag}>`;
+  return `<${tag} class="inline-image" data-target="${escape(target)}" data-kind="wiki-embed"${attributes}>${escape(label)}</${tag}>`;
 }
 
-function imagePlaceholder(target: string, label: string, tag = 'span') {
-  return `<${tag} class="inline-image" data-target="${escape(target)}" data-kind="image">${escape(label || target)}</${tag}>`;
+function imagePlaceholder(target: string, label: string, tag = 'span', attributes = '') {
+  return `<${tag} class="inline-image" data-target="${escape(target)}" data-kind="image"${attributes}>${escape(label || target)}</${tag}>`;
+}
+
+type ImageParagraph = Tokens.Paragraph & { imageOffset?: number };
+
+function standaloneImage(paragraph: Tokens.Paragraph) {
+  const [image, suffix, extra] = paragraph.tokens.filter((token) => token.type !== 'obsidianBlockAnchor');
+  if (!image || (image.type !== 'image' && !(image.type === 'wiki' && image.embed)) || extra) return;
+  if (!suffix) return { image, alignment: undefined };
+  if (suffix.type !== 'text' || !suffix.raw.startsWith(suffix.text)) return;
+  const attribute = imageAlignmentAt(suffix.text);
+  if (!attribute || suffix.text.slice(attribute.length).trim()) return;
+  return { image, alignment: attribute.alignment };
+}
+
+function imageAttributes(alignment: ImageAlignment | undefined, offset: number | undefined) {
+  return (alignment ? ` data-image-alignment="${alignment}"` : '') +
+    (offset === undefined ? '' : ` data-image-offset="${offset}"`);
 }
 
 export function headingId(value: string) {
@@ -298,11 +316,15 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
       if (!('taskOffset' in token) || typeof token.taskOffset !== 'number') return false;
       return `<input type="checkbox" aria-label="Task complete" data-task-offset="${token.taskOffset}"${token.checked ? ' checked' : ''}> `;
     },
-    paragraph({ tokens }) {
-      const [token] = tokens;
-      if (tokens.length === 1 && token.type === 'wiki' && token.embed) return wikiEmbed(token.target, token.text, 'div') + '\n';
-      if (tokens.length === 1 && token.type === 'image') return imagePlaceholder(token.href, token.text, 'div') + '\n';
-      return false;
+    paragraph(paragraph: ImageParagraph) {
+      const standalone = standaloneImage(paragraph);
+      if (!standalone) return false;
+      const { image, alignment } = standalone;
+      const attributes = imageAttributes(alignment, paragraph.imageOffset);
+      const anchors = paragraph.tokens.filter((token) => token.type === 'obsidianBlockAnchor');
+      const markup = image.type === 'wiki' && 'target' in image ? wikiEmbed(image.target, image.text, 'div', attributes)
+        : imagePlaceholder(image.href, image.text, 'div', attributes);
+      return (anchors.length ? this.parser.parseInline(anchors) : '') + markup + '\n';
     },
     heading({ depth, tokens }) {
       return `<h${depth} data-lode-part="note-heading" data-level="${depth}" data-heading="${escape(headingId(inlineText(tokens)))}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
@@ -333,6 +355,7 @@ const walkTokens = markdown.walkTokens.bind(markdown);
 interface MarkdownRenderOptions {
   interactiveTasks?: boolean;
   listPattern?: readonly OrderedListMarker[];
+  imageOffsets?: boolean;
 }
 
 function noteRenderOptions(pattern?: readonly OrderedListMarker[]) {
@@ -345,11 +368,20 @@ export function renderMarkdown(source: string, options?: MarkdownRenderOptions) 
 }
 
 // Workers generate markup without a DOM. Sanitize it on the UI thread before inserting it.
-export function renderMarkdownMarkup(source: string, { interactiveTasks = false, listPattern }: MarkdownRenderOptions = {}) {
-  const note = interactiveTasks ? noteSourceOffsets(source) : undefined;
+export function renderMarkdownMarkup(source: string, { interactiveTasks = false, listPattern, imageOffsets = interactiveTasks }: MarkdownRenderOptions = {}) {
+  const note = interactiveTasks || imageOffsets ? noteSourceOffsets(source) : undefined;
   const tokens = note ? markdownBlockTokens(note.text) : lexNote(source);
-  if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
-  indexMarkdownBlocks(tokens, note?.text, note && (({ from, item }) => item.blockOffset = note.offset(from)));
+  if (note && interactiveTasks) positionTaskCheckboxes(tokens, note.text, note.offset);
+  indexMarkdownBlocks(tokens, note?.text, note && interactiveTasks ? ({ from, item }) => item.blockOffset = note.offset(from) : undefined,
+    undefined, note && imageOffsets ? (token, positionAt) => {
+      if (token.type !== 'paragraph') return;
+      const paragraph = token as ImageParagraph;
+      const standalone = standaloneImage(paragraph);
+      if (!standalone) return;
+      const raw = standalone.image.raw;
+      const start = token.raw.indexOf(raw);
+      if (start >= 0) paragraph.imageOffset = note.offset(positionAt(start + raw.length - 1) + 1);
+    } : undefined);
   const placement = source.includes('^[') || source.includes('[^') ? footnotePlacement(noteProperties(source).fields) : undefined;
   return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern), placement);
 }

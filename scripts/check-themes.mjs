@@ -186,6 +186,21 @@ test('Balanced restores the standard writing width after Workbench', () => {
   assert.equal(restored.editorWidth, 'default');
 });
 
+test('editor gutter spacing supports zero, persists presets, and leaves defaults untouched', () => {
+  assert.equal(workspaceStyleRules({}), '');
+  for (const size of [0, 12]) {
+    const values = { 'editor-text-inset': size, 'line-number-gap': size, 'fold-gutter-width': size };
+    const theme = normalizeTheme({ workspaceStyle: values, workspaceStylePresets: [{ id: 'compact', name: 'Compact', values }] });
+    assert.deepEqual(theme.workspaceStyle, values);
+    assert.deepEqual(theme.workspaceStylePresets[0].values, values);
+    const css = workspaceStyleRules(theme.workspaceStyle);
+    for (const id of Object.keys(values)) assert.ok(css.includes(`--style-workspace-${id}: ${size}px;`));
+    assert.match(css, /margin-inline-start: 0; padding-inline-start: var\(--style-workspace-editor-text-inset\)/);
+    assert.match(css, /\.cm-foldGutter \{ inline-size: var\(--style-workspace-fold-gutter-width\); overflow: hidden;/);
+  }
+  assert.deepEqual(normalizeWorkspaceStyle({ 'editor-text-inset': -1, 'line-number-gap': 33, 'fold-gutter-width': 49 }), {});
+});
+
 test('Blueprint and Newsprint styling controls round-trip valid overrides', () => {
   const values = { 'blueprint-grid-size': 0, 'newsprint-lead-size': 1.25 };
   const theme = normalizeTheme({ workspaceStyle: values, workspaceStylePresets: [{ id: 'print', name: 'Print', values }] });

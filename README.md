@@ -93,6 +93,7 @@ Install these packages in **Settings → Official plugins**. See the [plugin gui
 - **Flashcard Review** schedules offline spaced repetition from Markdown cards, with tag filters, daily limits, and schedule presets. [Flashcards](docs/site/src/content/docs/workflows/flashcards.md)
 - **Visual Workspace** creates, edits, and embeds JSON Canvas `.canvas` files and offers project and local note graphs with query-based color groups, saved views, and YAML property boards. [Visual Workspace](docs/site/src/content/docs/workflows/visual-workspace.md)
 - **Offline Charts** renders bar, line, and scatter charts from Markdown tables and project CSV or TSV files. **Bases Map** plots notes using coordinate properties on an offline world map. [Offline Charts](docs/site/src/content/docs/workflows/charts.md) · [Bases Map](docs/site/src/content/docs/notes/properties-and-bases.md#plot-places-on-a-map)
+- **Audio Transcription** uses Whisper on your desktop to turn recordings into searchable, timestamped WebVTT files. After the one-time model and engine download, it runs offline without uploading audio or transcripts. [Setup and package availability](docs/site/src/content/docs/workflows/audio-transcription.md)
 - **Project Importer** previews Evernote, Google Keep, Markdown, HTML, and spreadsheet imports. **Import Inbox** watches a project folder and queues conversions for review. **Reading Highlight Sync** merges KOReader JSON highlights, comments, and locations into Markdown. [Import Inbox](docs/site/src/content/docs/workflows/import-inbox.md) · [Reading Highlight Sync](docs/site/src/content/docs/workflows/reading-highlights.md)
 - **Project Publish** exports a searchable static site with backlinks, reusable profiles, and frontmatter-based exclusions. Compatible desktop builds support live browser previews. **Pandoc Export** uses an installed desktop Pandoc to assemble notes and export Word, EPUB, PowerPoint, and other formats. [Project Publish](docs/site/src/content/docs/import-export/publish.md) · [Pandoc Export](docs/site/src/content/docs/import-export/export.md#export-to-word-and-other-formats-with-pandoc)
 - **Project Git** reviews diffs and history, stages and commits offline, and resolves Markdown conflicts on compatible desktop builds with Git installed. Free scheduled backups push committed changes to a remote you choose while the project is open. [Project Git](docs/site/src/content/docs/workflows/git.md)
@@ -145,6 +146,12 @@ Every English string users can see in the interface must be wrapped at the point
 
 - [Contributing guide](CONTRIBUTING.md) and [Windows smoke check](docs/user-guide.md#windows-smoke-check)
 - [Theme authoring](docs/theme-authoring.md) and [documentation site](docs/site/README.md)
+
+## Releasing Lode
+
+When asked to publish the next Lode app release, release automation and AI agents must also check the official plugins repository for pending, release-ready plugin changes. Compare each changed package with its published catalog entry. Bump each pending plugin's version at release time, follow the official plugin release workflow, and verify the uploaded package and catalog entry. Ship host-dependent plugin updates alongside the compatible app release. Keep a blocked plugin listed as pending and report what it still needs.
+
+**Pending for the next app release:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
 
 ## License
 

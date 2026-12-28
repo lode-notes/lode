@@ -17,9 +17,10 @@
   import type { PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem } from '@lode/plugin-sdk';
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
+  import type { GitFileChange } from '../lib/plugin-project-git';
 
   let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, folderSorting, hiddenFolders, folderNotes, reveal = { path: '' },
-    badges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, onfolder, oncontextmenu, onrootmenu, onmove, onreorder }: {
+    badges, gitChanges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, onfolder, oncontextmenu, onrootmenu, onmove, onreorder }: {
     entries: readonly VaultEntry[];
     active: string;
     rootName?: string;
@@ -34,14 +35,15 @@
     folderNotes?: ReadonlyMap<string, VaultEntry>;
     reveal?: { path: string; target?: string };
     badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
+    gitChanges?: ReadonlyMap<string, GitFileChange>;
     iconFor?: (path: string, kind: VaultEntry['kind']) => Icon | undefined;
     pluginDropTarget?: (path: string, source: PluginFileTreeItem) => PluginFileTreeDropTarget | undefined;
     checkboxes?: boolean;
     onselection?: (paths?: ReadonlySet<string>) => void;
     onselect: (entry: VaultEntry) => void;
+    onfolder?: (path: string) => void;
     oncontextmenu?: (event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) => void;
     onrootmenu?: (event: MouseEvent) => void;
-    onfolder?: (path: string) => void;
     onmove?: (entry: VaultEntry, folder: string) => void;
     onreorder?: (source: string, target: string, after: boolean) => void;
   } = $props();
@@ -116,9 +118,24 @@
     return batches;
   }
 
+  function gitChangeLabel({ staged, unstaged }: GitFileChange) {
+    const labels = {
+      A: t('Added'), D: t('Deleted'), M: t('Modified'), '?': t('Untracked'), U: t('Conflicted'),
+    };
+    if (unstaged === 'U' || (unstaged === '?' && !staged)) return labels[unstaged];
+    if (staged && unstaged) return t('Staged: {staged}; working tree: {unstaged}', { staged: labels[staged], unstaged: labels[unstaged] });
+    if (staged) return t('Staged: {change}', { change: labels[staged] });
+    return unstaged ? t('Working tree: {change}', { change: labels[unstaged] }) : '';
+  }
+
   function toggleFolder(path: string) {
     if (expanded.has(path)) expanded.delete(path);
     else expanded.add(path);
+  }
+
+  function browseFolder(path: string) {
+    toggleFolder(path);
+    onfolder?.(path);
   }
 
   onDestroy(() => clearTimeout(folderNoteClick));
@@ -133,11 +150,6 @@
 
   function clickRow(event: MouseEvent, path: string, open: () => void) {
     const additive = event.ctrlKey || event.metaKey;
-  function browseFolder(path: string) {
-    toggleFolder(path);
-    onfolder?.(path);
-  }
-
     if (onselection && event.shiftKey) {
       const visible = [...tree.querySelectorAll<HTMLElement>('[data-tree-path]')].map((row) => row.dataset.treePath!);
       const end = visible.indexOf(path);
@@ -261,6 +273,15 @@
   <span>{fileName(path)}</span>
   {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label={t('Hidden folder')} />{/if}
   {@render rowBadges(path)}
+  {#if notePath && reveal.target !== notePath}{@render gitBadge(notePath)}{/if}
+{/snippet}
+
+{#snippet gitBadge(path: string)}
+  {@const change = gitChanges?.get(path)}
+  {#if change}
+    {@const label = gitChangeLabel(change)}
+    <span class="tree-plugin-badge accent" role="img" aria-label={label} title={label}>{change.staged}{change.unstaged}</span>
+  {/if}
 {/snippet}
 
 {#snippet rowBadges(path: string, availableOffline?: boolean)}
@@ -270,6 +291,7 @@
   {#each badges?.get(path) ?? [] as badge}
     <span class="tree-plugin-badge" class:accent={badge.tone === 'accent'} title={badge.tooltip}>{badge.text}</span>
   {/each}
+  {@render gitBadge(path)}
   {#if dropPlugin?.path === path}
     <span class="tree-plugin-badge accent" title={dropPlugin.label}>{dropPlugin.label}</span>
   {/if}

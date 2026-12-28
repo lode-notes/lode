@@ -263,6 +263,8 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       let resumeEmbeddings;
       let failEmbeddings = false;
       const embeddedPassages = [];
+      let systemPdfOpens = 0;
+      const loosePdfPath = 'C:/Outside/Loose guide.pdf';
       const write = (name, value) => files.set(name, { bytes: typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value),
         mtime: new Date(Date.UTC(2026, 0, 1) + (++timestamp * 1000)).toISOString() });
       write('Home.md', '# Home');
@@ -284,7 +286,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         return { isFile: Boolean(file), isDirectory: !file, isSymlink: false, size: file?.bytes.length ?? 0,
           mtime: file?.mtime, birthtime: '2026-01-01T00:00:00Z' };
       };
-      window.fixture = { write, ocrCalls: () => ocr, embeddedPassages: () => embeddedPassages,
+      window.fixture = { write, ocrCalls: () => ocr, embeddedPassages: () => embeddedPassages, systemPdfOpens: () => systemPdfOpens,
         resumeEmbeddings: () => resumeEmbeddings(), failEmbeddings: () => { failEmbeddings = true; },
         saveFiles: () => sessionStorage.setItem('search-fixture-files',
           JSON.stringify([...files].map(([name, file]) => [name, { ...file, bytes: [...file.bytes] }]))) };
@@ -298,6 +300,14 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
           switch (command) {
             case 'select_project_folder': return args.recent ?? root;
             case 'plugin:dialog|open': return args.options.multiple ? [root] : library;
+            case 'loose_file':
+              if (args.request.action === 'pick') return { path: loosePdfPath, name: 'Loose guide.pdf', kind: 'pdf' };
+              if (args.request.action === 'openDefault') systemPdfOpens++;
+              return null;
+            case 'read_loose_pdf':
+              if (path !== loosePdfPath) throw new Error('Unexpected loose PDF path');
+              return pdf;
+            case 'open_pdf_attachment': systemPdfOpens++; return null;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|read_dir': return [...directories, ...[...files.keys()].map((name) => name.startsWith('C:/') ? name : root + '/' + name)]
@@ -358,6 +368,32 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     await page.locator('.cm-content').filter({ hasText: 'Home' }).first().waitFor();
     const firstPage = page.locator('canvas[aria-label="PDF page 1"]');
     const files = page.getByRole('navigation', { name: 'Project files' });
+    const openLoosePdf = async () => {
+      await page.getByRole('button', { name: 'Open project', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open file…', exact: true }).click();
+    };
+    await openLoosePdf();
+    const loosePdf = page.getByRole('dialog', { name: 'Loose guide.pdf' });
+    await loosePdf.locator('canvas[aria-label="PDF page 1"]').waitFor();
+    await loosePdf.getByRole('button', { name: 'Next page' }).click();
+    await loosePdf.locator('canvas[aria-label="PDF page 2"]').waitFor();
+    assert.equal(await loosePdf.getByRole('button', { name: 'Copy highlight' }).count(), 0);
+    await loosePdf.getByRole('button', { name: 'Close', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const viewer = page.getByRole('combobox', { name: 'PDF viewer', exact: true });
+    assert.equal(await viewer.inputValue(), 'lode');
+    await viewer.selectOption('system');
+    await viewer.press('Escape');
+    await files.getByRole('button', { name: 'Guide.pdf', exact: true }).click();
+    await page.waitForFunction(() => window.fixture.systemPdfOpens() === 1);
+    assert.equal(await firstPage.count(), 0);
+    await openLoosePdf();
+    await page.waitForFunction(() => window.fixture.systemPdfOpens() === 2);
+    assert.equal(await loosePdf.count(), 0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await viewer.selectOption('lode');
+    await viewer.press('Escape');
     await files.getByRole('button', { name: 'Guide.pdf', exact: true }).click();
     await firstPage.waitFor();
     await page.getByRole('tab', { name: /Home/ }).click();

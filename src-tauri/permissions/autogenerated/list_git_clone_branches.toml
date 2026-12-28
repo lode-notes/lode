@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-git-clone-branches"
+description = "Enables the list_git_clone_branches command without any pre-configured scope."
+commands.allow = ["list_git_clone_branches"]
+
+[[permission]]
+identifier = "deny-list-git-clone-branches"
+description = "Denies the list_git_clone_branches command without any pre-configured scope."
+commands.deny = ["list_git_clone_branches"]

@@ -13,6 +13,21 @@ Install **Project Publish** from **Settings → Official plugins** and enable it
 
 Run **Open Publish preview for current note** to prepare the export review with the focused Markdown note selected. Review the note and referenced files before choosing whether to export.
 
+## Publish translations
+
+In Project Publish settings, set **Default publishing language** to a language tag such as `en`. In each translated Markdown file, add the same `publish-translation` ID and set its `publish-language` tag. For example:
+
+```yaml
+---
+publish-translation: getting-started
+publish-language: fr
+---
+```
+
+Notes without `publish-language` use the default language. Select all the versions you want to publish. Readers can switch between published translations of the same note, and each language has its own URLs. When a linked note is unavailable in the reader’s language, links use its default-language version if published. You can hide the switcher in plugin settings.
+
+Leave **Default publishing language** blank to keep existing single-language URLs. See the [Project Publish plugin guide](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish#publish-translations) for details and how to keep old URLs working.
+
 ## Preview the site while editing
 
 On desktop, select your notes and choose **Review export → Open live preview in browser**. The preview uses the reviewed title, selection, and image setting. Edit any selected note in Lode and the browser refreshes the page you’re viewing. You can follow links and try search as you edit.

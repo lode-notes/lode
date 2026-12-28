@@ -87,15 +87,20 @@ export function pluginNoteMetadata(source: string) {
   return { tags, aliases, headings, properties, propertyError: error || undefined };
 }
 
-export async function pluginMetadataPositions(source: string, path: string, resolver: LinkResolver): Promise<PluginNoteMetadata['positions']> {
+export async function pluginLinkPositions(source: string, path: string, resolver: LinkResolver) {
   const { noteLinkRanges } = await import('./note-links');
+  return noteLinkRanges(source).map(({ from, to, link: { target, wiki }, embed, label }) =>
+    ({ from, to, target, wiki, label, embed, destination: pluginLinkDestination(resolver, path, target, wiki) }));
+}
+
+export async function pluginMetadataPositions(source: string, path: string, resolver: LinkResolver): Promise<PluginNoteMetadata['positions']> {
   const header = frontmatter(source);
   const headings = noteHeadings(source).map(({ from, end, title, level }) => ({ from, to: end, title, level }));
   const blocks = noteBlockRanges(source).sort((a, b) => a.from - b.from);
   const links: PluginNoteMetadata['positions']['links'][number][] = [];
   const embeds: typeof links = [];
-  for (const { from, to, link: { target, wiki }, embed, label } of noteLinkRanges(source)) {
-    (embed ? embeds : links).push({ from, to, target, wiki, label, destination: pluginLinkDestination(resolver, path, target, wiki) });
+  for (const { embed, ...link } of await pluginLinkPositions(source, path, resolver)) {
+    (embed ? embeds : links).push(link);
   }
   return { frontmatter: header ? { from: 0, to: header.end } : null, headings, blocks, links, embeds };
 }

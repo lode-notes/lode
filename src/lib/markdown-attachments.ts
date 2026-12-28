@@ -1,5 +1,7 @@
 import { mediaKind } from './attachments';
-import { fileName, isMarkdown } from './paths';
+import { mediaTimeDestination, seekMedia } from './media-time';
+import { mediaTimeCopy } from './media-time-copy';
+import { fileName, isMarkdown, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import { imageType } from './vault';
 import type { DesktopVault } from './vault';
@@ -44,6 +46,7 @@ export class MarkdownAttachments {
           element.replaceChildren(image);
         });
       } else if (media && (embed || (element.parentElement?.tagName === 'P' && element.parentElement.childNodes.length === 1))) {
+        const destination = mediaTimeDestination(linkFragment(target));
         this.rendered.add(element);
         if (!this.media.has(path)) this.media.set(path, vault.media(path).catch(() => ''));
         const container = document.createElement('span');
@@ -74,11 +77,13 @@ export class MarkdownAttachments {
           if (player instanceof HTMLVideoElement) player.playsInline = true;
           player.addEventListener('loadedmetadata', () => {
             if (player instanceof HTMLVideoElement) player.classList.toggle('audio-only', player.videoWidth === 0);
+            seekMedia(player, destination?.seconds);
             onLoaded?.();
           }, { once: true });
           player.addEventListener('error', unavailable, { once: true });
           player.src = url;
           container.append(player);
+          mediaTimeCopy(player, path);
           onLoaded?.();
         });
       }

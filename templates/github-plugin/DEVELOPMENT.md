@@ -665,7 +665,7 @@ Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned 
 
 ### Render hooks and cleanup
 
-`api.notes?.watchIndex(listener)` receives indexed Markdown and the list of project notes after changes. Use `api.notes.openAt(path, range)` to open a note at a UTF-16 range, optionally with an anchor for shifted text. The note reads and index require `vault:read`. Creating and updating notes use `vault:write` and `vault:modify`, respectively. Updates use the same original-text conflict check as sandboxed writes. `api.journal?.open(kind, date)` opens the project’s configured daily or weekly note.
+`api.notes?.watchIndex(listener)` receives indexed Markdown and the list of project notes after changes. Where available, `api.notes.links?.(path, source)` resolves links and embeds in supplied Markdown against the current project. Use `api.notes.openAt(path, range)` to open a note at a UTF-16 range, optionally with an anchor for shifted text. The note reads, link inspection, and index require `vault:read`. Creating and updating notes use `vault:write` and `vault:modify`, respectively. Updates use the same original-text conflict check as sandboxed writes. `api.journal?.open(kind, date)` opens the project’s configured daily or weekly note.
 
 `api.notes?.watchTags(listener)` receives project tags and their matching note paths with `vault:read`. `api.markdown.parse?.(source)` returns Lode’s syntax tree and the Markdown body’s UTF-16 offset after frontmatter.
 

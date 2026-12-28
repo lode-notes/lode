@@ -418,6 +418,48 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
   }
 }
 
+test('project media players copy a timestamp link that seeks when followed', { timeout: 90_000 }, () =>
+  withProject(async ({ page }) => {
+    await page.evaluate(() => {
+      // Two seconds of silent 8-bit PCM.
+      const pcm = new Uint8Array(44 + 16_000).fill(128, 44);
+      const view = new DataView(pcm.buffer);
+      for (const [offset, name] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
+        pcm.set(new TextEncoder().encode(name), offset);
+      }
+      for (const [offset, value] of [[4, pcm.length - 8], [16, 16], [24, 8000], [28, 8000], [40, pcm.length - 44]]) {
+        view.setUint32(offset, value, true);
+      }
+      for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(offset, value, true);
+      const media = new Blob([pcm], { type: 'audio/wav' });
+      window.__TAURI_INTERNALS__.convertFileSrc = () => URL.createObjectURL(media);
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async (text) => { window.copiedMediaLink = text; } });
+      window.fixture.write('images/Clip #1.wav', '');
+      window.fixture.write('00 Home.md', '# Home\n\n[Clip](/images/Clip%20%231.wav#t=0.5)\n');
+    });
+    const run = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('combobox').fill('>' + title);
+      await palette.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+      await palette.waitFor({ state: 'hidden' });
+    };
+    await run('Refresh project');
+    await page.locator('.cm-content').filter({ hasText: 'Clip' }).waitFor();
+    await run('Switch to Read');
+    const reading = page.locator('.reading-pane');
+    await reading.getByRole('link', { name: 'Clip', exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.reading-pane audio')?.currentTime === 0.5);
+    await reading.getByRole('button', { name: 'Copy link at current time', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.copiedMediaLink), '[Clip #1.wav · 0:00.500](/images/Clip%20%231.wav#t=0.5)');
+    await reading.getByRole('link', { name: 'Clip', exact: true }).click();
+    const attachment = page.locator('.attachment-pane');
+    await page.waitForFunction(() => document.querySelector('.attachment-pane audio')?.currentTime === 0.5);
+    await attachment.locator('audio').evaluate((player) => { player.currentTime = 1.125; });
+    await attachment.getByRole('button', { name: 'Copy link at current time', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.copiedMediaLink), '[Clip #1.wav · 0:01.125](/images/Clip%20%231.wav#t=1.125)');
+  }));
+
 test('note covers pick an image, preview and save the crop, and remove it from Reading view', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => window.fixture.write('images/cover.svg',
@@ -486,6 +528,63 @@ test('relationship graph arranges notes, connects a reference, and creates a lin
     assert.match(await read('New child.md'), /up.*\[00 Home\]\(00%20Home\.md\)/u);
     await page.getByRole('button', { name: 'Show relationship list' }).click();
     await graph.waitFor({ state: 'hidden' });
+  }));
+
+test('pasted images can be previewed, cancelled, and named before saving', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const note = '00 Home.md';
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    const dialog = page.getByRole('dialog', { name: 'Name pasted image' });
+    const name = dialog.getByRole('textbox', { name: 'File name (.png)' });
+    const pasteImage = async (filename) => {
+      await editor.press('Control+End');
+      await editor.evaluate((element, filename) => {
+        const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=');
+        const file = new File([Uint8Array.from(png, (char) => char.charCodeAt(0))], filename, { type: 'image/png' });
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(file);
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      }, filename);
+    };
+
+    await pasteImage('Immediate.png');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('![Immediate.png](Immediate.png)'));
+    assert.notEqual(await read('Immediate.png'), null);
+    assert.equal(await dialog.count(), 0);
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const sections = page.getByRole('navigation', { name: 'Settings sections' });
+    await sections.getByRole('button', { name: 'Editor', exact: true }).click();
+    await page.getByRole('switch', { name: 'Name pasted images before saving' }).click();
+    await sections.getByRole('button', { name: 'Project files', exact: true }).click();
+    await page.getByLabel('Save new attachments').selectOption('subfolder');
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+
+    const original = await read(note);
+    await pasteImage('image.png');
+    await dialog.getByText('Save to: Attachments', { exact: true }).waitFor();
+    await dialog.getByText('File size: 68 byte', { exact: true }).waitFor();
+    const preview = dialog.getByRole('img', { name: 'Pasted image preview' });
+    assert.equal(await preview.evaluate(async (img) => { await img.decode(); return img.naturalWidth; }), 1);
+    assert.match(await name.inputValue(), /^Screenshot /u);
+    await name.fill('Cancelled');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await read('Attachments/Cancelled.png'), null);
+    assert.equal(await read(note), original);
+
+    await page.evaluate(() => {
+      window.fixture.mkdir('Attachments');
+      window.fixture.write('Attachments/Meeting notes.png', 'existing');
+    });
+    await pasteImage('image.png');
+    await name.fill('../bad');
+    assert.equal(await dialog.getByRole('button', { name: 'Save image' }).isEnabled(), false);
+    await name.fill('Meeting notes');
+    await name.press('Enter');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('Attachments/Meeting%20notes%20%282%29.png'));
+    assert.equal(await read('Attachments/Meeting notes.png'), 'existing');
+    assert.notEqual(await read('Attachments/Meeting notes (2).png'), null);
   }));
 
 test('new attachments use per-note folders until the setting is switched off', { timeout: 90_000 }, () =>

@@ -31,8 +31,8 @@ pub(in crate::lode_sync::windows_beta::project) fn list_attachments(
 ) -> Result<Value> {
     active(binding)?;
     folder_service_check(&root)?;
-    let worker = Worker::open(root, &journal_dir(path, binding), binding.project)
-        .map_err(local_error)?;
+    let worker =
+        Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)?;
     attachment_list(&worker, binding, key)
 }
 
@@ -63,6 +63,27 @@ fn attachment_list(worker: &Worker, binding: &Binding, key: &crypto::Key) -> Res
         .collect::<Vec<_>>()))
 }
 
+pub(in crate::lode_sync::windows_beta::project) fn known_cloud_attachments(
+    root: &Path,
+    path: &Path,
+    binding: &Binding,
+    key: &crypto::Key,
+) -> Result<Vec<String>> {
+    let worker = Worker::open(
+        root.to_owned(),
+        &journal_dir(path, binding),
+        binding.project,
+    )
+    .map_err(local_error)?;
+    let list = attachment_list(&worker, binding, key)?;
+    Ok(list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["path"].as_str().map(str::to_owned))
+        .collect())
+}
+
 pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
     root: PathBuf,
     path: &Path,
@@ -77,8 +98,8 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
     folder_service_check(&root)?;
     let item = Uuid::parse_str(item_id).map_err(|_| "Invalid Lode Sync attachment ID.")?;
     let rev = revision(&json!(requested_revision)).map_err(local_error)?;
-    let mut worker = Worker::open(root, &journal_dir(path, binding), binding.project)
-        .map_err(local_error)?;
+    let mut worker =
+        Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)?;
     let saved = worker
         .journal
         .deferred

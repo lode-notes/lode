@@ -320,4 +320,4 @@ pub(crate) async fn lode_sync_mobile(
 mod windows_beta;
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub(crate) use windows_beta::project::has_project_binding;
+pub(crate) use windows_beta::project::{has_project_binding, known_cloud_attachments};

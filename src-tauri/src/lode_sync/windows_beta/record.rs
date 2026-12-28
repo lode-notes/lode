@@ -7,6 +7,9 @@ use std::{io, path::Path};
 use uuid::Uuid;
 
 pub(super) const MAX_NOTE: usize = 360 * 1024;
+pub(super) use crate::note_save::PROJECT_SETTINGS_PATH;
+pub(super) const PROJECT_SETTINGS_TITLE: &str = "Lode project settings";
+pub(super) const INVALID_PROJECT_SETTINGS: &str = "The .lode file is not a Lode project settings file";
 pub(super) const NOTE_SIZE_LIMIT: &str = "Notes must be 360 KiB (368,640 UTF-8 bytes) or smaller to sync";
 pub(super) const NOTE_ENCODING: &str = "Notes must contain valid UTF-8 text to sync";
 pub(super) const PORTABLE_NAME_ERROR: &str =
@@ -102,6 +105,7 @@ impl Record {
                 if bytes.len() > MAX_NOTE || digest(&bytes) != expected {
                     return Err(invalid("Encrypted note size or hash mismatch"));
                 }
+                validate_project_settings(&wire.path, &bytes)?;
                 Some(String::from_utf8(bytes).map_err(io::Error::other)?)
             }
             _ => return Err(invalid("Encrypted record does not match its item type")),
@@ -111,6 +115,13 @@ impl Record {
             text,
         })
     }
+}
+
+pub(super) fn validate_project_settings(path: &str, bytes: &[u8]) -> io::Result<()> {
+    if path == PROJECT_SETTINGS_PATH && !crate::note_save::is_project_settings_file(bytes) {
+        return Err(invalid(INVALID_PROJECT_SETTINGS));
+    }
+    Ok(())
 }
 
 pub(super) fn digest(bytes: &[u8]) -> [u8; 32] {
@@ -126,6 +137,9 @@ pub(super) fn legacy_record_path_ok(path: &str, kind: FileKind) -> bool {
 }
 
 fn extension_ok(path: &str, kind: FileKind) -> bool {
+    if path == PROJECT_SETTINGS_PATH {
+        return kind == FileKind::Note;
+    }
     kind == FileKind::Folder
         || Path::new(path)
             .extension()
@@ -157,6 +171,9 @@ pub(super) fn overlong_component(path: &str) -> Option<&str> {
 // Wire version 1 previously accepted these paths. Filesystem writes still
 // require a portable destination, and the other path checks apply to all rows.
 pub(super) fn legacy_path_ok(path: &str) -> bool {
+    if path == PROJECT_SETTINGS_PATH {
+        return true;
+    }
     !path.is_empty()
         && path.encode_utf16().count() <= 4000
         && path.split('/').all(|part| {

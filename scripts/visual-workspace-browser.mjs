@@ -194,6 +194,61 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
   await close();
 }
 
+export async function checkSessionMap(page, run) {
+  const tree = page.locator('.vault-tree');
+  const open = (path) => tree.locator(`[data-tree-path="${path}.md"]`).click();
+  const selected = (name) => page.getByRole('tab', { name, exact: true, selected: true }).waitFor();
+  const preview = page.getByRole('article', { name: 'Markdown preview' });
+  const map = page.getByRole('dialog', { name: 'Session map', exact: true });
+
+  await open('Starting point');
+  await run('Switch to Read');
+  await open('Cedar');
+  await selected('Cedar');
+  await run('Open session map');
+  await map.getByRole('button', { name: 'Cedar', pressed: true }).waitFor();
+  assert.equal(await map.getByText('Starting point → Cedar', { exact: true }).count(), 0);
+  await map.getByRole('button', { name: 'Close dialog' }).click();
+
+  await open('Starting point');
+  await preview.getByRole('link', { name: 'Cedar', exact: true }).click();
+  await selected('Cedar');
+  await preview.getByRole('link', { name: 'Atlas', exact: true }).click();
+  await selected('Atlas');
+  await open('Starting point');
+  await preview.getByRole('link', { name: 'Follow-up', exact: true }).click();
+  await selected('Calendar follow-up');
+  for (const title of ['Atlas', 'Cedar', 'Starting point']) {
+    await page.getByRole('button', { name: `Close tab: ${title}`, exact: true }).click();
+  }
+  await run('Open session map');
+  await map.getByText('Starting point → Calendar follow-up', { exact: true }).waitFor();
+  await map.getByRole('button', { name: 'Atlas', exact: true }).click();
+  await map.getByText('Starting point → Cedar → Atlas', { exact: true }).waitFor();
+  await map.getByRole('button', { name: 'Reopen branch', exact: true }).click();
+  await map.waitFor({ state: 'hidden' });
+  await selected('Atlas');
+  for (const name of ['Starting point', 'Cedar']) await page.getByRole('tab', { name, exact: true }).waitFor();
+
+  await run('Open project graph');
+  const graph = page.getByRole('dialog', { name: 'Note graph', exact: true });
+  await graph.getByRole('button', { name: 'Open session map', exact: true }).click();
+  await map.getByText('Starting point → Cedar → Atlas', { exact: true }).waitFor();
+  await map.getByRole('button', { name: 'Close dialog' }).click();
+
+  await run('Manage plugins');
+  const plugins = page.getByRole('dialog', { name: 'Official plugins', exact: true });
+  await plugins.getByRole('button', { name: /^Installed/ }).click();
+  await plugins.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Visual Workspace/ }).click();
+  await plugins.getByRole('checkbox', { name: 'Grant permission to read, search, and open notes' }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('lode.community-plugin-grants.v1') ?? '[]')
+    .some(({ id, permissions }) => id === 'lode-tools.visual-workspace' && !permissions.includes('vault:read')));
+  await plugins.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open session map');
+  assert.equal(await page.getByRole('option').filter({ hasText: 'Open session map' }).count(), 0);
+}
+
 export async function checkCanvasPng(page) {
   const pane = page.locator('.document-pane[data-active]');
   const button = pane.getByRole('button', { name: 'Export PNG', exact: true });

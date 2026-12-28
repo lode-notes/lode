@@ -1,4 +1,4 @@
-use super::super::record::{path_ok, FileKind};
+use super::super::record::{path_ok, FileKind, PROJECT_SETTINGS_PATH};
 use super::*;
 use std::collections::{BTreeSet, HashMap};
 use worker::vault::{self, Identity};
@@ -65,6 +65,7 @@ pub(super) fn remember(root: &Path, binding: &mut Binding) -> Result<()> {
         .selection
         .excluded_notes
         .iter()
+        .filter(|path| path.as_str() != PROJECT_SETTINGS_PATH)
         .map(|path| {
             vault::note_identity(root, path)
                 .map(|identity| (path.clone(), identity))
@@ -102,6 +103,7 @@ pub(super) fn refresh(
         .selection
         .excluded_notes
         .iter()
+        .filter(|name| name.as_str() != PROJECT_SETTINGS_PATH)
         .map(|name| {
             let prior = binding.excluded_note_ids.get(name).copied();
             (name, prior, observe(name))
@@ -122,6 +124,11 @@ pub(super) fn refresh(
 
     let mut paths = BTreeSet::new();
     let mut identities = BTreeMap::new();
+    // Project settings are reserved at a single path. Removing or replacing
+    // them does not mean a private note may have moved to a new upload path.
+    if binding.selection.excluded_notes.iter().any(|name| name == PROJECT_SETTINGS_PATH) {
+        paths.insert(PROJECT_SETTINGS_PATH.to_owned());
+    }
     let mut missing_exclusion = false;
     for (name, prior, observed) in current {
         let mut located = false;

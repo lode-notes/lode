@@ -729,6 +729,7 @@ export class Workspace {
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
   readonly searchCorpusSnapshot = $derived.by(() => [...this.searchDocuments(true)]);
   readonly baseRevisions = new SvelteMap<string, number>();
+  readonly attachmentRevisions = new SvelteMap<string, number>();
   blockEmbedRevision = $state(0);
 
   readonly documents = new SvelteMap<string, NoteDocument>(
@@ -1053,6 +1054,7 @@ export class Workspace {
       this.fileMetadata.clear();
       this.recheckingIndex = false;
       this.baseRevisions.clear();
+      this.attachmentRevisions.clear();
       const document = requestedPath ? (isMarkdown(requestedPath) ? await this.readDocument(requestedPath) : undefined) : await this.openFirstNote(preferredNote);
       if (document) this.documents.set(document.active, document);
       this.startIndex(vault, skippedFolders);
@@ -2853,6 +2855,7 @@ export class Workspace {
       await stream.finish();
       this.addImportedFile(stream.path, vault);
       if (stream.replacing) {
+        this.attachmentRevisions.set(stream.path, (this.attachmentRevisions.get(stream.path) ?? 0) + 1);
         this.forgetFileMetadata(stream.path);
         this.onPluginFileChange?.(vault, { operation: 'modify', path: stream.path, kind: 'attachment' });
         this.attachmentIndex.delete(stream.path);

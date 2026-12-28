@@ -50,6 +50,7 @@
 </script>
 
 <div class="layout-settings">
+  <h3>{t('Note recovery copies')}</h3>
   <div class="layout-controls">
     <label>{t('Keep snapshots for (days)')}<input id="settings-snapshot-retention" type="number" min="0" step="1"
       value={settings.retentionDays} onchange={(event) => setRetention(event.currentTarget)} /></label>

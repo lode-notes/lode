@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-project-git-badges"
+description = "Enables the project_git_badges command without any pre-configured scope."
+commands.allow = ["project_git_badges"]
+
+[[permission]]
+identifier = "deny-project-git-badges"
+description = "Denies the project_git_badges command without any pre-configured scope."
+commands.deny = ["project_git_badges"]

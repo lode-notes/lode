@@ -37,7 +37,17 @@ The schedule starts with the first saved change while the project is open. Draft
 
 Under **Settings → Backups → Keep snapshots for (days)**, you can also set an age limit. The default, **0**, means no age limit. A positive number of days permanently removes older local per-note snapshots, including automatic copies and saved versions from external edits. Lode checks the open project when you change the setting, open the project or File Recovery, and during its regular backup checks. Copy limits still apply to automatic backups. The age limit leaves unsaved drafts, Trash, project ZIPs, and Lode Sync history intact.
 
-For attachments or disk failure, keep a [separate copy of the project folder](../start/projects.md#back-up-notes-and-preferences-separately).
+## Back up a project as dated ZIPs
+
+On desktop, open the project and go to **Settings → Backups → Project ZIP backups → Choose backup folder**. Pick a folder on a separate drive or a mounted network share on another machine to protect against disk loss. The first backup starts immediately. By default, Lode makes a ZIP daily and keeps the last seven verified copies at that destination. Changing destinations leaves copies at the old destination in place.
+
+ZIPs contain saved notes and attachments on this device, including files Git has never committed. They exclude Git history and some system and temporary files. For attachments only stored in Lode Sync, use **Download the current cloud copy**. Project ZIPs are ordinary, unencrypted ZIPs. The archive limits are 1 GiB unpacked and 20,000 files and folders.
+
+Turn off **Include attachments** to save only Markdown notes (`.md` files) in future ZIPs, including when using **Back up now**. Notes-only and full ZIPs share the same copy limit. Notes-only backups leave out linked images, PDFs, and other non-Markdown files.
+
+Lode runs backups while the desktop app is running, including in the tray. After a missed schedule it makes one catch-up ZIP with the current date and time. The Backups page shows the last verified copy, missed runs, and destination errors. A failed run keeps the previous copies; reconnect the destination and let Lode retry, or choose **Back up now**.
+
+To recover, choose **Restore from ZIP** in Backups, or preview a ZIP from **Browse verified ZIPs**. Review its paths and choose **Restore to a new folder**. You can do this on a fresh installation without opening the original project. On Android and iPhone, use **Projects** to export a ZIP manually or choose **Import ZIP** to preview and restore one into a new local project. Mobile imports accept ZIP files up to 512 MiB before unpacking.
 
 ## Copy project backups off-device with rclone
 

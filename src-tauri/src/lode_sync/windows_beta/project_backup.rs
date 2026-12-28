@@ -7,10 +7,12 @@ use super::{
     record::{path_key, relative_path_ok, FileKind, Record},
     Api, ApiError, Session, STATE,
 };
+#[cfg(desktop)]
+use crate::project_archive::publish_new as publish_folder;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(desktop)]
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -155,7 +157,9 @@ impl Layout {
         if self.path_ok(&path) && self.occupied.insert(path_key(&path)) {
             return Ok(path);
         }
-        let (stem, extension) = if item.is_some() {
+        let (stem, extension) = if path == super::record::PROJECT_SETTINGS_PATH {
+            (super::record::PROJECT_SETTINGS_TITLE, ".md".into())
+        } else if item.is_some() {
             name.rsplit_once('.')
                 .map_or((name, String::new()), |(stem, ext)| {
                     (stem, format!(".{ext}"))
@@ -500,24 +504,6 @@ pub(super) async fn recover(
     write_folder(api, session, key, project, backup_id, staging.path()).await?;
     publish_folder(staging.path(), &root).map_err(file_error)?;
     Ok(json!({ "root": root }))
-}
-
-#[cfg(all(desktop, unix))]
-fn publish_folder(from: &Path, to: &Path) -> io::Result<()> {
-    use rustix::fs::{renameat_with, RenameFlags, CWD};
-    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?;
-    Ok(())
-}
-
-#[cfg(all(desktop, windows))]
-fn publish_folder(from: &Path, to: &Path) -> io::Result<()> {
-    use windows::{
-        core::HSTRING,
-        Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH},
-    };
-    let from = HSTRING::from(from.as_os_str());
-    let to = HSTRING::from(to.as_os_str());
-    unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.map_err(io::Error::other)
 }
 
 #[cfg(test)]

@@ -58,16 +58,16 @@ export default defineConfig({
           'notes/properties-and-bases', 'notes/attachments', 'notes/file-recovery',
         ] },
         { label: 'Import and share', items: [
-          'import-export/web-clipper', 'import-export/paste', 'import-export/pdf-and-ocr',
+          'import-export/migrate-notes', 'import-export/web-clipper', 'import-export/paste', 'import-export/pdf-and-ocr',
           'import-export/export', 'import-export/publish',
         ] },
         { label: 'Workflows', collapsed: true, items: [
-          'workflows/tasks', 'workflows/visual-workspace', 'workflows/flashcards',
+          'workflows/tasks', 'workflows/visual-workspace', 'workflows/flashcards', 'workflows/audio-transcription',
           'workflows/import-inbox', 'workflows/reading-highlights', 'workflows/charts', 'workflows/git',
         ] },
         { label: 'Settings and help', collapsed: true, items: [
           'settings/general', 'settings/appearance-and-layout', 'settings/keyboard-shortcuts', 'settings/plugins', 'plugins', 'settings/build-a-plugin',
-          'settings/plugin-compatibility', 'settings/migrate-obsidian-plugin', 'settings/sync',
+          'settings/plugin-compatibility', 'settings/migrate-obsidian-plugin', 'settings/sync', 'settings/self-hosted-sync',
         ] },
       ],
     }),

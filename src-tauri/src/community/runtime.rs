@@ -597,16 +597,30 @@ pub fn community_reply(
     Ok(())
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RunDiagnostics {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activation_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_ms: Option<f64>,
+    memory_bytes: i64,
+    elapsed_ms: f64,
+}
+
 #[tauri::command]
 pub async fn community_run(
     app: AppHandle,
     window: tauri::Window,
+    webview: tauri::Webview,
     id: String,
     sha256: String,
     invocation: Invocation,
     requests: Channel<Request>,
     session: Option<String>,
+    diagnostics: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<Option<Output>> {
+    let diagnostics = diagnostics.map(|id| id.channel_on(webview));
     let root = root(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Community>();
@@ -819,6 +833,7 @@ pub async fn community_run(
                 &values,
                 stop,
                 bridge,
+                diagnostics,
             );
             let mut guests = runner.guests.lock().map_err(error)?;
             if let Some(guest) = guests.get_mut(&key).filter(|guest| guest.token == token) {
@@ -837,12 +852,13 @@ pub async fn community_run(
             }
             result
         } else {
-            execute(
+            Sandbox::new()?.run(
                 &bundle.code,
                 &invocation,
                 &values,
                 stop,
                 bridge,
+                diagnostics,
             )
         }?;
         if let (Some(Output::Panel(view)), Invocation::Panel { panel, .. }) = (&result, &invocation)
@@ -1218,6 +1234,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
     }
 }
 
+#[cfg(test)]
 fn execute(
     code: &str,
     invocation: &Invocation,
@@ -1225,7 +1242,39 @@ fn execute(
     stop: Arc<dyn Fn() -> bool + Send + Sync>,
     bridge: impl FnMut(String, String) -> String + 'static,
 ) -> Result<Option<Output>> {
-    Sandbox::new()?.run(code, invocation, values, stop, bridge)
+    Sandbox::new()?.run(code, invocation, values, stop, bridge, None)
+}
+
+#[cfg(windows)]
+fn thread_cpu_ms() -> Option<f64> {
+    use windows::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentThread, GetThreadTimes},
+    };
+    let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    // The pseudo-handle belongs to this thread; the four outputs are writable for the duration of the call.
+    unsafe {
+        GetThreadTimes(GetCurrentThread(), &mut creation, &mut exit, &mut kernel, &mut user).ok()?;
+    }
+    let ticks = |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    Some((ticks(kernel) + ticks(user)) as f64 / 10_000.0)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios"))]
+fn thread_cpu_ms() -> Option<f64> {
+    let usage = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    Some(usage.tv_sec as f64 * 1_000.0 + usage.tv_nsec as f64 / 1_000_000.0)
+}
+
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+)))]
+fn thread_cpu_ms() -> Option<f64> {
+    None
 }
 
 struct Sandbox {
@@ -1254,7 +1303,11 @@ impl Sandbox {
         values: &settings::Values,
         stop: Arc<dyn Fn() -> bool + Send + Sync>,
         bridge: impl FnMut(String, String) -> String + 'static,
+        diagnostics: Option<Channel<RunDiagnostics>>,
     ) -> Result<Option<Output>> {
+        let started = diagnostics.as_ref().map(|_| Instant::now());
+        let cpu_started = started.and_then(|_| thread_cpu_ms());
+        let mut activation_ms = None;
         // A persistent guest can retain a previous hook context. Revoke its native
         // closure even if a job throws or returns before awaiting all its work.
         let bridge = std::rc::Rc::new(std::cell::RefCell::new(Some(bridge)));
@@ -1267,6 +1320,7 @@ impl Sandbox {
             invocation,
             values,
             stop,
+            started.map(|_| &mut activation_ms),
             move |operation, args| {
                 request.borrow_mut().as_mut().map_or_else(
                     || reject("This plugin hook has ended."),
@@ -1279,6 +1333,19 @@ impl Sandbox {
         if result.is_ok() {
             self.loaded = true;
         }
+        if let (Some(diagnostics), Some(started)) = (diagnostics, started) {
+            let cpu_ms = cpu_started
+                .zip(thread_cpu_ms())
+                .map(|(start, end)| (end - start).max(0.0));
+            let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
+            let memory_bytes = self.runtime.memory_usage().memory_used_size;
+            let _ = diagnostics.send(RunDiagnostics {
+                activation_ms,
+                cpu_ms,
+                memory_bytes,
+                elapsed_ms,
+            });
+        }
         result
     }
 
@@ -1288,6 +1355,7 @@ impl Sandbox {
         invocation: &Invocation,
         values: &settings::Values,
         stop: Arc<dyn Fn() -> bool + Send + Sync>,
+        activation_ms: Option<&mut Option<f64>>,
         bridge: impl FnMut(String, String) -> String + 'static,
     ) -> Result<Option<Output>> {
         self.context.with(|ctx| {
@@ -1314,7 +1382,12 @@ impl Sandbox {
                 let bridge = Function::new(ctx.clone(), MutFn::new(bridge))?;
                 let execute: Function = prepare.call((bridge, invocation_json))?;
                 if !self.loaded {
-                    ctx.eval::<(), _>(code)?;
+                    let started = activation_ms.as_ref().map(|_| Instant::now());
+                    let result = ctx.eval::<(), _>(code);
+                    if let (Some(activation), Some(started)) = (activation_ms, started) {
+                        *activation = Some(started.elapsed().as_secs_f64() * 1_000.0);
+                    }
+                    result?;
                 }
                 let job: Promise = execute.call(())?;
                 if invocation.no_output() {
@@ -1589,6 +1662,7 @@ mod tests {
                 &settings,
                 Arc::new(|| false),
                 |_, _| panic!("unexpected bridge call"),
+                None,
             )
             .unwrap();
         guest
@@ -1604,6 +1678,7 @@ mod tests {
                     assert_eq!(args, r#"["info","tick"]"#);
                     json!({"ok": true}).to_string()
                 },
+                None,
             )
             .unwrap();
     }

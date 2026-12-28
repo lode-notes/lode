@@ -11,8 +11,16 @@ export function listMobileProjects() {
   return invoke<string[]>('mobile_projects', { action: { type: 'list' } });
 }
 
-export function mobileProject(type: 'create' | 'open' | 'import' | 'export', name: string) {
+export function mobileProject(type: 'create' | 'open' | 'import' | 'export' | 'restore_zip', name: string) {
   return invoke<string | null>('mobile_projects', { action: { type, name } });
+}
+
+export function previewMobileProjectZip() {
+  return invoke<{ paths: string[] } | null>('mobile_projects', { action: { type: 'preview_zip' } });
+}
+
+export function closeMobileProjectZipPreview() {
+  return invoke<null>('mobile_projects', { action: { type: 'close_zip_preview' } });
 }
 
 type MobileExport = { type: 'text'; name: string; text: string }

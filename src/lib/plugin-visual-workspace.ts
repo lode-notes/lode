@@ -42,9 +42,11 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
   check: (permission: PluginPermission) => void, dispose: (cleanup: PluginCleanup) => PluginCleanup,
   appearance: () => GraphAppearance, refresh: () => Promise<void>,
   openFile: (path: string) => Promise<boolean>, openTag: (tag: string) => void,
-  bookmarkGraph: (graph: GraphBookmark) => void) {
+  bookmarkGraph: (graph: GraphBookmark) => void,
+  onNoteLink: (listen: (from: string, to: string) => void) => PluginCleanup) {
   return {
     supportsUnresolvedLinks: true,
+    onNoteLink,
     watchGraph: (listen: (snapshot: GraphIndex) => void) => watch(() => {
       const indexing = model.indexing;
       const paths = indexing ? [] : model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
