@@ -152,7 +152,7 @@
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
   import { bookmarkId, bookmarkLabel, bookmarksStorageKey, importObsidianBookmarks, loadBookmarks, maxObsidianBookmarksBytes, moveBookmarkEntry, normalizeBookmarks, obsidianBookmarksPath, saveBookmarks } from './lib/bookmarks';
-  import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
+  import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup, BookmarkTarget, SearchBookmark } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, LayoutPreset, NoteView, Panel, ReadingWidth } from './lib/layout';
@@ -211,7 +211,7 @@
   import type { ProjectSearchHit } from './lib/all-projects-search';
   import type { TextReplacement } from './lib/find-replace';
   import { VaultSearchClient } from './lib/search-client';
-  import { literalPattern, quoteSearchTerm } from './lib/search-query';
+  import { literalPattern, mayReferenceSavedSearch, quoteSearchTerm } from './lib/search-query';
   import type { SearchEmbedContext, SearchTab } from './lib/search-embed';
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
@@ -365,6 +365,8 @@
     corpus: () => model.searchCorpusSnapshot,
     indexAttachments: () => { attachmentSearchProject = model.vault; },
     excludedFolders: () => treePreferences.hidden,
+    savedSearches: () => savedProjectSearches,
+    notes: () => model.notes,
     open: (path, match) => openSearchResult(path, match, pane),
     showSearch: (query) => { vaultSearchMatchCase = false; void showVaultSearch(query); },
     openTab: (query, blocks, origin) => { void openSearchTab({ query, blocks, origin, matchCase: false }, pane); },
@@ -1646,6 +1648,9 @@
   const existingWorkspace = $derived(vaultWorkspaces.find(({ name }) => name.toLowerCase() === workspaceName.trim().toLowerCase()));
   const projectBookmarks = $derived(bookmarks.filter((bookmark) => bookmark.vault === vaultKey));
   const currentBookmarks = $derived(projectBookmarks.filter((bookmark): bookmark is Bookmark => bookmark.kind !== 'group'));
+  const savedProjectSearches = $derived(currentBookmarks.flatMap((bookmark) =>
+    bookmark.kind === 'search' && bookmark.mode === 'vault' && bookmark.name
+      ? [{ name: bookmark.name, query: bookmark.query, matchCase: Boolean(bookmark.matchCase) }] : []));
   const previewFolder = $derived(previewOpen && visibleTree.some(({ path, kind }) => kind === 'folder' && path === folderPreview?.path)
     ? folderPreview!.path : '');
   const bookmarkIds = $derived(new Set(currentBookmarks.map(bookmarkId)));
@@ -1931,6 +1936,11 @@
 
   function toggleActiveBookmark() {
     if (activeItem) toggleBookmark({ kind: 'file', path: activeItem });
+  }
+
+  function updateSearchBookmark(previous: SearchBookmark, next: SearchBookmark) {
+    bookmarks = bookmarks.map((entry) => entry === previous ? next : entry);
+    saveBookmarks(bookmarks);
   }
 
   function updateBookmarkGroup(title: string, group?: BookmarkGroup) {
@@ -7472,6 +7482,7 @@
     return openNoteFeed(query, mode !== 'vault' ? paletteNotes(query).map(({ id }) => id) : async (signal) => {
       const { paths } = await searchClient.run(model.searchCorpus, {
         query, matchCase: Boolean(matchCase), sort: 'relevance', excludedFolders: treePreferences.hidden, offset: 0, limit: 1,
+        savedSearches: mayReferenceSavedSearch(query) ? savedProjectSearches : undefined,
       }, signal);
       return paths.filter(isMarkdown);
     });
@@ -9482,7 +9493,7 @@
         <div id="panel-search" class="sidebar-content" role="tabpanel"
           aria-labelledby={explorer ? 'tab-search' : undefined} aria-label={explorer ? undefined : explorerLabels.search} hidden={layout.explorerTab !== 'search'}>
           {#if layout.explorerTab === 'search'}
-            <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
+            <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds} savedSearches={savedProjectSearches}
               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
               onopentab={(query, matchCase) => openSearchTab({ query, matchCase, blocks: false })}
               onopenfeed={openNoteFeed}
@@ -9496,7 +9507,7 @@
               <BookmarksPanel entries={projectBookmarks} disabled={workspaceBusy} onopen={openBookmark}
                 importDisabled={!model.vault || bookmarkImportBusy} onimport={importProjectBookmarks}
                 onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
-                oncontextmenu={bookmarkContextMenu} />
+                oncontextmenu={bookmarkContextMenu} onsearch={updateSearchBookmark} notes={model.notes} savedSearches={savedProjectSearches} />
             {/key}
           {/if}
         </div>

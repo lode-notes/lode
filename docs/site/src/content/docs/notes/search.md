@@ -77,6 +77,21 @@ tag:#work task-todo:invoice
 ```
 ````
 
+## Reuse saved searches and subqueries
+
+In Project Search, bookmark a query. In **Bookmarks**, select **Edit saved search** beside it, enter a name such as **Unread Sources**, and save. You can edit the query and its **Match case** setting in the same form.
+
+| Find | Query |
+| --- | --- |
+| Results from Unread Sources that are under `Research/` | `saved:"Unread Sources" path:Research/` |
+| Notes linking to any result of Unread Sources | `ext:md linksto:saved:"Unread Sources"` |
+| Files linked from any note returned by Unread Sources | `linksfrom:saved:"Unread Sources"` |
+| Notes linking to any file matched by a one-off query | `ext:md linksto:query:(path:Research/ tag:#unread)` |
+
+Type `saved:`, `linksto:`, or `linksfrom:` in Project Search or a search tab to get name or note path suggestions. Use **↑** or **↓** and **Enter** to insert a suggestion. The Project Search **Add filter** menu also inserts `linksto:saved:` for you.
+
+Names are case-insensitive and unique within the current project. The same syntax works in `query` and `query-blocks` fences. A subquery uses the surrounding search's hidden-folder filter; a named search uses its own saved **Match case** setting. Editing the saved query updates dependent searches. If you rename or remove a saved search, update references to its old name. Missing and circular references show an error.
+
 ## Open a search in its own tab
 
 Choose **Open in Search Tab** from Project Search or from a `query` or `query-blocks` block. Opening a Project Search bookmark also opens a tab. Select any result to jump to its source.

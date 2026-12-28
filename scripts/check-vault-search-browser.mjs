@@ -20,7 +20,7 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Search dashboard\n\n' +
         '[[Atlas launch]] · [Guide](Writing/Paste%20to%20Markdown.md) · [[#Search dashboard]] · [[Missing]]\n\n' +
-        '```query\nlinksfrom:"Start here.md" [status:ready] tag:#work\n```\n\n' +
+        '```query\nlinksfrom:query:(file:"Start here.md") [status:ready] tag:#work\n```\n\n' +
         '- [1:23](<https://example.com/lecture.webm#t=83> "Lode caption") Circumpolar constellations\n');
       localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md',
         '---\r\nstatus: Ready\r\ntags: [work/atlas]\r\naliases: [Atlas launch]\r\n---\r\n# Atlas\r\n\r\n- [ ] Confirm NASA launch\r\n\r\n[[Daily notes]]');
@@ -32,7 +32,7 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await embedded.getByRole('button', { name: /Wiki links\.md/ }).waitFor();
     await embedded.getByRole('button', { name: 'Open in Search', exact: true }).click();
     const search = page.getByRole('textbox', { name: 'Search project', exact: true });
-    assert.equal(await search.inputValue(), 'linksfrom:"Start here.md" [status:ready] tag:#work');
+    assert.equal(await search.inputValue(), 'linksfrom:query:(file:"Start here.md") [status:ready] tag:#work');
     const results = page.getByRole('list', { name: 'Search results', exact: true });
     await results.getByRole('button', { name: 'Wiki links.md Writing' }).waitFor();
     await page.getByRole('button', { name: 'Command palette', exact: true }).click();
@@ -75,7 +75,24 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await tabQuery.fill('file:Daily');
     await searchTab.getByRole('button', { name: 'Daily notes.md', exact: true }).waitFor();
     assert.equal(await savedMatch.count(), 0);
+    await page.getByRole('button', { name: 'Edit saved search', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Saved search name' }).fill('Atlas Sources');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await tabQuery.fill('linksto:saved:"Atl');
+    await page.getByRole('list', { name: 'Saved search suggestions' }).getByText('Atlas Sources', { exact: true }).waitFor();
+    await tabQuery.press('ArrowDown');
+    await tabQuery.press('Enter');
+    assert.equal(await tabQuery.inputValue(), 'linksto:saved:"Atlas Sources"');
+    await searchTab.getByRole('button', { name: 'Start here.md', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Edit saved search', exact: true }).click();
+    await page.getByRole('tabpanel', { name: 'Bookmarks' }).getByRole('textbox', { name: 'Search query' }).fill('file:"Daily notes.md"');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await searchTab.getByRole('button', { name: 'Wiki links.md Writing/Wiki links.md', exact: true }).waitFor();
     await page.getByRole('tab', { name: 'Search', exact: true }).click();
+    await search.fill('linksfrom:"Writing/Wiki');
+    await page.getByRole('list', { name: 'Note link suggestions' }).getByRole('button', { name: 'Writing/Wiki links.md' }).click();
+    assert.equal(await search.inputValue(), 'linksfrom:"Writing/Wiki links.md"');
+    await results.getByRole('button', { name: 'Daily notes.md', exact: true }).waitFor();
     await search.fill('file:Daily');
     await page.getByRole('button', { name: 'Open in Search Tab', exact: true }).click();
     await searchTab.getByRole('button', { name: 'Daily notes.md', exact: true }).waitFor();

@@ -10,7 +10,20 @@ export type SearchExpression = { kind: 'term'; term: SearchTerm }
   | { kind: 'not'; child: SearchExpression }
   | { kind: 'scope'; scope: SearchScope; child: SearchExpression }
   | { kind: 'property'; name: string; child?: SearchExpression }
+  | SearchSubquery
   | { kind: 'comparison'; operator: '<' | '>' | '<=' | '>=' | '=' | '!='; value: string; quoted: boolean };
+
+export type SearchSubquery = { kind: 'subquery'; relation?: 'linksto' | 'linksfrom'; paths?: ReadonlySet<string> }
+  & ({ name: string } | { query: SearchExpression });
+
+export interface SavedSearch {
+  name: string;
+  query: string;
+  matchCase: boolean;
+}
+
+export const searchNameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
+export const mayReferenceSavedSearch = (query: string) => /\bsaved:/iu.test(query);
 
 export function literalPattern(text: string) {
   return text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
@@ -70,6 +83,21 @@ export function parseSearch(query: string): SearchExpression | undefined {
     return items.length === 1 ? items[0] : { kind, items };
   }
 
+  function subquery(relation?: SearchSubquery['relation']): SearchSubquery | undefined {
+    if (/^saved:/iu.test(query.slice(at))) {
+      at += 'saved:'.length;
+      space();
+      const name = enclosed('"')?.trim();
+      if (!name) throw new Error('Enter a saved search name in quotes.');
+      return { kind: 'subquery', relation, name };
+    }
+    if (!/^query:/iu.test(query.slice(at))) return;
+    at += 'query:'.length;
+    space();
+    if (query[at] !== '(') throw new Error('Put the subquery in parentheses.');
+    return { kind: 'subquery', relation, query: unary() };
+  }
+
   function unary(): SearchExpression {
     if (++depth > 40) throw new Error('Use fewer nested groups or operators.');
     try {
@@ -108,11 +136,18 @@ export function parseSearch(query: string): SearchExpression | undefined {
         return { kind: 'comparison', operator: comparison[0] as Extract<SearchExpression, { kind: 'comparison' }>['operator'],
           value: quoted ?? bare ?? '', quoted: quoted !== undefined };
       }
+      const nested = !inProperty && subquery();
+      if (nested) return nested;
       const field = !inProperty && /^[a-z][a-z-]*:/iu.exec(query.slice(at));
       if (field && !/^https?:\/\//iu.test(query.slice(at))) {
         const scope = field[0].slice(0, -1).toLowerCase() as SearchScope;
         if (!searchScopes.includes(scope)) throw new Error('Unknown search operator ' + field[0]);
         at += field[0].length;
+        if (scope === 'linksto' || scope === 'linksfrom') {
+          space();
+          const nested = subquery(scope);
+          if (nested) return nested;
+        }
         return { kind: 'scope', scope, child: unary() };
       }
       const phrase = enclosed('"');
@@ -153,6 +188,8 @@ export function explainSearch(expression: SearchExpression): string {
     case 'not': return 'exclude ' + explainSearch(expression.child);
     case 'scope': return expression.scope + ': ' + explainSearch(expression.child);
     case 'property': return 'property ' + JSON.stringify(expression.name) + (expression.child ? ': ' + explainSearch(expression.child) : ' exists');
+    case 'subquery': return (expression.relation ? expression.relation + ': ' : '')
+      + ('name' in expression ? 'saved: ' + quoteSearchTerm(expression.name) : 'query: (' + explainSearch(expression.query) + ')');
     case 'comparison': return expression.operator + ' ' + (expression.quoted ? JSON.stringify(expression.value) : expression.value);
   }
 }

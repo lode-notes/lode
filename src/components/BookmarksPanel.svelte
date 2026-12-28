@@ -12,10 +12,13 @@
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
   import { bookmarkDropGroup, bookmarkId, bookmarkLabel, canGroupBookmark } from '../lib/bookmarks';
-  import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup } from '../lib/bookmarks';
+  import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup, SearchBookmark } from '../lib/bookmarks';
+  import { parseSearch, searchNameKey } from '../lib/search-query';
+  import type { SavedSearch } from '../lib/search-query';
   import { t } from '../lib/i18n.svelte';
+  import SearchCompletions from './SearchCompletions.svelte';
 
-  let { entries, disabled, importDisabled, onimport, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu }: {
+  let { entries, disabled, importDisabled, onimport, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu, onsearch, notes, savedSearches }: {
     entries: BookmarkEntry[];
     disabled: boolean;
     importDisabled: boolean;
@@ -26,6 +29,9 @@
     onremovegroup: (group: BookmarkGroup) => void;
     onmove: (entry: BookmarkEntry, drop: BookmarkDrop) => void;
     oncontextmenu: (event: MouseEvent, bookmark: Bookmark) => void;
+    onsearch: (previous: SearchBookmark, next: SearchBookmark) => void;
+    notes: readonly { path: string }[];
+    savedSearches: readonly SavedSearch[];
   } = $props();
 
   const icons = { file: FileText, folder: Folder, heading: ListTree, block: Hash, search: Search, graph: Network, 'local-graph': Network };
@@ -44,6 +50,46 @@
   let destination = $state.raw<BookmarkDrop>();
   let editing = $state.raw<BookmarkGroup | 'new'>();
   let title = $state('');
+  let search = $state.raw<SearchBookmark>();
+  let searchName = $state('');
+  let searchQuery = $state('');
+  let searchMatchCase = $state(false);
+  let searchError = $state('');
+  let nameInput = $state<HTMLInputElement>();
+  let queryInput = $state<HTMLTextAreaElement>();
+
+  async function editSearch(entry: SearchBookmark) {
+    search = entry;
+    searchName = entry.name ?? '';
+    searchQuery = entry.query;
+    searchMatchCase = Boolean(entry.matchCase);
+    searchError = '';
+    await tick();
+    nameInput?.focus();
+  }
+
+  function saveSearch(event: SubmitEvent) {
+    event.preventDefault();
+    if (!search || !entries.includes(search) || disabled) return;
+    const next = { ...search, name: searchName.trim() || undefined, query: searchQuery.trim(), matchCase: searchMatchCase };
+    if (entries.some((entry) => entry !== search && entry.kind === 'search' && entry.mode === 'vault' && next.name &&
+      entry.name && searchNameKey(entry.name) === searchNameKey(next.name))) {
+      searchError = t('A saved search already uses this name.');
+      return;
+    }
+    if (entries.some((entry) => entry !== search && bookmarkId(entry) === bookmarkId(next))) {
+      searchError = t('This project search is already bookmarked.');
+      return;
+    }
+    try {
+      if (!parseSearch(next.query)) { searchError = t('Enter a search expression.'); return; }
+    } catch (error) {
+      searchError = (error as Error).message;
+      return;
+    }
+    onsearch(search, next);
+    search = undefined;
+  }
 
   function edit(group?: BookmarkGroup) {
     title = group?.title ?? '';
@@ -160,6 +206,10 @@
               <Icon size={16} /><span><strong>{label.title}</strong><small>{label.detail}</small></span>
             </button>
             {@render organizeMenu(entry, label.title, items[index - 1], items[index + 1])}
+            {#if entry.kind === 'search' && entry.mode === 'vault'}
+              <button class="icon-button small" aria-label={t('Edit saved search')} title={t('Edit saved search')} {disabled}
+                onclick={() => editSearch(entry)}><Pencil size={14} /></button>
+            {/if}
             <button class="icon-button small bookmark-remove" aria-label={t('Remove bookmark for {title}', { title: label.title })} title={t('Remove bookmark')} {disabled}
               onclick={() => onremove(entry)}><X size={15} /></button>
           </div>
@@ -184,6 +234,19 @@
       <button type="button" class="icon-button small" aria-label={t('Cancel group edit')} onclick={() => editing = undefined}><X size={15} /></button>
     </form>
   {/if}
+  {#if search && entries.includes(search)}
+    <form class="bookmark-search-edit" onsubmit={saveSearch}>
+      <label>{t('Saved search name')} <input bind:this={nameInput} bind:value={searchName} maxlength="100" /></label>
+      <label>{t('Search query')} <textarea bind:this={queryInput} bind:value={searchQuery} rows="2" maxlength="2000" spellcheck="false"></textarea></label>
+      <SearchCompletions input={queryInput} bind:value={searchQuery} {notes} {savedSearches} />
+      <label><input type="checkbox" bind:checked={searchMatchCase} /> {t('Match case')}</label>
+      {#if searchError}<span role="alert">{searchError}</span>{/if}
+      <div>
+        <button class="secondary" {disabled}>{t('Save')}</button>
+        <button class="secondary" type="button" onclick={() => search = undefined}>{t('Cancel')}</button>
+      </div>
+    </form>
+  {/if}
   {#if entries.length}
     {@render rows(children.get(undefined) ?? [], t('Project bookmarks'))}
     {#if dragged}
@@ -198,6 +261,8 @@
 <style>
   .bookmark-toolbar { display: flex; gap: 4px; padding: 4px 8px; align-items: center; }
   .bookmark-toolbar input { min-width: 0; width: 100%; }
+  .bookmark-search-edit { display: grid; gap: 6px; padding: 6px 8px; }
+  .bookmark-search-edit input:not([type='checkbox']), .bookmark-search-edit textarea { width: 100%; }
   .bookmark-group { margin-block: 4px; border: 1px solid var(--line); border-radius: 6px; }
   .bookmark-group summary { cursor: pointer; padding: 6px 8px; overflow-wrap: anywhere; }
   .bookmark-group-select { max-width: 5.5em; min-width: 0; font-size: .76rem; }

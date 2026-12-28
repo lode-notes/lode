@@ -885,10 +885,11 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (editingBlock(start, to)) continue;
       if (name === 'FencedCode' && !state.readOnly) {
-        // Render active task queries as Markdown so the planner can mount its query view.
-        const info = rendersTaskQueries ? node.getChild('CodeInfo') : null;
-        const taskQuery = info && state.sliceDoc(info.from, info.to).trim().split(/\s/u, 1)[0] === 'tasks';
-        const widget = taskQuery ? undefined : liveCodeBlock(state, node, canEdit);
+        // Let Markdown hydration mount query results instead of a generic code panel.
+        const info = node.getChild('CodeInfo');
+        const language = info && state.sliceDoc(info.from, info.to).trim().split(/\s/u, 1)[0];
+        const queryFence = language === 'query' || language === 'query-blocks' || (language === 'tasks' && rendersTaskQueries);
+        const widget = queryFence ? undefined : liveCodeBlock(state, node, canEdit);
         if (widget) {
           decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
           continue;

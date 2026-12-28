@@ -5,6 +5,8 @@
   import type { SearchPage, VaultSearchClient } from '../lib/search-client';
   import { searchMatchLabel } from '../lib/vault-search';
   import { t } from '../lib/i18n.svelte';
+  import { mayReferenceSavedSearch } from '../lib/search-query';
+  import SearchCompletions from './SearchCompletions.svelte';
 
   let { context, origin, query: embeddedQuery = '', blocks, tab, onresize }: {
     context: SearchEmbedContext; origin?: string; query?: string; blocks: boolean; tab?: SearchTab; onresize?: () => void;
@@ -16,6 +18,7 @@
   const query = $derived((tab?.query ?? embeddedQuery).trim());
   let error = $state('');
   let pending = $state(false);
+  let input = $state<HTMLTextAreaElement>();
   let pagination: { client: VaultSearchClient; signal: AbortSignal; refresh: (limit: number) => Promise<SearchPage> } | undefined;
   const displayedBlocks = $derived(page?.results.reduce((count, result) => count + result.matches.length, 0) ?? 0);
   const totalBlocks = $derived(page?.totalBlocks ?? 0);
@@ -35,7 +38,8 @@
     const client = context.client;
     const documents = context.corpus();
     const options = { query, matchCase: tab?.matchCase ?? false, offset: 0, sort: 'relevance' as const,
-      mode: blocks ? 'blocks' as const : undefined, excludePath: blocks ? undefined : origin, excludedFolders: context.excludedFolders() };
+      mode: blocks ? 'blocks' as const : undefined, excludePath: blocks ? undefined : origin, excludedFolders: context.excludedFolders(),
+      savedSearches: mayReferenceSavedSearch(query) ? context.savedSearches() : undefined };
     const controller = new AbortController();
     const { signal } = controller;
     const limit = blocks || tab ? resultLimit : 12;
@@ -91,8 +95,9 @@
   {#if tab}
     <label class="tab-query">
       {blocks ? t('Block query') : t('Search query')}
-      <textarea rows="2" maxlength="2000" spellcheck="false" aria-invalid={!!error} bind:value={tab.query}></textarea>
+      <textarea rows="2" maxlength="2000" spellcheck="false" aria-invalid={!!error} bind:this={input} bind:value={tab.query}></textarea>
     </label>
+    <SearchCompletions {input} bind:value={tab.query} savedSearches={context.savedSearches()} notes={context.notes()} />
     {#if !blocks}<label><input type="checkbox" bind:checked={tab.matchCase} /> {t('Match case')}</label>{/if}
   {/if}
   <div class="query-header">

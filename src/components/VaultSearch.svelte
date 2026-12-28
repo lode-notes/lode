@@ -11,20 +11,23 @@
   import type { Workspace } from '../lib/workspace.svelte';
   import type { SearchMatch } from '../lib/vault-search';
   import { searchMatchLabel, searchResultLinks } from '../lib/vault-search';
-  import { explainSearch, parseSearch } from '../lib/search-query';
+  import { explainSearch, mayReferenceSavedSearch, parseSearch, quoteSearchTerm } from '../lib/search-query';
+  import type { SavedSearch } from '../lib/search-query';
   import { dateSearchSort, fuseSearchPaths } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
   import { fileName, isMarkdown, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
+  import SearchCompletions from './SearchCompletions.svelte';
   import { mobileApp } from '../lib/mobile';
   import { t } from '../lib/i18n.svelte';
 
-  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, onopentab, onopenfeed, oncopy, onrefresh, onocrsetup }: {
+  let { model, client, vaultKey, hiddenFolders, bookmarkIds, savedSearches, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, onopentab, onopenfeed, oncopy, onrefresh, onocrsetup }: {
     model: Workspace;
     client: VaultSearchClient;
     vaultKey: string | null;
     hiddenFolders: readonly string[];
     bookmarkIds: ReadonlySet<string>;
+    savedSearches: readonly SavedSearch[];
     query: string;
     matchCase: boolean;
     onopen: (path: string, match?: SearchMatch) => void;
@@ -40,7 +43,7 @@
   const historyPrefix = 'lode.vault-search.v1.';
   const pageSize = 40;
   const empty: SearchPage = { paths: [], results: [] };
-  let input: HTMLInputElement;
+  let input = $state<HTMLInputElement>()!;
   let resultsNode = $state<HTMLUListElement>();
   let history = $state.raw<string[]>([]);
   let keywordPage = $state.raw(empty);
@@ -108,7 +111,8 @@
     const text = query.trim();
     const project = vaultKey;
     const excludedFolders = includeHidden ? [] : hiddenFolders;
-    const displayKey = JSON.stringify([project, text, matchCase, activeSort, excludedFolders]);
+    const definitions = mayReferenceSavedSearch(text) ? savedSearches : undefined;
+    const displayKey = JSON.stringify([project, text, matchCase, activeSort, excludedFolders, definitions]);
     if (displayedQuery !== displayKey) {
       displayedQuery = displayKey;
       limit = pageSize;
@@ -118,7 +122,7 @@
     pagination = undefined;
     workerError = '';
     if (!text || search.error) { pending = false; return; }
-    const options = { query: text, matchCase, sort: activeSort, limit: untrack(() => limit), offset: 0, excludedFolders };
+    const options = { query: text, matchCase, sort: activeSort, limit: untrack(() => limit), offset: 0, excludedFolders, savedSearches: definitions };
     const documents = model.searchCorpus;
     const controller = new AbortController();
     const { signal } = controller;
@@ -251,7 +255,7 @@
     const chosen = query.slice(position, input.selectionEnd ?? position);
     const after = query.slice(position + chosen.length);
     const leading = before && !/\s$/u.test(before) ? before + ' ' : before;
-    const field = chosen ? prefix.replace('""', JSON.stringify(chosen)) : prefix;
+    const field = chosen ? prefix.replace('""', () => quoteSearchTerm(chosen)) : prefix;
     query = leading + field + (after && !/^\s/u.test(after) ? ' ' : '') + after;
     await tick();
     input.focus();
@@ -294,6 +298,7 @@
       <BookOpen size={15} />
     </button>
   </div>
+  <SearchCompletions {input} bind:value={query} {savedSearches} notes={model.notes} />
   <div class="search-options">
     <select aria-label={t('Insert search filter')} value="" disabled={Boolean(meaningSearch)} onchange={(event) => {
       void addFilter(event.currentTarget.value);
@@ -304,7 +309,10 @@
       <option value={'folder:""'}>{t('Exact folder')}</option>
       <option value={'file:""'}>{t('File name')}</option>
       <option value={'tag:""'}>{t('Tag')}</option>
+      <option value={'linksto:""'}>{t('Links to note')}</option>
       <option value={'linksfrom:""'}>{t('Linked from note')}</option>
+      <option value={'saved:""'}>{t('In saved search')}</option>
+      <option value={'linksto:saved:""'}>{t('Links to saved search results')}</option>
       <option value={'heading:""'}>{t('Heading')}</option>
       <option value={'[property:""]'}>{t('Property')}</option>
       <option value={'task-todo:""'}>{t('Open task')}</option>
@@ -331,6 +339,8 @@
       <li><code>path:Projects/ tag:#work</code>, <code>section:(due review)</code></li>
       <li><code>linksto:"Projects/Roadmap.md"</code> {t('finds notes that link to that file.')}</li>
       <li><code>linksfrom:"Projects/Roadmap.md"</code> {t('finds files that note links to directly.')}</li>
+      <li><code>saved:"Unread Sources"</code> {t('reuses a named project search from Bookmarks.')}</li>
+      <li><code>linksto:query:(tag:#unread)</code> {t('finds notes that link to any result of the subquery.')}</li>
       <li><code>folder:Projects</code> {t('finds files directly in Projects. Use')} <code>folder:.</code> {t('for the project root.')}</li>
       <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
       <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code></li>

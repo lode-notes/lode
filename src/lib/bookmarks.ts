@@ -10,9 +10,10 @@ export type BookmarkTarget =
   | { kind: 'block'; path: string; block: string; title: string }
   | { kind: 'local-graph'; path: string }
   | ({ kind: 'graph' } & GraphBookmark)
-  | { kind: 'search'; query: string; mode?: 'vault'; matchCase?: boolean };
+  | { kind: 'search'; query: string; mode?: 'vault'; matchCase?: boolean; name?: string };
 
 export type Bookmark = BookmarkTarget & { vault: string | null; group?: string };
+export type SearchBookmark = Extract<Bookmark, { kind: 'search' }>;
 export type BookmarkGroup = { kind: 'group'; id: string; title: string; vault: string | null; group?: string };
 export type BookmarkEntry = Bookmark | BookmarkGroup;
 export type BookmarkDrop = { target?: BookmarkEntry; position: 'before' | 'after' | 'inside' };
@@ -33,7 +34,8 @@ export function bookmarkId(target: BookmarkTarget | BookmarkGroup) {
 }
 
 export function bookmarkLabel(bookmark: BookmarkTarget) {
-  if (bookmark.kind === 'search') return { title: bookmark.query, detail: bookmark.mode === 'vault' ? 'Project search' : 'Saved search' };
+  if (bookmark.kind === 'search') return { title: bookmark.name || bookmark.query,
+    detail: bookmark.name ? bookmark.query : bookmark.mode === 'vault' ? 'Project search' : 'Saved search' };
   if (bookmark.kind === 'heading' || bookmark.kind === 'block') return { title: bookmark.title, detail: bookmark.path };
   if (bookmark.kind === 'local-graph') {
     return { title: t('Local graph: {note}', { note: noteTitle(bookmark.path) }), detail: bookmark.path };
@@ -56,7 +58,8 @@ function isBookmark(value: unknown): value is BookmarkEntry {
   if (bookmark.kind === 'group') return typeof bookmark.id === 'string' && Boolean(bookmark.id) &&
     typeof bookmark.title === 'string' && Boolean(bookmark.title.trim());
   if (bookmark.kind === 'search') return typeof bookmark.query === 'string' && Boolean(bookmark.query.trim()) &&
-    (bookmark.mode === undefined || bookmark.mode === 'vault') && (bookmark.matchCase === undefined || typeof bookmark.matchCase === 'boolean');
+    (bookmark.mode === undefined || bookmark.mode === 'vault') && (bookmark.matchCase === undefined || typeof bookmark.matchCase === 'boolean') &&
+    (bookmark.name === undefined || (bookmark.mode === 'vault' && typeof bookmark.name === 'string' && Boolean(bookmark.name.trim())));
   if (bookmark.kind === 'graph') return (bookmark.path === undefined ||
     (typeof bookmark.path === 'string' && safeRelative(bookmark.path) && isMarkdown(bookmark.path))) &&
     (bookmark.view === undefined || (typeof bookmark.view === 'string' && Boolean(bookmark.view.trim())));

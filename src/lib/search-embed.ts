@@ -1,6 +1,7 @@
 import { mount, unmount } from 'svelte';
 import SearchEmbed from '../components/SearchEmbed.svelte';
 import type { SearchPage, VaultSearchClient } from './search-client';
+import type { SavedSearch } from './search-query';
 import type { SearchDocument, SearchMatch } from './vault-search';
 
 export interface SearchEmbedContext {
@@ -8,6 +9,8 @@ export interface SearchEmbedContext {
   corpus: () => readonly SearchDocument[];
   indexAttachments: () => void;
   excludedFolders: () => readonly string[];
+  savedSearches: () => readonly SavedSearch[];
+  notes: () => readonly { path: string }[];
   open: (path: string, match?: SearchMatch) => void;
   showSearch: (query: string) => void;
   openTab: (query: string, blocks: boolean, origin: string) => void;

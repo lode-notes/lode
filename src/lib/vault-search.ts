@@ -385,6 +385,7 @@ export class IndexedSearchDocument {
   private evaluate(expression: SearchExpression, context: Context): Found | undefined {
     switch (expression.kind) {
       case 'term': return this.term(expression.term, context);
+      case 'subquery': return expression.paths?.has(this.document.path) ? filterMatch : undefined;
       case 'not': return this.evaluate(expression.child, context) ? undefined : filterMatch;
       case 'and': case 'or': {
         const matches: Found[] = [];

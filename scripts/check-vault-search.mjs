@@ -284,6 +284,47 @@ test('the search worker pages cached rankings and invalidates them when the inde
   receive({ data: { type: 'sync', remove: ['A.md'], upsert: [] } });
   assert.equal((await request({ type: 'page', id: 12, ranking: blocks.ranking, offset: 1, limit: 2 })).page.ranking, undefined);
   assert.equal((await request({ ...blockQuery, id: 13 })).page.totalBlocks, 2);
+
+  sync([
+    { path: 'Sources/A.md', source: 'Unread', links: [{ target: 'C', wiki: true }] },
+    { path: 'Sources/B.md', source: 'unread' },
+    { path: 'Hidden/Source.md', source: 'Unread' },
+    { path: 'Ref.md', source: 'needle', links: [{ target: 'Sources/A', wiki: true }] },
+    { path: 'Other ref.md', source: 'needle', links: [{ target: 'Hidden/Source', wiki: true }] },
+  ]);
+  const savedSearches = [
+    { name: 'Unread Sources', query: 'content:Unread', matchCase: true },
+    { name: 'Reading Dashboard', query: 'linksto:saved:"unread sources"', matchCase: false },
+  ];
+  let id = 13;
+  const run = (text, options = {}) => request({ ...query, id: ++id, query: text, excludedFolders: ['Hidden'], savedSearches, ...options });
+  assert.deepEqual((await run('saved:"Unread Sources"')).page.paths, ['Sources/A.md']);
+  assert.deepEqual((await run('saved:"Reading Dashboard"')).page.paths, ['Ref.md']);
+  assert.deepEqual((await run('linksfrom:saved:"Unread Sources"')).page.paths, ['C.md']);
+  assert.deepEqual((await run('linksto:query:(path:Sources/ content:unread)')).page.paths, ['Ref.md']);
+  assert.deepEqual((await run('linksto:query:(match-case:content:UNREAD)')).page.paths, []);
+  assert.deepEqual((await run('saved:"Reading Dashboard" needle', { mode: 'blocks' })).page.paths, ['Ref.md']);
+  assert.deepEqual((await run('linksfrom:saved:"Unread Sources"', { excludePath: 'Sources/A.md' })).page.paths, ['C.md']);
+  assert.match((await run('-saved:"Missing"')).message, /Saved search not found: Missing/);
+  const changed = [{ ...savedSearches[0], query: 'file:B.md' }, savedSearches[1]];
+  assert.deepEqual((await run('saved:"Reading Dashboard"', { savedSearches: changed })).page.paths, []);
+  const cyclic = [{ ...savedSearches[0], query: 'saved:"Reading Dashboard"' }, savedSearches[1]];
+  assert.match((await run('saved:"Reading Dashboard"', { savedSearches: cyclic })).message, /Circular saved search/);
+});
+
+test('link and saved search completion replaces only the operand at the caret', async () => {
+  const { searchCompletion } = await server.ssrLoadModule('/src/lib/search-completion.ts');
+  const text = 'ext:md linksto:saved:"Unread" OR file:Index';
+  const saved = searchCompletion(text, text.indexOf('Unread') + 3);
+  assert.equal(saved.saved, true);
+  assert.equal(saved.needle, 'unr');
+  assert.equal(saved.insert('Unread "Articles"'), 'ext:md linksto:saved:"Unread \\"Articles\\"" OR file:Index');
+  const path = searchCompletion('linksfrom:"Research/Re', 22);
+  assert.equal(path.saved, false);
+  assert.equal(path.insert('Research/Reading List.md'), 'linksfrom:"Research/Reading List.md"');
+  for (const literal of ['"looking for saved:test', '[status:saved:test', 'content:/saved:test', 'https://example.com/saved:test']) {
+    assert.equal(searchCompletion(literal, literal.length), undefined, literal);
+  }
 });
 
 test('project search rejects an unreadable worker response and starts a fresh worker', async (t) => {

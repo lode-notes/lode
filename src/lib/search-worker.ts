@@ -1,5 +1,5 @@
-import { parseSearch } from './search-query';
-import type { SearchTerm } from './search-query';
+import { parseSearch, searchNameKey } from './search-query';
+import type { SearchExpression, SearchSubquery, SearchTerm } from './search-query';
 import { IndexedSearchDocument, matchesSearchPath } from './vault-search';
 import type { ScoredMatch, VaultSearchResult } from './vault-search';
 import type { SearchRequest, SearchResponse } from './search-client';
@@ -59,10 +59,22 @@ function remember(key: string, ranking: Ranking) {
   if (rankings.size > 3) rankings.delete(rankings.keys().next().value!);
 }
 
+function* subqueries(expression: SearchExpression, matchCase: boolean): Generator<[SearchSubquery, boolean]> {
+  switch (expression.kind) {
+    case 'subquery': yield [expression, matchCase]; break;
+    case 'and': case 'or':
+      for (const item of expression.items) yield* subqueries(item, matchCase);
+      break;
+    case 'not': yield* subqueries(expression.child, matchCase); break;
+    case 'scope':
+      yield* subqueries(expression.child, expression.scope === 'match-case' || (expression.scope !== 'ignore-case' && matchCase));
+  }
+}
+
 async function search(request: Extract<SearchRequest, { type: 'search' }>) {
-  const { id, query, matchCase, limit, offset, sort, excludedFolders, excludePath, mode, dates } = request;
+  const { id, query, matchCase, limit, offset, sort, excludedFolders, excludePath, mode, dates, savedSearches } = request;
   const revision = indexRevision;
-  const key = JSON.stringify([query, matchCase, sort, excludedFolders, excludePath, mode, dates]);
+  const key = JSON.stringify([query, matchCase, sort, excludedFolders, excludePath, mode, dates, savedSearches]);
   running.add(id);
   try {
     const cached = rankings.get(key);
@@ -106,10 +118,81 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
       },
     };
     let sliceStarted = performance.now();
+    function pause() {
+      if (performance.now() - sliceStarted <= 14) return;
+      send({ id, type: 'progress' });
+      return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+        if (!running.has(id)) throw new DOMException('Search canceled', 'AbortError');
+        sliceStarted = performance.now();
+      });
+    }
+    const visible = (path: string) => !excludedFolders.some((folder) => path.startsWith(folder + '/'));
+    const definitions = new Map(savedSearches?.map((saved) => [searchNameKey(saved.name), saved]));
+    const savedPaths = new Map<string, ReadonlySet<string>>();
+    const resolving = new Set<string>();
+    let scans = 0;
+
+    async function collect(child: SearchExpression, caseSensitive: boolean) {
+      if (++scans > 32) throw new Error('Use fewer subqueries in one search.');
+      await prepare(child, caseSensitive);
+      const paths = new Set<string>();
+      for (const document of index) {
+        const { path } = document.document;
+        if (visible(path) && document.search(child, caseSensitive, links)) paths.add(path);
+        const wait = pause();
+        if (wait) await wait;
+      }
+      return paths;
+    }
+
+    async function prepare(parent: SearchExpression, caseSensitive: boolean) {
+      for (const [child, childCase] of subqueries(parent, caseSensitive)) {
+        let paths: ReadonlySet<string>;
+        if ('name' in child) {
+          const name = searchNameKey(child.name);
+          const saved = definitions.get(name);
+          if (!saved) throw new Error(`Saved search not found: ${child.name}`);
+          if (resolving.has(name)) throw new Error(`Circular saved search reference: ${saved.name}`);
+          if (resolving.size >= 12) throw new Error('Use fewer levels of saved search references.');
+          const cached = savedPaths.get(name);
+          if (cached) paths = cached;
+          else {
+            const parsed = parseSearch(saved.query);
+            if (!parsed) throw new Error(`Saved search has no query: ${saved.name}`);
+            resolving.add(name);
+            paths = await collect(parsed, saved.matchCase);
+            resolving.delete(name);
+            savedPaths.set(name, paths);
+          }
+        } else paths = await collect(child.query, childCase);
+
+        if (!child.relation) {
+          child.paths = paths;
+          continue;
+        }
+        const linked = new Set<string>();
+        const from = child.relation === 'linksfrom';
+        for (const { document: { path, links: outgoing } } of index) {
+          if (outgoing?.length && (from ? paths.has(path) : visible(path))) {
+            for (const link of outgoing) {
+              const target = links.resolve(path, link);
+              if (!target || target === path) continue;
+              if (from) linked.add(target);
+              else if (paths.has(target)) { linked.add(path); break; }
+            }
+          }
+          const wait = pause();
+          if (wait) await wait;
+        }
+        child.paths = linked;
+      }
+    }
+
+    await prepare(expression, matchCase);
     const candidates = mode === 'blocks' ? index.slice().sort((a, b) => byPath(a.document.path, b.document.path)) : index;
     for (const document of candidates) {
       const { path } = document.document;
-      if (path !== excludePath && !excludedFolders.some((folder) => path.startsWith(folder + '/'))) {
+      if (path !== excludePath && visible(path)) {
         if (mode === 'blocks') {
           const ranges = document.searchBlocks(expression, matchCase, links);
           if (ranges.length) blockHits.push({ document, ranges, start: totalBlocks });
@@ -119,12 +202,8 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
           if (hit) hits.push({ document, hit });
         }
       }
-      if (performance.now() - sliceStarted > 14) {
-        send({ id, type: 'progress' });
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        if (!running.has(id)) return;
-        sliceStarted = performance.now();
-      }
+      const wait = pause();
+      if (wait) await wait;
     }
     if (mode === 'blocks') {
       const ranking: Ranking = { id, mode, paths: blockHits.map(({ document }) => document.document.path), hits: blockHits, totalBlocks };
@@ -156,7 +235,7 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
     if (revision === indexRevision) remember(key, ranking);
     sendPage(id, ranking, offset, limit, true);
   } catch (error) {
-    send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+    if (running.has(id)) send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
   } finally {
     running.delete(id);
   }

@@ -1,5 +1,6 @@
 import type { SearchDocument, VaultSearchResult } from './vault-search';
 import type { SemanticVaultSearch } from './search-semantic';
+import type { SavedSearch } from './search-query';
 
 export type SearchSort = 'relevance' | 'name' | 'name-desc' | 'path' | 'matches' |
   'modified-new' | 'modified-old' | 'created-new' | 'created-old';
@@ -16,6 +17,7 @@ interface SearchOptions {
   excludePath?: string;
   mode?: 'blocks';
   dates?: readonly (readonly [string, number])[];
+  savedSearches?: readonly SavedSearch[];
 }
 
 export interface SearchPage {
