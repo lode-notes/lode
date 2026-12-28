@@ -58,6 +58,7 @@
     "allow-community-activate-webview",
     "allow-community-platform",
     "allow-community-native-export",
+    "allow-community-mishkal",
     "allow-community-calibre-books",
     "allow-community-calibre-epub",
     "allow-community-native-git",

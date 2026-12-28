@@ -765,8 +765,15 @@ export class TrustedPlugins {
       const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph, calibreLibrary,
         onSettingsChange: (callback: (settings: PluginSettings) => void) => onSettingsChange(callback),
         notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace, projectGit };
-      const api: TrustedPluginContextV15 = desktop
-        ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
+      const officialWritingTools = plugin.official && owner === 'lode-tools.spell-check';
+      const mishkal = officialWritingTools && grants.includes('editor:extensions') ? async (text: string) => {
+        check();
+        const reading = await invoke<string>('community_mishkal', { token, text });
+        check();
+        return reading;
+      } : undefined;
+      const api: TrustedPluginContextV15 & { mishkal?: typeof mishkal } = desktop
+        ? { ...shared, ...desktop, mishkal, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };
       Object.defineProperty(api, 'settings', { get: values, enumerable: true });
       const event = `lode:trusted-plugin:${token}`;
@@ -787,7 +794,7 @@ export class TrustedPlugins {
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
         project: desktop || platformGrants.length ? project : null, grants: platformGrants,
-        projectGrants: desktop && (officialProjectGit || officialProjectPublish) ? grants : undefined });
+        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialWritingTools) ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {

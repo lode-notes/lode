@@ -2,7 +2,7 @@ use super::*;
 use serde_json::Value;
 use std::{
     io::Seek,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -61,30 +61,11 @@ pub(super) fn run(
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
-    let mut child = command.spawn().map_err(error)?;
-    let deadline = Instant::now() + helper.timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(status)) => {
-                return Err(format!("The {} helper failed ({status}).", helper.name))
-            }
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
-            result => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(result.err().map_or_else(
-                    || {
-                        format!(
-                            "The {} helper timed out. Refresh to check the result.",
-                            helper.name
-                        )
-                    },
-                    error,
-                ));
-            }
-        }
-    }
+    wait_for_helper(
+        &mut command.spawn().map_err(error)?,
+        helper.name,
+        helper.timeout,
+    )?;
     output.rewind().map_err(error)?;
     let bytes = read_limited(output, helper.response_limit)?;
     let mut reply: Value = serde_json::from_slice(&bytes).map_err(error)?;
@@ -95,4 +76,23 @@ pub(super) fn run(
         .as_object_mut()
         .and_then(|response| response.remove("result"))
         .ok_or_else(|| format!("Invalid response from the {} helper.", helper.name))
+}
+
+pub(super) fn wait_for_helper(child: &mut Child, name: &str, timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(format!("The {name} helper failed ({status}).")),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
+            result => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(result.err().map_or_else(
+                    || format!("The {name} helper timed out. Refresh to check the result."),
+                    error,
+                ));
+            }
+        }
+    }
 }

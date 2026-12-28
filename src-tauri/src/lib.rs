@@ -331,6 +331,7 @@ pub fn run() {
             community::platform::community_platform,
             #[cfg(desktop)]
             community::native_export::community_native_export,
+            community::mishkal::community_mishkal,
             #[cfg(desktop)]
             community::calibre::community_calibre_books,
             #[cfg(desktop)]

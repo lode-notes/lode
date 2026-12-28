@@ -75,7 +75,7 @@ Live Preview and Read render these styles. The `.md` file stores the original sy
 
 ## Add pronunciation above text
 
-Write `{base|reading}` to show a reading above a word or character in **Live Preview** and **Read**. Click the annotation in Live Preview to edit its Markdown. For Japanese and Mandarin suggestions, use the [Lode Writing Tools official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check#pronunciation-suggestions).
+Write `{base|reading}` to show a reading above a word or character in **Live Preview** and **Read**. Click the annotation in Live Preview to edit its Markdown. The [Lode Writing Tools official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check#pronunciation-suggestions) can suggest Japanese and Mandarin readings, or Arabic readings with a local Mishkal setup.
 
 ```markdown
 Japanese: {漢字|かんじ} or {食|た}べる
