@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { t } from '../lib/i18n.svelte';
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { title, titleIcon, onrename, disabled = false }: {
+  let { title, titleIcon, cover, onrename, disabled = false }: {
     title: string;
     titleIcon?: Icon;
+    cover?: Snippet;
     onrename?: (title: string) => Promise<void>;
     disabled?: boolean;
   } = $props();
@@ -41,6 +42,7 @@
   }
 </script>
 
+{@render cover?.()}
 <h1 class="note-title" data-lode-part="note-title" dir="auto">
   {#if titleIcon && !editing}<ProjectIcon icon={titleIcon} size={24} /> {/if}
   {#if editing}

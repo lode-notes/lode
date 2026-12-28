@@ -66,6 +66,44 @@ export function readStructuredFrontmatter(source: string) {
   return parseStructuredFrontmatter(source).data;
 }
 
+const coverKey = 'lode-cover';
+export interface NoteCoverPosition { x: number; y: number }
+
+export function noteCover(header: string) {
+  if (!header.includes(coverKey)) return;
+  try {
+    const cover = readMapping(header)?.get(coverKey, true);
+    if (!isMap(cover) || cover.tag || cover.anchor) return;
+    const image = cover.get('image', true);
+    if (!plainString(image) || !/^\/(?!\/)(?:[\w./~-]|%[\da-f]{2})+$/iu.test(image.value)) return;
+    const position = (axis: 'x' | 'y') => {
+      const value = cover.get(axis);
+      return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 50;
+    };
+    return { target: image.value, range: image.range, x: position('x'), y: position('y') };
+  } catch { /* Broken YAML should not prevent opening the note. */ }
+}
+
+export function writeNoteCover(source: string, cover: ({ image: string } & NoteCoverPosition) | null) {
+  const header = frontmatter(source);
+  const doc = readMappingDocument(header?.text ?? '');
+  if (cover) {
+    const entry = doc.get(coverKey, true);
+    if (isMap(entry) && !entry.tag && !entry.anchor) {
+      for (const key of ['image', 'x', 'y'] as const) doc.setIn([coverKey, key], cover[key]);
+    } else doc.set(coverKey, cover);
+  } else if (!doc.delete(coverKey)) return source;
+  return replaceFrontmatter(source, header, doc);
+}
+
+function replaceFrontmatter(source: string, header: ReturnType<typeof frontmatter>, doc: Document) {
+  const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
+  const text = doc.toString().replace(/\n/g, newline);
+  if (header) return source.slice(0, header.start) + text + source.slice(header.start + header.text.length);
+  const bom = source.startsWith('\ufeff') ? 1 : 0;
+  return source.slice(0, bom) + '---' + newline + text + '---' + newline + newline + source.slice(bom);
+}
+
 export function updateStructuredFrontmatter(source: string, input: PluginFrontmatter) {
   const { header, doc, data } = parseStructuredFrontmatter(source);
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(structuredYamlError);
@@ -102,11 +140,7 @@ export function updateStructuredFrontmatter(source: string, input: PluginFrontma
   }
   const output: Document = doc;
   output.contents = merge(doc.contents, replacement);
-  const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
-  const text = output.toString().replace(/\n/g, newline);
-  if (header) return source.slice(0, header.start) + text + source.slice(header.start + header.text.length);
-  const bom = source.startsWith('\ufeff') ? 1 : 0;
-  return source.slice(0, bom) + '---' + newline + text + '---' + newline + newline + source.slice(bom);
+  return replaceFrontmatter(source, header, output);
 }
 
 type StringNode = Scalar.Parsed & { value: string };

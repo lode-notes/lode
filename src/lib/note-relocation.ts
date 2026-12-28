@@ -1,6 +1,6 @@
 import { markdownEditor } from './markdown-syntax';
 import { wikiSyntax } from './markdown';
-import { frontmatter, frontmatterMetadata } from './frontmatter';
+import { frontmatter, frontmatterMetadata, noteCover } from './frontmatter';
 import { fileName, isMarkdown, linkFragment, noteTitle } from './paths';
 import type { LinkResolver, VaultLink } from './paths';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
@@ -180,6 +180,16 @@ export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
       const insert = encodePath(targetPath) + (fragment === fragmentOf(target) ? fragmentOf(inner) : fragment);
       if (insert !== inner) edits.push({ from: node.from + Number(wrapped), to: node.to - Number(wrapped), insert });
     } });
+
+    const header = frontmatter(parseSource);
+    const cover = header && noteCover(header.text);
+    const replacement = cover && newTarget(cover.target, false);
+    if (header && cover && replacement) {
+      const [start, end] = cover.range;
+      const insert = JSON.stringify('/' + encodePath(replacement.path)) + (header.text[end - 1] === '\n' ? '\n' : '');
+      edits.push({ from: header.start + start, to: header.start + end, insert });
+      edits.sort((a, b) => a.from - b.from);
+    }
 
     let skipped = 0;
     function originalOffset(offset: number) {

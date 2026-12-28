@@ -11,7 +11,7 @@ import { positionTaskCheckboxes, taskPlanningComment } from './markdown-tasks';
 import type { HeadingJump, Section, SectionChange } from './outline';
 import { calloutHeader, calloutTitle, escape, footnoteDefinitions, obsidianFootnotes, obsidianFormatting, renderWithFootnotes } from './markdown-obsidian';
 import type { Callout } from './markdown-obsidian';
-import { frontmatter, frontmatterMetadata, noteProperties } from './frontmatter';
+import { frontmatter, frontmatterMetadata, noteCover, noteProperties } from './frontmatter';
 import { footnotePlacement } from './footnote-placement';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
@@ -446,6 +446,8 @@ export function noteAttachmentReferences(raw: string) {
     const title = tokenHeading(token);
     return title !== undefined && token.type === 'heading' ? [{ title, level: token.depth }] : [];
   });
+  const cover = header && noteCover(header.text);
+  if (cover) links.push({ target: cover.target, wiki: false, embed: true });
   return {
     links, aliases: header ? frontmatterMetadata(header.text).aliases : [],
     hasFragment: (fragment: string) => fragment.startsWith('^') ? blocks.has(fragment.slice(1)) : findHeading(headings, fragment) !== -1,

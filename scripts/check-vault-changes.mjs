@@ -13,13 +13,32 @@ const { noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocation.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
-const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
-const { convertNoteProperty, noteProperties, setNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { rewriteCanvasLinks, brokenProjectLinks, inspectProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
+const { convertNoteProperty, frontmatter, noteCover, noteProperties, setNoteProperty, writeNoteCover } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { consolidatableAttachments, findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
 
 const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
 const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
 const merge = { title: 'Merge notes', updates: [note], archives: [archive] };
+
+test('note covers preserve the note and count as attachment references when files move', () => {
+  const path = 'Notes/Index.md';
+  const image = 'Images/Old #1.jpg';
+  const moved = 'Cover.jpg';
+  const cover = { image: '/Images/Old%20%231.jpg', x: 0, y: 75 };
+  const source = '\ufeff---\r\nstatus: Draft # keep\r\n---\r\n\r\n# Note\r\n';
+  const previous = writeNoteCover(source, cover);
+  assert.equal(noteCover(frontmatter(previous).text).x, 0);
+  assert.match(previous, /status: Draft # keep\r\n/);
+  assert.ok(previous.startsWith('\ufeff---\r\n') && previous.endsWith('\r\n# Note\r\n'));
+  assert.ok(inspectProjectLinks({ files: [path, image], notes: [{ path, previous }], canvases: [] }).referenced.has(image));
+  const before = new LinkResolver([path, image]);
+  const after = new LinkResolver([path, moved]);
+  const rewritten = noteLinkRewriter(before, after, new Map([[image, moved]]))(previous, path);
+  assert.equal(rewritten, previous.replace(cover.image, '"/Cover.jpg"'));
+  assert.equal(writeNoteCover(rewritten, null), source);
+  assert.ok(writeNoteCover('Plain note', cover).endsWith('---\n\nPlain note'));
+});
 
 test('prepending a merge preserves the destination frontmatter and both heading targets', () => {
   const source = 'Source.md';

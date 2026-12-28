@@ -30,7 +30,24 @@ Open an `.xlsx` file from **Files** or a note link to browse it in a read-only g
 ![[diagram.svg|400]]
 ```
 
-Paths are relative to the note. `|400` requests a width of 400 pixels. To attach a recording, run **Record audio** and allow microphone access. **Stop recording** saves the file and adds a playback link.
+Paths are relative to the note. `|400` requests a width of 400 pixels.
+
+## Add a note cover
+
+Run **Set note cover…** from the command palette and choose an image already in the project. The cover appears above the note title. Use **Reposition cover** to preview the crop, then **Save position** to keep it. **Change cover** picks a different image, and **Remove cover** clears the cover while keeping the attachment.
+
+Lode stores the project-root image path and crop position in the note’s YAML frontmatter:
+
+```yaml
+lode-cover:
+  image: /Attachments/Venue%20photo.jpg
+  x: 50
+  y: 30
+```
+
+Position values are percentages: `0` aligns to the left or top, `50` centers the image, and `100` aligns to the right or bottom. Cropping only affects the note header.
+
+To attach a recording, run **Record audio** and allow microphone access. **Stop recording** saves the file and adds a playback link.
 
 ## Read EPUB books
 

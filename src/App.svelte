@@ -86,6 +86,7 @@
   import ToolbarTooltip from './components/ToolbarTooltip.svelte';
   import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
+  import NoteCover from './components/NoteCover.svelte';
   import ProjectPicker from './components/ProjectPicker.svelte';
   import LooseFileViewer from './components/LooseFileViewer.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
@@ -202,7 +203,7 @@
   import type { RecoveryItem } from './lib/recovery';
   import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
   import type { VaultLink } from './lib/paths';
-  import { markdownFileLink } from './lib/markdown-file-link';
+  import { encodePath, markdownFileLink } from './lib/markdown-file-link';
   import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
@@ -215,7 +216,8 @@
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { supportsExternalAttachment } from './lib/external-attachments';
   import { watchProject } from './lib/project-watch';
-  import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
+  import { addNoteMetadata, copyNoteProperties, frontmatter, noteCover, readStructuredFrontmatter, updateStructuredFrontmatter, writeNoteCover } from './lib/frontmatter';
+  import type { NoteCoverPosition } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, forgetVault, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, retargetFolderSorting, selectionRoots, sortTreeChildren, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, FolderSort, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
@@ -532,7 +534,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'set-note-cover' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -698,6 +700,7 @@
   let creatingTemplateFromPicker = $state(false);
   let defaultTemplateRequest = $state.raw<object>();
   let yamlTarget = $state.raw<{ document: NoteDocument; path: string; source: string }>();
+  let coverTarget = $state.raw<{ document: NoteDocument; path: string; vault: DesktopVault }>();
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
   const currentModalTitle = $derived(!currentModal || currentModal === 'palette' || isSettingsPage(currentModal) ? ''
@@ -706,6 +709,7 @@
     : currentModal === 'insert-footnote' ? 'Insert named footnote'
     : currentModal === 'insert-project-link' ? 'Insert link from project'
     : currentModal === 'insert-attachment' ? 'Insert existing attachment'
+    : currentModal === 'set-note-cover' ? t('Choose note cover')
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
@@ -2710,6 +2714,7 @@
     closeLookup(false);
     defaultTemplateRequest = undefined;
     if (kind !== 'add-yaml') yamlTarget = undefined;
+    if (kind !== 'set-note-cover') coverTarget = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
     if (kind !== 'terminal') terminalTarget = undefined;
@@ -2757,7 +2762,7 @@
     else if (kind === 'recent-vaults' && !mobileApp) projectPicker?.focus();
     else if (kind === 'command-buttons') dialog.querySelector<HTMLInputElement>('[data-command-button-search]')?.focus();
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
-    else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
+    else if (kind === 'insert-project-link' || kind === 'insert-attachment' || kind === 'set-note-cover') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
     else if (kind === 'insert-emoji') dialog.querySelector<HTMLInputElement>('[data-emoji-picker-focus]')?.focus();
     else if (kind === 'find-replace') dialog.querySelector<HTMLInputElement>('[data-find-replace-query]')?.select();
     else if (kind === 'keyboard') dialog.querySelector<HTMLInputElement>('[data-shortcut-search]')?.focus();
@@ -2849,6 +2854,7 @@
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
     yamlTarget = undefined;
+    coverTarget = undefined;
     namedTemplate = undefined;
     selectionTemplate = undefined;
     extraction = undefined;
@@ -3423,6 +3429,7 @@
     return [
       { label: t('Save note'), shortcut: shortcutLabel(keyboard, 'save'), run: () => note?.flush() },
       { label: t('Copy note link'), run: () => copyNoteLink(path) },
+      ...(model.vault ? [{ label: t('Set note cover…'), run: () => openNoteCover() }] : []),
       bookmark,
       { label: t('Show backlinks'), run: () => showSidebar('backlinks') },
     ];
@@ -5385,6 +5392,50 @@
       ? { text: request.text ?? '', path: request.path ?? undefined }
       : undefined;
     return showModal('capture');
+  }
+
+  function canEditCover(document: NoteDocument) {
+    return !model.busy && document.outsideVersion === undefined && !document.fileUnavailable
+      && model.documents.get(document.active) === document;
+  }
+
+  function openNoteCover(index = focusedPane) {
+    const path = panes[index]?.active;
+    const document = path && model.documents.get(path);
+    const vault = model.vault;
+    if (!vault || !document || !canEditCover(document)) return;
+    focusedPane = index;
+    coverTarget = { document, path, vault };
+    return showModal('set-note-cover');
+  }
+
+  function chooseNoteCover(path: string) {
+    const target = coverTarget;
+    try {
+      if (!target || target.vault !== model.vault || target.path !== target.document.active || !canEditCover(target.document)) {
+        throw new Error(t('The note changed. Reopen the cover picker.'));
+      }
+      if (!imageType(path) || !model.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) {
+        throw new Error(t('This image is no longer in the project.'));
+      }
+      const source = target.document.draft;
+      const image = '/' + encodePath(path);
+      if (noteCover(frontmatter(source)?.text ?? '')?.target !== image) {
+        applyNoteFrontmatter(target.document, source, writeNoteCover(source, { image, x: 50, y: 50 }));
+      }
+      closeModal();
+    } catch (error) { modalError = message(error); }
+  }
+
+  function changeNoteCover(document: NoteDocument, image: string, position?: NoteCoverPosition) {
+    if (!canEditCover(document)) return false;
+    try {
+      const source = document.draft;
+      if (noteCover(frontmatter(source)?.text ?? '')?.target !== image) throw new Error(t('The note cover changed. Try again.'));
+      const next = writeNoteCover(source, position ? { image, ...position } : null);
+      if (next !== source) applyNoteFrontmatter(document, source, next);
+      return true;
+    } catch (error) { uiError = message(error); return false; }
   }
 
   function sendCaptureWindowReply(payload: CaptureWindowReply) {
@@ -8010,6 +8061,8 @@
     );
     add(project ?? editor, { id: 'attach-local-file', title: t("Attach local file"), detail: t("Editor"), icon: Paperclip, editorOnly: true,
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
+    addNameable(project ?? markdown, { id: 'set-note-cover', title: t('Set note cover…'), detail: t('Note'), icon: Paperclip,
+      keywords: 'choose image banner header attachment', run: () => openNoteCover() });
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: t("Quick capture"), detail: quickCapturePath, category: t("Journal"), icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
     if (desktopWindow) add(project, { id: 'quick-capture-window', title: t('Open Quick Capture window'), detail: quickCapturePath,
@@ -9539,6 +9592,7 @@
 
                {@const title = noteTitle(document.active)}
                {@const titleIcon = projectIconFor(document.active, 'note')}
+               {@const cover = noteCover(frontmatter(document.draftSnapshot)?.text ?? '')}
                {@const editorKey = { document, revision: document.documentRevision }}
                {@const blockFocus = ui.blockFocus?.document === document ? ui.blockFocus : undefined}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
@@ -9548,6 +9602,15 @@
                   canvasEmbeds: canvasEmbeds?.[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                  trustedMarkdown, listPattern,
                }}
+               {#snippet coverHeader()}
+                 {#if cover && model.vault && !distractionFree}
+                   {@const path = model.resolver.resolve(document.active, { target: cover.target, wiki: false })}
+                   <NoteCover vault={model.vault} path={path && imageType(path) ? path : undefined} position={cover}
+                     disabled={!canEditCover(document)} onchoose={() => openNoteCover(index)}
+                     onposition={(position) => changeNoteCover(document, cover.target, position)}
+                     onremove={() => changeNoteCover(document, cover.target)} />
+                 {/if}
+               {/snippet}
                {#if !singlePane && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
                  <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label={t("Note plugin actions")}>
                    {#each trustedPlugins.widgets.filter(({ location }) => location === 'note') as widget (widget.key)}
@@ -9623,7 +9686,7 @@
                       <p class="pane-placeholder">{t("Opening editor…")}</p>
                     {:then { default: Editor }}
                       {#key editorKey}
-                          <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} cover={coverHeader} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={quietWorkspaceChange} {analyzeFootnotes} {newFootnotePlacement} {showFootnotePrompt}
                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
@@ -9664,7 +9727,7 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key document}
-                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
+                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} cover={coverHeader} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draftSnapshot.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
@@ -10158,6 +10221,9 @@
     <CommandButtons buttons={layout.panelButtons.custom} commands={[...panelCommands.values()]}
       initialLocation={commandButtonLocation} onsave={saveCommandButton}
       onremove={(id) => updateCommandButtons(layout.panelButtons.custom.filter((button) => button.id !== id))} />
+  {:else if currentModal === 'set-note-cover'}
+    <ProjectLinkPicker attachments searchLabelOverride={t('Search project images')} initialLabel="" readNote={readPreviewNote}
+      files={paletteProjectEntries.attachments.filter(({ id }) => imageType(id))} oninsert={({ path }) => chooseNoteCover(path)} />
   {:else if currentModal === 'insert-project-link' || currentModal === 'insert-attachment'}
     {#key currentModal}
       <ProjectLinkPicker attachments={currentModal === 'insert-attachment'}

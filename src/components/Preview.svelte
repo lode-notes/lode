@@ -19,7 +19,7 @@
   import type { HeadingJump } from '../lib/outline';
   import type { VaultLink } from '../lib/paths';
 
-  let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, saveBlockEmbed, heading, headingColors, onselection, onnavigate,
+  let { source = '', sanitizedMarkup, title, titleIcon, cover, onrename, path, vault, resolver, readNote, saveBlockEmbed, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu, onclosefind,
     renderInBackground, afterEditor, listPattern, children, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
@@ -28,6 +28,7 @@
     sanitizedMarkup?: string;
     title?: string;
     titleIcon?: ProjectIcon;
+    cover?: Snippet;
     onrename?: (title: string) => Promise<void>;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
@@ -219,7 +220,7 @@
   oncontextmenu={oncontextmenu ? (event) => oncontextmenu(event, blockAt(event)) : undefined}>
   {#if onclosefind}<ReadingFind article={node} rendered={html} onclose={onclosefind} />{/if}
   <div class="reading-content">
-    {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
+    {#if title}<NoteTitle {title} {titleIcon} {cover} {onrename} disabled={tasksDisabled} />{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label={t('Markdown preview')} bind:this={node} onchange={taskChanged}>
       {#if html !== undefined}
         {@html html}

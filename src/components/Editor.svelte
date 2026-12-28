@@ -11,7 +11,7 @@
 <script lang="ts">
   import { commandLabel } from '../lib/command-labels.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
+  import { flushSync, mount, onMount, unmount, untrack, type Snippet } from 'svelte';
   import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import type { Text } from '@codemirror/state';
   import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
@@ -117,7 +117,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext,
+    value, title, titleIcon, cover, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
@@ -129,6 +129,7 @@
     noteSource?: (path: string) => string | undefined;
     title?: string;
     titleIcon?: ProjectIcon;
+    cover?: Snippet;
     readonly?: boolean;
     fileChangePending: boolean;
     quietFileChange?: boolean;
@@ -1711,6 +1712,7 @@
       this.component = mount(NoteTitle, { target: element, props: {
         title: this.title,
         get titleIcon() { return titleIcon; },
+        get cover() { return cover; },
         get onrename() { return readonly ? undefined : onrename; },
         get disabled() { return controlsDisabled; },
       } });

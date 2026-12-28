@@ -418,6 +418,38 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
   }
 }
 
+test('note covers pick an image, preview and save the crop, and remove it from Reading view', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => window.fixture.write('images/cover.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="orange"/></svg>'));
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('combobox').fill('>' + title);
+      await palette.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+    };
+    await run('Refresh project');
+    await run('Set note cover…');
+    const picker = page.getByRole('dialog', { name: 'Choose note cover' });
+    await picker.getByRole('combobox', { name: 'Search project images' }).fill('cover.svg');
+    await picker.getByRole('option', { name: /cover\.svg/ }).click();
+    const cover = page.locator('[data-lode-part="note-cover"]');
+    await cover.locator('img').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-lode-part="note-cover"] img')?.naturalWidth > 0);
+    await cover.getByRole('button', { name: 'Reposition cover' }).click();
+    await cover.getByRole('slider', { name: 'Vertical position' }).press('End');
+    await cover.getByRole('button', { name: 'Save position' }).click();
+    await page.waitForFunction(() => /image: \/images\/cover\.svg\s+x: 50\s+y: 100/.test(window.fixture.read('00 Home.md')));
+    await run('Switch to Read');
+    await page.locator('[data-note-view="read"]').locator('[data-lode-part="note-cover"] img').waitFor();
+    assert.equal(await cover.locator('img').evaluate((image) => getComputedStyle(image).objectPosition), '50% 100%');
+    await cover.getByRole('button', { name: 'Remove cover' }).click();
+    await cover.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !window.fixture.read('00 Home.md').includes('lode-cover:'));
+    assert.match(await read('images/cover.svg'), /<svg/);
+    assert.match(await read('00 Home.md'), /# Home/);
+  }));
+
 test('relationship graph arranges notes, connects a reference, and creates a linked child', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => window.fixture.write('00 Home.md',

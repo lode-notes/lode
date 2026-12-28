@@ -7,12 +7,13 @@
   import { headingLinkFragments, noteBlocks, noteOutline } from '../lib/markdown';
   import type { ProjectLinkChoice, ProjectLinkFormat } from '../lib/note-insertions';
 
-  let { files, attachments, initialLabel, readNote, oninsert }: {
+  let { files, attachments, initialLabel, readNote, oninsert, searchLabelOverride }: {
     files: PaletteEntry[];
     attachments: boolean;
     initialLabel: string;
     readNote: (path: string) => string | undefined | Promise<string | undefined>;
     oninsert: (choice: ProjectLinkChoice) => void;
+    searchLabelOverride?: string;
   } = $props();
 
   let file = $state.raw<PaletteEntry>();
@@ -51,7 +52,7 @@
 
   const showSearch = $derived(!file || (target !== 'note' && !location));
   const labelPlaceholder = $derived(location?.title || file?.title || '');
-  const searchLabel = $derived(!file ? attachments ? t('Search project attachments') : t('Search project notes')
+  const searchLabel = $derived(!file ? searchLabelOverride ?? (attachments ? t('Search project attachments') : t('Search project notes'))
     : target === 'heading' ? t('Search headings in this note') : t('Search blocks in this note'));
   const entries = $derived.by((): PaletteEntry[] => {
     if (!file) return files;
