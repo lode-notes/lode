@@ -237,7 +237,7 @@
   import { pluginConversion } from './lib/plugin-conversion';
   import { pluginProjectFiles } from './lib/plugin-project-files';
   import { withPluginSignal } from './lib/plugin-signal';
-  import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, setMarkdownSerializers, setMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './lib/plugin-markdown';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, legacyKanbanBoardName, planningBoardName, setMarkdownSerializers, setMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './lib/plugin-markdown';
   import type { MarkdownSyntaxRule } from './lib/plugin-markdown';
   import { pluginJobs } from './lib/plugin-jobs';
   import { pluginGraphPage, queryPluginBase } from './lib/plugin-data-views';
@@ -1117,6 +1117,11 @@
     const rules = vaultKey ? activeCommunity.flatMap((plugin): MarkdownSyntaxRule[] => community.hasPermission(plugin, vaultKey!, 'editor:extensions')
       ? [...(plugin.manifest.markdownSyntax ?? []).map(({ id, style, body }) => ({ name: `${plugin.manifest.id}/${id}`, style, body })),
         ...(plugin.manifest.markdownBlocks ?? []).map(({ id, body }) => ({ name: `${plugin.manifest.id}/${id}`, body }))] : []) : [];
+    // Notes from Kanban Boards keep their original fence when Tasks and Planning takes over.
+    const planningBoard = rules.find((rule) => rule.name === planningBoardName && isPluginBlockRule(rule));
+    if (planningBoard && !rules.some(({ name }) => name === legacyKanbanBoardName)) {
+      rules.push({ ...planningBoard, name: legacyKanbanBoardName });
+    }
     rules.unshift(...inlinePropertySyntax);
     return rules.length ? rules : emptyMarkdownSyntax;
   });
@@ -1128,6 +1133,11 @@
   const pluginSerializers = $derived.by(() => {
     const rules = new Set(pluginSyntax.map((rule) => `${isPluginBlockRule(rule) ? 'block' : 'inline'}:${rule.name}`));
     const serializers = trustedPlugins.serializers.filter(({ kind, name }) => rules.has(`${kind}:${name}`));
+    const planningBoard = serializers.find(({ kind, name }) => kind === 'block' && name === planningBoardName);
+    if (planningBoard && rules.has(`block:${legacyKanbanBoardName}`)
+      && !serializers.some(({ kind, name }) => kind === 'block' && name === legacyKanbanBoardName)) {
+      serializers.push({ ...planningBoard, name: legacyKanbanBoardName });
+    }
     serializers.unshift(...inlinePropertySerializers);
     return serializers.length ? serializers : emptyMarkdownSerializers;
   });

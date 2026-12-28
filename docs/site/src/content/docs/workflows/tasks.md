@@ -24,6 +24,12 @@ With Tasks and Planning 0.3.0 or later, open **Card details** on a Kanban card t
 
 Drag a card above or below another card, or use the up and down buttons. Lane order is saved per project on this device and does not change the order of checkboxes in notes.
 
+## Create an inline Kanban board
+
+With Tasks and Planning 0.5.0 or later, open a note in Live Preview and run **Insert Kanban board**. Add columns and cards, move cards by dragging on desktop or using the card’s **Actions** menu, and archive completed cards. Use **Filter cards** to match card text, tags, or dates. Reading view and embeds show the board without edit controls.
+
+If you used the standalone **Kanban Boards** plugin, update Lode and enable Tasks and Planning before disabling Kanban Boards. Your existing boards and archives stay in the same Markdown notes.
+
 ## Edit an existing Markdown board
 
 With Tasks and Planning 0.2.0 or later, open a note with `kanban-plugin` in its frontmatter and run **Open Markdown board**. Drag a card within or between columns, or select it and use the move controls. The plugin saves the new order in the original note and preserves archived cards, board settings, and Markdown such as nested lists, links, and tags.

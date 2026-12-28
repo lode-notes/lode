@@ -10,7 +10,7 @@ import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from 
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
 import { t } from './i18n.svelte';
-import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
+import { emptyMarkdownSerializers, emptyMarkdownSyntax, planningBoardName, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import { calloutHeader, followRenderedFootnote } from './markdown-obsidian';
 import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
@@ -823,6 +823,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     const headings: Range<GutterMarker>[] = [];
     const { end: headerEnd } = state.field(frontmatterBoundary);
     const rendering = state.facet(livePluginMarkdown);
+    const rendersTaskQueries = rendering.serializers.some(({ kind, name }) => kind === 'block' && name === planningBoardName);
     const listPattern = state.facet(liveListPattern)[0];
     const tree = syntaxTree(state);
     const selection = state.selection.main.head;
@@ -884,7 +885,10 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (editingBlock(start, to)) continue;
       if (name === 'FencedCode' && !state.readOnly) {
-        const widget = liveCodeBlock(state, node, canEdit);
+        // Render active task queries as Markdown so the planner can mount its query view.
+        const info = rendersTaskQueries ? node.getChild('CodeInfo') : null;
+        const taskQuery = info && state.sliceDoc(info.from, info.to).trim().split(/\s/u, 1)[0] === 'tasks';
+        const widget = taskQuery ? undefined : liveCodeBlock(state, node, canEdit);
         if (widget) {
           decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
           continue;

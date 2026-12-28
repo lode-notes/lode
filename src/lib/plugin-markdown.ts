@@ -10,6 +10,8 @@ export type MarkdownSerializer = { name: string } & (
 );
 export const emptyMarkdownSyntax: readonly MarkdownSyntaxRule[] = [];
 export const emptyMarkdownSerializers: readonly MarkdownSerializer[] = [];
+export const planningBoardName = 'lode-tools.tasks-planning/board';
+export const legacyKanbanBoardName = 'lode-tools.kanban/board';
 let activeSyntax = emptyMarkdownSyntax;
 let activeSerializers = emptyMarkdownSerializers;
 let fenceLimit = 13;
