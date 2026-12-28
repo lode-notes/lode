@@ -623,6 +623,56 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-code-block :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: light-dark(#34651f, #b5d88a); }
 .markdown-code-block :is(.hljs-number, .hljs-literal, .hljs-deletion) { color: light-dark(#a34120, #ffc19f); }
 .markdown-code-block :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-tag, .hljs-attr, .hljs-variable) { color: light-dark(#205e9b, #9bcbff); }
+.live-editor .cm-live-code-panel {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--quote);
+  white-space: normal;
+}
+.cm-live-code-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+  font: .8rem var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
+}
+.cm-live-code-toolbar button { margin-inline-start: auto; }
+.cm-live-code-toolbar [role="status"]:empty { display: none; }
+.cm-live-code-body { position: relative; overflow: clip; }
+.markdown-body .cm-live-code-body :is(pre, textarea) {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: .87em/1.55 var(--mono);
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  text-align: start;
+  tab-size: 4;
+  white-space: pre;
+}
+.markdown-body .cm-live-code-body pre { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
+.cm-live-code-body .hljs-comment { font-style: normal; }
+.markdown-body .cm-live-code-body textarea {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  overflow: auto;
+  color: transparent;
+  caret-color: var(--text);
+}
+.cm-live-code-body textarea::selection { color: transparent; background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.cm-live-code-body textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) {
+  .cm-live-code-body pre { visibility: hidden; }
+  .markdown-body .cm-live-code-body textarea { color: CanvasText; caret-color: auto; }
+  .cm-live-code-body textarea::selection { color: HighlightText; background: Highlight; }
+}
 .markdown-body hr { border: 0; border-top: 1px solid var(--line); }
 .markdown-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; margin-bottom: 1.2em; }
 .markdown-body :is(td,th) { padding: 6px 10px; border: 1px solid var(--line); }

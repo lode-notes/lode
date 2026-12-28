@@ -864,6 +864,77 @@ test('fold arrows are optional and heading arrows appear on hover in Live Previe
   }
 });
 
+test('Live Preview code panels write Markdown and share note undo history', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    const note = 'lode.sample-notes.v1.Start here.md';
+    const original = ['Before', '', '```js example', 'const value = 1;', '```', '', '~~~', '~~~', '', 'After'].join('\n');
+    await page.addInitScript(({ note, original }) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (localStorage.getItem(note) === null) localStorage.setItem(note, original);
+    }, { note, original });
+    await page.goto(url.href, { timeout: 30000 });
+    const switchToLive = async () => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Live Preview');
+      const option = page.getByRole('option').filter({ hasText: 'Switch to Live Preview' });
+      if (await option.isEnabled()) await option.click();
+      else await page.keyboard.press('Escape');
+    };
+    await switchToLive();
+    const panels = page.locator('.cm-live-code-panel');
+    const first = panels.first();
+    const input = first.getByRole('textbox', { name: 'Code block', exact: true });
+    const language = first.getByRole('combobox', { name: 'Code language' });
+    await first.locator('.hljs-keyword').getByText('const').waitFor();
+    assert.equal(await language.inputValue(), 'js');
+    const box = await input.boundingBox();
+    assert.ok(box);
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height + 48, { steps: 5 });
+    await page.mouse.up();
+    const height = (await input.boundingBox()).height;
+    assert.ok(height > box.height);
+    const code = 'const value = 2;\n```\n';
+    await input.fill(code);
+    assert.equal(await input.inputValue(), code);
+    assert.equal((await input.boundingBox()).height, height);
+    await input.press('ControlOrMeta+z');
+    assert.equal(await input.inputValue(), 'const value = 1;');
+    await input.press('ControlOrMeta+Shift+z');
+    assert.equal(await input.inputValue(), code);
+    await language.selectOption('typescript');
+    await language.press('ControlOrMeta+z');
+    assert.equal(await language.inputValue(), 'js');
+    await language.press('ControlOrMeta+Shift+z');
+    await first.getByRole('button', { name: 'Copy code' }).click();
+    await first.getByRole('status').getByText('Copied').waitFor();
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), code);
+    const empty = panels.nth(1).getByRole('textbox', { name: 'Code block', exact: true });
+    await empty.fill('fresh');
+    const saved = ['Before', '', '````typescript example', code, '````', '', '~~~', 'fresh', '~~~', '', 'After'].join('\n');
+    await page.waitForFunction(({ note, saved }) => localStorage.getItem(note) === saved, { note, saved });
+    await empty.press('Escape');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    await editor.locator('.cm-line').getByText('fresh', { exact: true }).waitFor();
+    await editor.press('ControlOrMeta+z');
+    await page.waitForFunction(({ note, saved }) => localStorage.getItem(note) === saved.replace('~~~\nfresh\n~~~', '~~~\n~~~'), { note, saved });
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('Live Preview tables stay rendered while editing, resizing, and leaving the table', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

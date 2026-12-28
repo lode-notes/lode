@@ -20,6 +20,7 @@ import { dragTag } from './note-tags';
 import { isTableMetadataComment } from './markdown-table-formulas';
 import { readTable, tableCellPosition } from './markdown-tables';
 import { focusLiveTableCell, LiveTableWidget } from './live-table';
+import { liveCodeBlock } from './live-code-block';
 import type { TableRendering } from './live-table';
 import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './markdown-tasks';
 import { externalUrl } from './paths';
@@ -882,6 +883,13 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const plugin = name === 'PluginBlock';
       if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (editingBlock(start, to)) continue;
+      if (name === 'FencedCode' && !state.readOnly) {
+        const widget = liveCodeBlock(state, node, canEdit);
+        if (widget) {
+          decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
+          continue;
+        }
+      }
       const tableOffsets: number[] = [];
       if (callout) node.cursor().iterate((child) => {
         if (child.name === 'Table') { tableOffsets.push(child.from - start); return false; }

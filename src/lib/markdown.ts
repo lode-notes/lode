@@ -22,6 +22,15 @@ import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSynt
 import { isOrderedListDirective, orderedListDirectiveMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 
+export const codeLanguages = hljs.listLanguages().sort();
+
+export function highlightCode(text: string, label?: string) {
+  const language = label?.toLowerCase();
+  return language && hljs.getLanguage(language)
+    ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+    : escape(text);
+}
+
 interface ListRenderOptions {
   outline?: { pattern: readonly OrderedListMarker[]; depth: number };
 }
@@ -281,12 +290,8 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
       if (plugin && !plugin.argument) return `<div data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="block"><pre><code>${escape(text)}</code></pre></div>\n`;
       if (lang?.trim().toLowerCase() === 'mermaid') return `<div class="mermaid-block"><pre><code class="language-mermaid">${escape(text)}</code></pre></div>\n`;
       const label = lang?.trim().split(/\s+/, 1)[0];
-      const language = label?.toLowerCase();
-      const content = language && hljs.getLanguage(language)
-        ? hljs.highlight(text, { language, ignoreIllegals: true }).value
-        : escape(text);
       const className = label ? ` class="language-${escape(label)}"` : '';
-      return `<div class="markdown-code-block"><pre><code${className}>${content}</code></pre></div>\n`;
+      return `<div class="markdown-code-block"><pre><code${className}>${highlightCode(text, label)}</code></pre></div>\n`;
     },
     checkbox(token) {
       if (!('taskOffset' in token) || typeof token.taskOffset !== 'number') return false;
