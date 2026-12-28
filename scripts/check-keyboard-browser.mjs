@@ -77,7 +77,7 @@ test('caret colors apply to regular and Vim cursors, persist, and reset', { time
   }
 });
 
-test('Vim mode is opt-in and supports motions, visual selections, and saved mappings', { timeout: 90000 }, async () => {
+test('Vim mode is opt-in and supports motions, visual selections, and vimrc import', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -85,12 +85,14 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(8000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const note = 'lode.sample-notes.v1.Start here.md';
       if (localStorage.getItem(note) === null) localStorage.setItem(note, 'one two three four\nfive six');
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(url.href, { timeout: 30000 });
     async function choose(command) {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       const palette = page.getByRole('dialog', { name: 'Command palette' });
@@ -169,7 +171,7 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
     await keys('gg0RZjk');
     await expectMode('Normal');
     await expectLine('Zne two three four');
-    await page.reload();
+    await page.reload({ timeout: 30000 });
     await editor.click();
     await expectMode('Normal');
     await keys('ggiYjk');
@@ -178,6 +180,55 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
 
     await choose('Open keyboard shortcuts');
     assert.equal(await mappingEditor.inputValue(), mappings);
+    const vimrc = page.locator('.vim-mappings input[type=file]');
+    const importFile = (text) => vimrc.setInputFiles({
+      name: '.vimrc', mimeType: 'text/plain', buffer: Buffer.from(text),
+    });
+    await importFile('set number');
+    await page.getByText('No supported Vim mappings were found.', { exact: true }).waitFor();
+    assert.equal(await mappingEditor.inputValue(), mappings);
+    assert.equal(await save.isDisabled(), true);
+
+    await importFile([
+      '" Vim configuration',
+      'set number',
+      'let mapleader = " "',
+      'nnoremap <leader>w w',
+      "let mapleader = '\\'",
+      'noremap <leader>h ^',
+      ':inoremap <silent> jj <esc>',
+      'xnoremap H ^',
+      'nnoremap <Plug>Example dd',
+      'if has("unix")',
+      'inoremap jk <Esc>',
+      'endif',
+    ].join('\r\n'));
+    await page.getByText('Review the imported mappings, then select Save Vim mappings.', { exact: true }).waitFor();
+    const imported = 'nnoremap \\h ^\nvnoremap \\h ^\nonoremap \\h ^\ninoremap jj <Esc>\nvnoremap H ^';
+    assert.equal(await mappingEditor.inputValue(), imported);
+    await page.getByText('Skipped vimrc lines: 6', { exact: true }).click();
+    await page.getByText('set number', { exact: true }).waitFor();
+    await page.getByText('inoremap jk <Esc>', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.keyboard.v1')).vimMappings), mappings);
+    await save.click();
+    await page.getByText('Vim mappings saved.', { exact: true }).waitFor();
+    await press('Escape');
+    await editor.click();
+    await keys('gg$\\h');
+    await keys('iXjj');
+    await expectMode('Normal');
+    await expectLine('XYZne two three four');
+    await keys('u');
+    await expectLine('YZne two three four');
+    await keys('gg0x.');
+    await expectLine('ne two three four');
+    await keys('uu');
+    await keys('gg0"ayiwG$"ap');
+    assert.equal(await editor.locator('.cm-line').last().textContent(), 'five SIXYZne');
+    await keys('u');
+
+    await choose('Open keyboard shortcuts');
+    assert.equal(await mappingEditor.inputValue(), imported);
     await mappingEditor.fill('');
     await save.click();
     await page.getByText('Vim mappings saved.', { exact: true }).waitFor();

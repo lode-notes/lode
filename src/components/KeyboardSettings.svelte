@@ -6,7 +6,7 @@
   import { rankEntries } from '../lib/commands';
   import { bindingsFor, changeShortcut, contextualShortcuts, formatChord, shortcutCatalog } from '../lib/keyboard';
   import type { CommandShortcut, ContextualShortcut, KeyboardSettings } from '../lib/keyboard';
-  import { parseVimMappings } from '../lib/vim-mappings';
+  import { importVimrc, parseVimMappings } from '../lib/vim-mappings';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
   let { settings, additional, contextual, commandTitles, onchange }: {
@@ -21,6 +21,9 @@
   let feedback = $state('');
   let vimDraft = $state<string>();
   let vimFeedback = $state('');
+  let vimrcPicker = $state<HTMLInputElement>();
+  let vimrcLoading = $state(false);
+  let vimrcSkipped = $state<ReturnType<typeof importVimrc>['skipped']>([]);
   let search: HTMLInputElement;
   let list: HTMLUListElement | undefined = $state();
   const rows = $derived.by(() => {
@@ -66,7 +69,31 @@
     }
     onchange({ ...settings, vimMappings: text || undefined });
     vimDraft = undefined;
-    vimFeedback = 'Vim mappings saved.';
+    vimFeedback = t('Vim mappings saved.');
+  }
+
+  async function loadVimrc(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    vimrcSkipped = [];
+    if (file.size > 256 * 1024) {
+      vimFeedback = t('Choose a vimrc file under 256 KiB.');
+      return;
+    }
+    vimrcLoading = true;
+    try {
+      const { text, skipped } = importVimrc(await file.text());
+      vimrcSkipped = skipped;
+      if (text) vimDraft = text;
+      vimFeedback = text
+        ? t('Review the imported mappings, then select Save Vim mappings.')
+        : t('No supported Vim mappings were found.');
+    } catch {
+      vimFeedback = t('Could not read the vimrc file.');
+    } finally {
+      vimrcLoading = false;
+    }
   }
 </script>
 
@@ -113,12 +140,27 @@
       </p>
       <textarea id="vim-mappings" aria-describedby="vim-mapping-help" rows="4" spellcheck="false" autocapitalize="off"
         placeholder={'inoremap jk <Esc>\nnnoremap <C-j> 5j'}
+        disabled={vimrcLoading}
         value={vimDraft ?? settings.vimMappings ?? ''}
         oninput={(event) => { vimDraft = event.currentTarget.value; vimFeedback = ''; }}></textarea>
       <div class="shortcut-actions">
-        <button class="secondary" disabled={vimDraft === undefined} onclick={saveVimMappings}>{t('Save Vim mappings')}</button>
+        <button class="secondary" disabled={vimrcLoading} onclick={() => vimrcPicker?.click()}>{t('Import vimrc')}</button>
+        <input type="file" hidden bind:this={vimrcPicker} onchange={(event) => loadVimrc(event.currentTarget)} />
+        <button class="secondary" disabled={vimrcLoading || vimDraft === undefined} onclick={saveVimMappings}>{t('Save Vim mappings')}</button>
       </div>
       {#if vimFeedback}<p class="setting-description" role="status">{vimFeedback}</p>{/if}
+      {#if vimrcSkipped.length}
+        <details>
+          <summary>{t('Skipped vimrc lines: {count}', { count: vimrcSkipped.length })}</summary>
+          <ul>
+            {#each vimrcSkipped as { line, text, invalidMapping } (line)}
+              <li>{t('Line {line}', { line })}: <code>{text}</code> — {invalidMapping
+                ? t('Unsupported key sequence')
+                : t('Unsupported vimrc directive or mapping form')}</li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     </fieldset>
   {/if}
   <div class="shortcut-search">

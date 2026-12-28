@@ -131,6 +131,10 @@ onoremap Q iw
 
 Use `<Nop>` as the destination to disable a binding in that mode. Delete a line and save to restore its default. Custom bindings apply in the Markdown editor and are saved with your keyboard preferences.
 
+To bring in mappings from a local `.vimrc` or `init.vim`, select **Import vimrc**. The supported mappings replace the draft under **Custom Vim bindings**; your saved bindings change only when you select **Save Vim mappings**. Open **Skipped vimrc lines** to see what was left out and where it appeared in the file.
+
+Import accepts the non-recursive forms above, `xnoremap` for Visual, and `noremap` for Normal, Visual, and operator-pending modes. It accepts `<silent>` and simple single-key `mapleader` and `maplocalleader` assignments. Later definitions of the same key in a mode take precedence. The Vim engine can run a shorter binding before a longer sequence completes. For example, Space is already a motion outside Insert mode, so import skips longer sequences starting with Space. Recursive mappings, `set` options, plugin mappings, and Vimscript are skipped. Configure the system clipboard using Lode’s Vim clipboard toggle.
+
 On a compatible desktop build, enable the [Code Block Navigation plugin](https://github.com/lode-notes/official-plugins/tree/code-block-navigation/lode-code-block-navigation) for your project to navigate functions and syntax blocks in JavaScript, JSX, TypeScript, TSX, Python, and Rust fences. It also adds Markdown heading and section motions, a code outline, breadcrumbs, folding, and optional inline syntax diagnostics.
 
 With the plugin enabled, you can use a plugin motion or text object as the mapping destination. For example, `nnoremap Q ]F` jumps to the next function end and `onoremap Q if` lets you use `dQ` to delete the enclosing function body.
