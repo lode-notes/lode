@@ -4,7 +4,11 @@ import type { AiScope, CommunityHostContext, CommunityCommandContext, CommunityP
   PasteContext, PluginCompletion, PluginDependency, PluginEditorAnalysis, PluginEvent, PluginFrontmatter, PluginJson, PluginNoteEdit, PluginPanelValues, PluginPanelView,
   PluginPermission, PluginProjectStorage, PluginRenderAction, PluginRenderInput, PluginRenderView,
   PluginEditorRanges, PluginSearchOptions, PluginNoteSearchOptions, PluginSettingValue, PluginSettings, PluginTextChange } from '@lode/plugin-sdk';
+import { t } from '../lib/i18n.svelte';
 import { mobileApp } from '../lib/mobile';
+
+const maxPackageMiB = 10;
+const maxPackageBytes = maxPackageMiB * 1024 * 1024;
 
 export const latestPluginApi: CommunityPluginManifestV15['apiVersion'] = 15;
 
@@ -311,7 +315,7 @@ export class CommunityPlugins {
 
   async installFile(file: File) {
     if (!file.name.toLowerCase().endsWith('.lode-plugin')) throw new Error('Choose a .lode-plugin file.');
-    if (file.size > 2 * 1024 * 1024) throw new Error('Plugin packages cannot exceed 2 MiB.');
+    if (file.size > maxPackageBytes) throw new Error(t('Plugin packages cannot exceed {limit} MiB.', { limit: maxPackageMiB }));
     const contents = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
     return this.install({ kind: 'file', package: contents });
   }
@@ -345,8 +349,9 @@ export class CommunityPlugins {
       const meta = await stat(path);
       const stamp = `${meta.size}:${meta.mtime?.getTime()}`;
       if (stopped || previousStamp === stamp) return;
-      const limit = 2 * 1024 * 1024;
-      if (!meta.isFile || meta.size > limit) throw new Error('Choose a regular package under 2 MiB.');
+      if (!meta.isFile || meta.size > maxPackageBytes) {
+        throw new Error(t('Choose a regular plugin package of {limit} MiB or less.', { limit: maxPackageMiB }));
+      }
       const file = await open(path, { read: true });
       let contents: string;
       try {

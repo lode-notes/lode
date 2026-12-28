@@ -36,7 +36,8 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 type Result<T> = std::result::Result<T, String>;
-const MAX_PACKAGE: usize = 2 * 1024 * 1024;
+const MAX_PACKAGE_MIB: usize = 10;
+const MAX_PACKAGE: usize = MAX_PACKAGE_MIB * 1024 * 1024;
 const MAX_PLUGINS: usize = 128;
 const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
@@ -1289,7 +1290,7 @@ fn prepare_install(
     listing: Option<(String, catalog::Entry)>,
 ) -> Result<PreparedInstall> {
     if bytes.len() > MAX_PACKAGE {
-        return Err("The plugin package exceeds 2 MiB.".into());
+        return Err(format!("The plugin package exceeds {MAX_PACKAGE_MIB} MiB."));
     }
     let bundle = Bundle::decode(bytes)?;
     if !bundle.manifest.runs_here() {
@@ -1614,6 +1615,21 @@ mod tests {
             "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package", "version": version,
             "apiVersion": 15, "permissions": [], "commands": [{ "id": "hello", "title": "Hello" }],
         }})).unwrap()
+    }
+
+    #[test]
+    fn plugin_package_size_limit_allows_ten_mib() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut bytes = package("1.0.0");
+        bytes.resize(10 * 1024 * 1024, b' ');
+
+        let installed = install(root, &bytes, None).unwrap();
+        let folder = plugin_folder(root, "maker.test").unwrap();
+        assert_eq!(read_package(&folder, &installed.release).unwrap(), bytes);
+
+        bytes.push(b' ');
+        assert!(matches!(install(root, &bytes, None), Err(err) if err.contains("10 MiB")));
     }
 
     #[test]

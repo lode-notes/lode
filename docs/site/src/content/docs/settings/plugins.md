@@ -123,7 +123,7 @@ In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lo
 
 ## Install and enable a community plugin
 
-Install a `.lode-plugin` package that declares Plugin API v15. On Android or iPhone, choose a release that declares mobile support.
+Install a `.lode-plugin` package of up to 10 MiB that declares Plugin API v15. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
 2. Select a catalog listing and choose **Install**, or choose **Install from file** and select a package.

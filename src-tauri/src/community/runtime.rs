@@ -1724,7 +1724,7 @@ mod tests {
             return;
         };
         let bytes = fs::read(path).expect("read plugin package");
-        assert!(bytes.len() <= MAX_PACKAGE, "package exceeds 2 MiB");
+        assert!(bytes.len() <= MAX_PACKAGE, "package exceeds {MAX_PACKAGE_MIB} MiB");
         let bundle = Bundle::decode(&bytes).expect("validate plugin manifest and package");
         let manifest = &bundle.manifest;
         let values = settings::resolve(&manifest.settings, &settings::Values::new());

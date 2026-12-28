@@ -188,7 +188,7 @@ const webview = permissions.includes('app:trusted') ? (await build({
   }],
 })).outputFiles[0].text : undefined;
 const bundle = `${JSON.stringify({ format: 1, manifest, code: outputFiles[0].text, webview })}\n`;
-if (Buffer.byteLength(bundle) > 2 * 1024 * 1024) throw new Error('Keep the .lode-plugin package under 2 MiB.');
+if (Buffer.byteLength(bundle) > 10 * 1024 * 1024) throw new Error('The .lode-plugin package must be 10 MiB or less.');
 const asset = `${id}-${version}.lode-plugin`;
 const sha256 = createHash('sha256').update(bundle).digest('hex');
 await mkdir('dist', { recursive: true });
