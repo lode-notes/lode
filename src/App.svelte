@@ -206,7 +206,7 @@
   import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
-  import type { MatchRange } from './lib/find-replace';
+  import type { TextReplacement } from './lib/find-replace';
   import { VaultSearchClient } from './lib/search-client';
   import { literalPattern, quoteSearchTerm } from './lib/search-query';
   import type { SearchEmbedContext, SearchTab } from './lib/search-embed';
@@ -6478,7 +6478,7 @@
   }
 
   async function replaceInCurrentNote(target: NonNullable<typeof findReplaceTarget>, source: string,
-    matches: readonly MatchRange[], replacement: string) {
+    edits: TextReplacement[]) {
     const { note: document, pane, vault } = target;
     const current = () => currentModal === 'find-replace' && findReplaceTarget === target && model.vault === vault && !model.busy &&
       document && panes[pane]?.active === document.active && model.documents.get(document.active) === document && document.draft === source;
@@ -6489,8 +6489,8 @@
       setPane(pane, { ...panes[pane], view: 'source' });
       await tick();
     }
-    if (!current() || !paneUI[pane].editor?.applySourceEdits(matches.map((match) => ({ ...match, insert: replacement })), source,
-      matches[0].from + replacement.length)) throw new Error('The note changed or its editor is still opening. Try again.');
+    if (!current() || !paneUI[pane].editor?.applySourceEdits(edits, source,
+      edits[0].from + edits[0].insert.length)) throw new Error('The note changed or its editor is still opening. Try again.');
   }
 
   function openFindMatch(target: NonNullable<typeof findReplaceTarget>, path: string, match: SearchMatch) {
@@ -10218,7 +10218,7 @@
     {:then { default: FindAndReplace }}
       {#key target}
         <FindAndReplace {model} note={target.note} initialText={target.text} startAt={target.startAt} onapply={maintenanceApplied}
-          onopen={(path, match) => openFindMatch(target, path, match)} onreplace={(source, matches, replacement) => replaceInCurrentNote(target, source, matches, replacement)} />
+          onopen={(path, match) => openFindMatch(target, path, match)} onreplace={(source, edits) => replaceInCurrentNote(target, source, edits)} />
       {/key}
     {:catch}
       <p class="modal-error" role="alert">{t("Could not open Find and Replace.")}</p>

@@ -2430,6 +2430,56 @@ test('Find and Replace searches notes, folders, and the project and previews bul
     assert.match(await read('Copy.md'), /Identical notes\./u);
   }));
 
+test('Find and Replace uses regex captures and path globs in the reviewed changes', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.fixture.mkdir('images/nested');
+      window.fixture.write('images/First.md', 'Code 12\r\nCode 34');
+      window.fixture.write('images/Second.md', 'Code 56');
+      window.fixture.write('images/nested/Skipped.md', 'Code 78');
+      window.fixture.write('Outside.md', 'Code 90');
+    });
+    await page.keyboard.press('Control+h');
+    const replace = page.getByRole('dialog', { name: 'Find and Replace' });
+    const find = replace.getByLabel('Find text');
+    await replace.getByRole('checkbox', { name: 'Regular expression' }).check();
+    await find.fill('(');
+    await replace.getByText('Invalid regular expression.').waitFor();
+    assert.equal(await replace.getByRole('button', { name: 'Replace', exact: true }).isEnabled(), false);
+    await find.fill('(?<name>Home)');
+    await replace.getByLabel('Replace with').fill('$<name>!');
+    await replace.getByRole('button', { name: 'Replace', exact: true }).click();
+    await replace.getByText('Replaced 1 match.').waitFor();
+    await replace.getByRole('button', { name: 'Close dialog' }).click();
+    await page.locator('.cm-content').filter({ hasText: 'Home!' }).waitFor();
+    await page.locator('.cm-content').press('Control+z');
+
+    await page.keyboard.press('Control+h');
+    await replace.getByLabel('Look in').selectOption('project');
+    await replace.getByRole('checkbox', { name: 'Regular expression' }).check();
+    await find.fill('^(?<label>Code) (\\d+)$');
+    await replace.getByLabel('Replace with').fill('$2: $<label> $$');
+    await replace.getByLabel('Include globs').fill('images/**/*.md');
+    await replace.getByLabel('Exclude globs').fill('images/nested/**');
+    await replace.getByRole('button', { name: 'Find all' }).click();
+    await replace.getByText('3 matches in 2 notes.').waitFor();
+    await replace.getByRole('button', { name: 'Preview changes' }).click();
+    await replace.getByLabel(/Review affected files/).selectOption('images/First.md');
+    assert.equal(await replace.getByLabel('After', { exact: true }).inputValue(), '12: Code $\n34: Code $');
+    await replace.getByRole('checkbox', { name: 'images/Second.md' }).uncheck();
+    await replace.getByRole('button', { name: 'Apply to 1 note' }).click();
+    await replace.waitFor({ state: 'hidden' });
+    assert.equal(await read('images/First.md'), '12: Code $\r\n34: Code $');
+    assert.equal(await read('images/Second.md'), 'Code 56');
+    assert.equal(await read('images/nested/Skipped.md'), 'Code 78');
+    assert.equal(await read('Outside.md'), 'Code 90');
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Undo last project change');
+    await page.getByRole('option', { name: /^Undo last project change/u }).click();
+    await page.getByText('Project change undone · Replace in project', { exact: true }).waitFor();
+    assert.equal(await read('images/First.md'), 'Code 12\r\nCode 34');
+  }));
+
 test('browses and inserts note attachments and creates a new copy from a template', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const run = async (name) => {

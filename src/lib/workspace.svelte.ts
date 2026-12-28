@@ -48,7 +48,7 @@ import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { noteRevision } from './vault-search';
 import type { SearchDocument } from './vault-search';
 import { VaultSearchClient } from './search-client';
-import { replaceProjectText, textMatchContext, textMatches } from './find-replace';
+import { projectPathFilter, replaceProjectText, textMatchContext, textMatches } from './find-replace';
 import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import { quoteSearchTerm } from './search-query';
@@ -2502,7 +2502,8 @@ export class Workspace {
     return document?.dirty ? diskText(document.draft, raw) : raw;
   }
 
-  async findProjectText(options: FindOptions, scope: ProjectFindScope | undefined, signal: AbortSignal, replacement?: string) {
+  async findProjectText(options: FindOptions & { include: string; exclude: string }, scope: ProjectFindScope | undefined,
+    signal: AbortSignal, replacement?: string) {
     const vault = this.vault;
     if (this.busy || !options.text) throw new Error('Enter text to find and wait for the current project operation to finish.');
     if (replacement !== undefined && !vault) throw new Error('Open a local project to replace text across notes.');
@@ -2516,7 +2517,8 @@ export class Workspace {
     const sample = vault ? undefined : loadSampleNotes();
     const updates: LinkUpdate[] = [];
     const matches: { path: string; count: number; first: ReturnType<typeof textMatchContext> }[] = [];
-    const notes = listed.entries.filter(({ path, kind }) => kind === 'note' &&
+    const matchesPath = projectPathFilter(options.include, options.exclude);
+    const notes = listed.entries.filter(({ path, kind }) => kind === 'note' && matchesPath(path) &&
       (!scope || (scope.subfolders ? pathInFolder(path, scope.folder) : parentPath(path) === scope.folder)));
     for (let offset = 0; offset < notes.length; offset += 8) {
       signal.throwIfAborted();

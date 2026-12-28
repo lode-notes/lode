@@ -25,7 +25,11 @@ The queries open in Project Search for editing and run offline. Run **Find orpha
 
 Open **Find and Replace** from the formatting toolbar or command palette, or press **Ctrl+H** (**⌘⌥F** on macOS). In **Look in**, choose **Current note**, **Entire project**, or **Folder**. Folder searches can include subfolders. Enter literal text to match anywhere in Markdown, including frontmatter and code. Use **Match case** and **Whole words** to control what matches. Leave **Replace with** blank to remove matches.
 
+Enable **Regular expression** to match a pattern. Enter it without `/` delimiters; `^` and `$` match the start and end of lines. For example, find `^(?<label>Ticket) (\d+)$` and replace it with `$2: $<label>` to turn `Ticket 42` into `42: Ticket`. Use `$1`, `$2`, and so on for numbered groups, `$<name>` or `${name}` for named groups, `$&` for the whole match, and `$$` for a literal dollar sign. A group that exists but did not participate in the match inserts nothing.
+
 In the current note, use **Find next** and **Find previous** to browse matches, or click the excerpt to go to it. Replace the current match or replace all matches in the note. Use the editor’s Undo to revert a note replacement.
+
+For folder and project scopes, **Include globs** and **Exclude globs** narrow the notes that are searched. Enter comma-separated, case-sensitive paths relative to the project root using `/`. `*` matches within one path segment, `?` matches one character within a segment, and a `**` segment matches across folders. For example, include `Projects/**/*.md` and exclude `Projects/Archive/**`. A blank include list allows every note in the chosen scope. Exclusions take precedence.
 
 For a folder or the entire project, use **Find all** to list matching notes. In a local project, choose **Preview changes** to review the before and after text for each matching note. Uncheck any notes to skip, then apply the change. Previous versions are available in File Recovery. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)
 

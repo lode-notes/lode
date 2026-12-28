@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { textMatchContext, textMatches } from '../lib/find-replace';
-  import type { MatchRange } from '../lib/find-replace';
+  import { findPattern, textMatchContext, textMatches } from '../lib/find-replace';
+  import type { TextReplacement } from '../lib/find-replace';
   import { parentPath } from '../lib/paths';
   import type { SearchMatch } from '../lib/vault-search';
   import { message } from '../lib/workspace.svelte';
@@ -16,7 +16,7 @@
     initialText: string;
     startAt: number;
     onopen: (path: string, match: SearchMatch) => void;
-    onreplace: (source: string, matches: readonly MatchRange[], replacement: string) => Promise<void>;
+    onreplace: (source: string, edits: TextReplacement[]) => Promise<void>;
     onapply: (change: VaultChange) => void;
   } = $props();
 
@@ -28,6 +28,9 @@
   let replacement = $state('');
   let matchCase = $state(true);
   let wholeWord = $state(false);
+  let regex = $state(false);
+  let include = $state('');
+  let exclude = $state('');
   let activeFrom = $state(0);
   let result = $state.raw<Awaited<ReturnType<Workspace['findProjectText']>>>();
   let excluded = $state.raw(new Set<string>());
@@ -38,15 +41,20 @@
   let task: AbortController | undefined;
 
   const folders = $derived(model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path).sort());
-  const options = $derived({ text: find, matchCase, wholeWord });
-  const localMatches = $derived(scope === 'note' && note ? [...textMatches(note.draft, options)] : []);
+  const options = $derived({ text: find, matchCase, wholeWord, regex });
+  const invalidPattern = $derived.by(() => {
+    if (!regex || !find) return false;
+    try { findPattern(options); return false; }
+    catch { return true; }
+  });
+  const localMatches = $derived(scope === 'note' && note && !invalidPattern ? [...textMatches(note.draft, options, replacement)] : []);
   const activeIndex = $derived(Math.max(0, localMatches.findIndex(({ from }) => from >= activeFrom)));
   const activeMatch = $derived(note && localMatches.length ? textMatchContext(note.draft, localMatches[activeIndex]) : undefined);
   const plan = $derived(result?.change);
   const chosen = $derived(plan?.updates.filter(({ path }) => !excluded.has(path)) ?? []);
   const total = $derived(result?.matches.reduce((count, item) => count + item.count, 0) ?? 0);
   const disabled = $derived(working || model.busy);
-  const canSearch = $derived(!!find && !disabled && (scope !== 'folder' || !!folder));
+  const canSearch = $derived(!!find && !invalidPattern && !disabled && (scope !== 'folder' || !!folder));
 
   onMount(() => {
     scope = note ? 'note' : 'project';
@@ -77,7 +85,7 @@
     const controller = task = new AbortController();
     working = true;
     try {
-      const found = await model.findProjectText(options, scope === 'folder' ? { folder, subfolders } : undefined,
+      const found = await model.findProjectText({ ...options, include, exclude }, scope === 'folder' ? { folder, subfolders } : undefined,
         controller.signal, preview ? replacement : undefined);
       if (!controller.signal.aborted) result = found;
     } catch (failure) {
@@ -87,14 +95,15 @@
 
   async function replaceNote(all: boolean) {
     if (!note || !activeMatch || disabled) return;
-    const matches = (all ? localMatches : [activeMatch]).filter(({ from, to }) => note.draft.slice(from, to) !== replacement);
-    if (!matches.length) { status = t('No text would change.'); return; }
+    const source = note.draft;
+    const edits = (all ? localMatches : [localMatches[activeIndex]]).filter(({ from, to, insert }) => source.slice(from, to) !== insert);
+    if (!edits.length) { status = t('No text would change.'); return; }
     invalidate();
     working = true;
     try {
-      await onreplace(note.draft, matches, replacement);
-      activeFrom = matches[0].from + replacement.length;
-      status = t('Replaced {count} {matches}.', { count: matches.length, matches: matches.length === 1 ? t('match') : t('matches') });
+      await onreplace(source, edits);
+      activeFrom = edits[0].from + edits[0].insert.length;
+      status = t('Replaced {count} {matches}.', { count: edits.length, matches: edits.length === 1 ? t('match') : t('matches') });
     } catch (failure) { error = message(failure); }
     finally { working = false; }
   }
@@ -116,7 +125,7 @@
 <div class="modal-form">
   <form onsubmit={(event) => { event.preventDefault(); if (scope === 'note') step(1); else void search(false); }}>
     <div class="find-fields">
-      <label>{t('Find text')}<input bind:this={findField} data-find-replace-query bind:value={find} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
+      <label>{t('Find text')}<input bind:this={findField} data-find-replace-query bind:value={find} oninput={invalidate} autocomplete="off" disabled={disabled} aria-invalid={invalidPattern} /></label>
       <label>{t('Replace with')}<input bind:value={replacement} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
       <label>{t('Look in')}<select aria-label={t('Look in')} bind:value={scope} onchange={invalidate} disabled={disabled}>
         <option value="note" disabled={!note}>{t('Current note')}</option>
@@ -132,10 +141,19 @@
     <div class="find-options">
       <label><input type="checkbox" bind:checked={matchCase} onchange={invalidate} disabled={disabled} /> {t('Match case')}</label>
       <label><input type="checkbox" bind:checked={wholeWord} onchange={invalidate} disabled={disabled} /> {t('Whole words')}</label>
+      <label><input type="checkbox" bind:checked={regex} onchange={invalidate} disabled={disabled} /> {t('Regular expression')}</label>
       {#if scope === 'folder'}
         <label><input type="checkbox" bind:checked={subfolders} onchange={invalidate} disabled={disabled} /> {t('Include subfolders')}</label>
       {/if}
     </div>
+    {#if regex}<small class="muted">{t('Capture groups in replacements: $1 or $<name>. Use $$ for a literal dollar sign.')}</small>{/if}
+    {#if scope !== 'note'}
+      <div class="find-fields">
+        <label>{t('Include globs')}<input bind:value={include} oninput={invalidate} placeholder="**/*.md" autocomplete="off" disabled={disabled} /></label>
+        <label>{t('Exclude globs')}<input bind:value={exclude} oninput={invalidate} placeholder="Archive/**" autocomplete="off" disabled={disabled} /></label>
+      </div>
+      <small class="muted">{t('Use comma-separated patterns relative to the project root.')}</small>
+    {/if}
     <div class="find-actions">
       {#if scope === 'note'}
         <button type="submit" class="secondary" disabled={disabled || !activeMatch}>{t('Find next')}</button>
@@ -148,10 +166,10 @@
       {/if}
     </div>
   </form>
-  {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
+  {#if invalidPattern || error}<p class="modal-error" role="alert">{invalidPattern ? t('Invalid regular expression.') : error}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if working && scope !== 'note' && !result}<p role="status">{t('Searching notes…')}</p>{/if}
-  {#if scope === 'note' && find}
+  {#if scope === 'note' && find && !invalidPattern}
     {#if note && activeMatch}
       <p class="muted" role="status">{t("Match")} {activeIndex + 1} {t("of")} {localMatches.length} {t("· Line")} {activeMatch.line}</p>
       <button type="button" class="match" aria-label={t('Go to match')} disabled={disabled} onclick={() => onopen(note.active, activeMatch)}>

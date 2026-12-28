@@ -49,7 +49,7 @@ const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highli
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
 const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
 const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
-const { replaceProjectText, textMatchContext, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
+const { findPattern, projectPathFilter, replaceProjectText, textMatchContext, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
 const { footnoteDestination } = await server.ssrLoadModule('/src/lib/note-insertions.ts');
 const { withMarkdownSyntax } = await server.ssrLoadModule('/src/lib/plugin-markdown.ts');
 
@@ -64,6 +64,25 @@ test('project replacement matches multiline text across disk line endings', () =
   assert.equal(replaceProjectText(mixed, options, 'one\ntwo'), mixed);
   assert.equal(replaceProjectText(mixed, options, 'new'), '\ufeffbefore\nnew\rafter');
   assert.equal(replaceProjectText('one\r\ntwo', { ...options, text: 'one\n\ntwo' }, 'new'), 'one\r\ntwo');
+});
+
+test('regex project replacement expands captures and preserves untouched disk text', () => {
+  const options = { text: '^(?<word>item)(?: (\\d+))?$', matchCase: false, wholeWord: false, regex: true };
+  const template = '$<word> [${2}/$2] $$ $&';
+  assert.equal(replaceProjectText('\ufeffheader\nItem 12\r\nITEM\rtail', options, template),
+    '\ufeffheader\nItem [12/12] $ Item 12\r\nITEM [/] $ ITEM\rtail');
+  assert.equal(replaceProjectText('\ufeffone\r\ntwo\n😀', { ...options, text: '^' }, '> '), '\ufeff> one\r\n> two\n> 😀');
+  assert.equal(replaceProjectText('\ufeffone\r\ntwo', { ...options, text: '(one\\ntwo)' }, '$1'), '\ufeffone\r\ntwo');
+  const words = { ...options, text: 'cat|dog', wholeWord: true };
+  assert.deepEqual([...textMatches('cats dogma Cat dog', words, '$&')].map(({ insert }) => insert), ['Cat', 'dog']);
+  assert.throws(() => findPattern({ ...words, text: ')(' }), SyntaxError);
+});
+
+test('project replacement globs use project paths, with exclusions taking precedence', () => {
+  const paths = ['Draft.md', 'Notes/A.md', 'Notes/Next/B.md', 'Notes/Archive/C.md', 'Notes/AB.md', 'Draft.txt'];
+  assert.deepEqual(paths.filter(projectPathFilter('*.md, Notes/**/?.md', '**/Archive/**')), paths.slice(0, 3));
+  assert.deepEqual(paths.filter(projectPathFilter('', 'Notes/**')), ['Draft.md', 'Draft.txt']);
+  assert.deepEqual(paths.filter(projectPathFilter('**/*.md', '')), paths.slice(0, 5));
 });
 
 test('project replacement previews preserve complete Unicode characters', () => {
