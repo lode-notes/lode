@@ -21,6 +21,12 @@ Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a boo
 
 The queries open in Project Search for editing and run offline. Run **Find orphan notes**, **Find notes with no outgoing links**, or **Find duplicate titles** to browse and open audit results in the palette. Orphans have no resolved links to or from another note. The outgoing check looks for resolved links to other notes. Duplicate titles match Markdown filenames, ignoring case and the `.md` extension.
 
+## Search across projects
+
+On desktop, open the command palette and choose **All projects**. Choose **Choose parent folder…** to treat each immediate subfolder as a project and search all of its nested folders. Notes directly in the parent folder get their own group. Or use **Choose project folders…** to select the folders to search individually.
+
+Type a word or phrase to search Markdown filenames, project-relative paths, and note text. Results are grouped by project. Select a result to open its note at the first text match. Lode may ask you to approve opening a project for editing the first time. Text search reads notes up to 2 MiB; larger notes can still match by name or path.
+
 ## Find and Replace
 
 Open **Find and Replace** from the formatting toolbar or command palette, or press **Ctrl+H** (**⌘⌥F** on macOS). In **Look in**, choose **Current note**, **Entire project**, or **Folder**. Folder searches can include subfolders. Enter literal text to match anywhere in Markdown, including frontmatter and code. Use **Match case** and **Whole words** to control what matches. Leave **Replace with** blank to remove matches.

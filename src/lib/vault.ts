@@ -129,6 +129,14 @@ export class DesktopVault {
     return this.listFolders([''], signal);
   }
 
+  async listForProjectSearch(signal: AbortSignal, shallow = false) {
+    signal.throwIfAborted();
+    const info = await lstat(this.root);
+    if (!info.isDirectory || info.isSymlink) throw new Error('Use a regular project folder.');
+    if (shallow) return { entries: await this.listChildren(''), skippedFolders: 0 };
+    return this.listFolders([''], signal, true);
+  }
+
   async listChanged(previous: readonly VaultEntry[], paths: ReadonlySet<string>, signal: AbortSignal) {
     const entries = new Map(previous.map((entry) => [entry.path, entry]));
     const childrenByFolder = new Map<string, VaultEntry[]>();

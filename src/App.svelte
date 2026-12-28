@@ -206,6 +206,7 @@
   import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
+  import type { ProjectSearchHit } from './lib/all-projects-search';
   import type { TextReplacement } from './lib/find-replace';
   import { VaultSearchClient } from './lib/search-client';
   import { literalPattern, quoteSearchTerm } from './lib/search-query';
@@ -9010,6 +9011,28 @@
     if (!currentModal && focusedPane === destinationPane && activeItem === path) focusNotePane(destinationPane);
   }
 
+  async function openProjectSearchHit(root: string, { path, match }: ProjectSearchHit) {
+    if (model.busy || recordingPhase) throw new Error(t('Finish the current project operation before opening a search result.'));
+    if (model.vault?.root !== root) {
+      const vault = await model.selectProjectFolder(root);
+      if (!vault) return;
+      await switchVault(root, path, vault);
+      if (model.vault?.root !== root) throw new Error(model.error || t('Could not open the project.'));
+    }
+    const vault = model.vault;
+    if (!model.entries.some((entry) => entry.path === path && entry.kind === 'note')) {
+      await model.refreshTree();
+      if (model.vault !== vault) return;
+      if (!model.entries.some((entry) => entry.path === path && entry.kind === 'note')) {
+        throw new Error(t('The note is no longer in the project.'));
+      }
+    }
+    const index = focusedPane;
+    await openSearchResult(path, match, index);
+    await tick();
+    if (!currentModal && model.vault === vault && panes[index]?.active === path) focusNotePane(index);
+  }
+
   async function runPaletteEntry(entry: PaletteEntry, destination: ResultDestination = 'new-tab') {
     if (entry.unavailable || entry.file && destinationReason(entry.file, destination)) return;
     closeModal();
@@ -10100,6 +10123,8 @@
       cansetshortcut={(entry) => builtInShortcuts.has(entry.id) || additionalShortcuts.some(({ id }) => id === entry.id)}
       onsetshortcut={assignPaletteShortcut}
       {destinationReason} actionsFor={paletteResultActions} bulkActions={paletteBulkActions} previewFor={previewPaletteFile} {feedback}
+      projectSearch={desktopWindow ? { windows: windowsDesktop, open: openProjectSearchHit,
+        draftFor: (root, path) => model.vault?.root === root ? model.documents.get(path)?.draft : undefined } : undefined}
       {recentEditStatus} onscope={(scope) => shownPaletteScope = scope} onchoose={runPaletteEntry} onclose={closeModal} />
   {:else if currentModal === 'recent-vaults' && !mobileApp}
     <ProjectPicker bind:this={projectPicker} recent={recentVaults} favorites={favoriteVaults} current={model.vault}

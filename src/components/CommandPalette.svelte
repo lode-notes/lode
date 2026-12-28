@@ -6,19 +6,22 @@
   import Check from '@lucide/svelte/icons/check';
   import Command from '@lucide/svelte/icons/command';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import FileText from '@lucide/svelte/icons/file-text';
   import Search from '@lucide/svelte/icons/search';
   import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
   import { paletteMatchScore, paletteScopes, rankPaletteEntries, resultDestinations } from '../lib/commands';
   import type { CommandReference, PaletteEntry, PaletteNoteResults, PaletteScope, PaletteSearch, ProjectPaletteScope, ResultDestination, ResultFile, ResultPreview } from '../lib/commands';
   import type { ContextAction } from '../lib/context-menu';
-  import { isMarkdown } from '../lib/paths';
+  import { fileName, isMarkdown } from '../lib/paths';
+  import type { ProjectSearchFolders, ProjectSearchHit } from '../lib/all-projects-search';
   import PalettePreview from './PalettePreview.svelte';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
   let { initialScope, initialQuery, commands, headings, projectHeadings, projectIndexing, linkedNotesStatus, activePath, symbolsFor,
     bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
-    pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose }: {
+    pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose,
+    projectSearch }: {
     initialScope: PaletteScope;
     initialQuery: string;
     commands: PaletteEntry[];
@@ -50,6 +53,8 @@
     onscope: (scope: PaletteScope) => void;
     onchoose: (result: PaletteEntry, destination?: ResultDestination) => void;
     onclose: () => void;
+    projectSearch?: { windows: boolean; draftFor: (root: string, path: string) => string | undefined;
+      open: (root: string, hit: ProjectSearchHit) => Promise<void> };
   } = $props();
 
   const placeholders: Record<PaletteScope, string> = $derived({ all: t("Search the project or run a command…"), commands: t("Type a command…"),
@@ -59,8 +64,9 @@
     'new-tab': t("Choose a file for the new tab…"), 'open-tabs': t("Search open tabs…"), 'closed-tabs': t("Search recently closed tabs…"),
     'recent-files': t("Search recently opened files…"), 'recent-edits': t("Search recently edited files…"), folders: t("Search folders…"),
     attachments: t("Search attachments…"), 'saved-searches': t("Find a saved search…"), projects: t("Search projects and saved workspaces…"),
-    'rename-tag': t("Search tags to rename…"), 'note-results': t("Filter notes…") });
-  const scopeLabels = $derived({ "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects") });
+    'rename-tag': t("Search tags to rename…"), 'note-results': t("Filter notes…"),
+    'all-projects': t('Search filenames, paths, and note text…') });
+  const scopeLabels = $derived({ "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects"), "all-projects": t('All projects') });
   const destinationLabels = $derived({ "current": t("Current tab"), "new-tab": t("New tab"), "background": t("Background tab"), "other-pane": t("Other pane"), "new-window": t("New window") });
   let mode = $state<PaletteScope>('all');
   let query = $state('');
@@ -76,6 +82,11 @@
   let drill = $state.raw<{ path: string; query: string; index: number }>();
   let symbols = $state.raw<PaletteEntry[]>([]);
   let symbolStatus = $state('');
+  let searchFolders = $state.raw<ProjectSearchFolders>();
+  let projectGroups = $state.raw<{ title: string; entries: PaletteEntry[] }[]>([]);
+  let projectSearchNotice = $state('');
+  let folderPickerError = $state('');
+  let pickingFolders = $state(false);
   let input: HTMLInputElement;
   let list: HTMLDivElement;
 
@@ -93,7 +104,7 @@
   });
 
   const literal = $derived(mode === 'saved-searches' || mode === 'projects' || mode === 'note-results' ||
-    mode === 'rename-tag' || mode === 'new-tab' || mode === 'tags' || mode === 'symbols' || mode === 'linked-notes');
+    mode === 'rename-tag' || mode === 'new-tab' || mode === 'tags' || mode === 'symbols' || mode === 'linked-notes' || mode === 'all-projects');
   const prefix = $derived(literal || drill ? '' : mode === 'all' && query.startsWith('@') ? '@' : query.match(/^(?:##|[>#])/)?.[0] ?? '');
   const scope = $derived(drill || prefix === '@' ? 'symbols' : prefix === '##' ? 'project-headings'
     : prefix === '#' ? 'headings' : prefix === '>' ? 'commands' : mode);
@@ -106,6 +117,51 @@
   });
   const term = $derived((prefix ? query.slice(prefix.length)
     : !drill && (mode === 'tags' || mode === 'rename-tag' || mode === 'new-tab') ? query.replace(/^[>#]/, '') : query).trim());
+  async function chooseSearchFolders(parent: boolean) {
+    pickingFolders = true;
+    folderPickerError = '';
+    try {
+      const { pickProjectSearchFolders } = await import('../lib/all-projects-search');
+      const folders = await pickProjectSearchFolders(parent);
+      if (folders) { searchFolders = folders; index = 0; }
+    } catch {
+      folderPickerError = t('Could not select project folders.');
+    } finally {
+      pickingFolders = false;
+      if (input?.isConnected) input.focus();
+    }
+  }
+
+  $effect(() => {
+    const folders = searchFolders;
+    const query = term;
+    const search = projectSearch;
+    projectGroups = [];
+    projectSearchNotice = '';
+    if (scope !== 'all-projects' || !folders || !query || !search) return;
+    const request = new AbortController();
+    projectSearchNotice = t('Searching selected folders…');
+    const timer = setTimeout(async () => {
+      try {
+        const { searchProjects } = await import('../lib/all-projects-search');
+        request.signal.throwIfAborted();
+        const { skipped, limited } = await searchProjects(folders, query, request.signal, search.windows, search.draftFor,
+          ({ root, title, hits }) => {
+            projectGroups = [...projectGroups, { title, entries: hits.map((hit) => ({
+              id: hit.path, title: fileName(hit.path), icon: FileText, run: () => search.open(root, hit),
+              detail: hit.match ? `${hit.path} · ${hit.match.before}${hit.match.text}${hit.match.after}` : hit.path,
+            })) }];
+          });
+        if (!request.signal.aborted) projectSearchNotice = [
+          skipped ? t('Some folders or note text could not be read. Text search is limited to notes up to 2 MiB.') : '',
+          limited ? t('Showing up to 40 notes per project. Refine your search to find more.') : '',
+        ].filter(Boolean).join(' ');
+      } catch {
+        if (!request.signal.aborted) projectSearchNotice = t('Could not search the selected folders.');
+      }
+    }, 220);
+    return () => { clearTimeout(timer); request.abort(); };
+  });
   const symbolPath = $derived(scope === 'symbols' ? drill?.path ?? activePath : '');
   $effect(() => {
     const path = symbolPath;
@@ -136,6 +192,7 @@
     };
   }
   const rankedGroups = $derived.by(() => {
+    if (scope === 'all-projects') return projectGroups;
     if (scope === 'symbols' || scope === 'project-headings') {
       const entries = rankPaletteEntries(scope === 'symbols' ? symbols : projectHeadings, term).slice(0, 50);
       return entries.length ? [{ title: scope === 'symbols' ? t('Symbols') : t('Project headings'), entries }] : [];
@@ -223,7 +280,9 @@
   const canSelect = $derived(scope !== 'symbols' && results.some((entry) => entry.file && !entry.unavailable));
   const canDrill = $derived(!selecting && !actionPending && scope !== 'symbols' && scope !== 'new-tab' && scope !== 'note-results' &&
     Boolean(selected?.file && !selected.unavailable && isMarkdown(selected.file.path)));
-  const emptyStatus = $derived((scope === 'symbols' ? symbolStatus || (!term && 'No symbols in this note.')
+  const emptyStatus = $derived((scope === 'all-projects' ? !searchFolders ? t('Choose which folders to search.')
+    : !term ? t('Type to search the selected folders.') : t('No matches.')
+    : scope === 'symbols' ? symbolStatus || (!term && 'No symbols in this note.')
     : (scope === 'project-headings' || scope === 'all') && projectIndexing ? 'Indexing project headings…'
     : scope === 'linked-notes' ? linkedNotesStatus || (!term && 'No notes link to or from this note.')
     : scope === 'recent-edits' ? recentEditStatus
@@ -298,6 +357,7 @@
     category = '';
     recording = undefined;
     actionError = '';
+    if (next === 'all-projects') stopSelecting();
     input.focus();
   }
 
@@ -347,7 +407,7 @@
     if (!results.length) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (selecting || event.shiftKey) toggleSelected(results[active]);
+      if (selecting || event.shiftKey && scope !== 'all-projects') toggleSelected(results[active]);
       else choose(results[active]);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -377,7 +437,9 @@
 {:else if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
 <div class="palette-filters" aria-label={t('Search scope')}>
   {#each paletteScopes as [value] (value)}
-    <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{scopeLabels[value]}</button>
+    {#if value !== 'all-projects' || projectSearch}
+      <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{scopeLabels[value]}</button>
+    {/if}
   {/each}
   {#if scope === 'commands'}
     <select class="secondary palette-category" aria-label={t('Command category')} value={categories.includes(category) ? category : ''}
@@ -391,6 +453,14 @@
       title={searchBookmarked ? t('Remove search bookmark') : t('Bookmark note search')} onclick={() => ontogglebookmark(term)}>
       <BookmarkIcon size={15} fill={searchBookmarked ? 'currentColor' : 'none'} />
     </button>
+  {/if}
+  {#if scope === 'all-projects'}
+    <div class="project-search-folders" role="group" aria-label={t('Project search folders')}>
+      <button disabled={pickingFolders} onclick={() => chooseSearchFolders(true)}>{t('Choose parent folder…')}</button>
+      <button disabled={pickingFolders} onclick={() => chooseSearchFolders(false)}>{t('Choose project folders…')}</button>
+      <div class="palette-symbol-target" title={searchFolders?.roots.join('\n')} role="status">{folderPickerError || (searchFolders
+        ? searchFolders.roots.join(' · ') : t('Search a parent and all its subfolders, or choose project folders individually.'))}</div>
+    </div>
   {/if}
 </div>
 {/if}
@@ -408,7 +478,7 @@
           data-highlighted={active === option ? '' : undefined} data-picked={checked ? '' : undefined}
           onclick={(event) => {
             if (actionPending) return;
-            if (scope !== 'symbols' && (selecting || event.ctrlKey || event.metaKey)) {
+            if (scope !== 'symbols' && scope !== 'all-projects' && (selecting || event.ctrlKey || event.metaKey)) {
               index = option;
               toggleSelected(entry);
               input.focus();
@@ -434,7 +504,7 @@
     </div>
   {/each}
   {#if !results.length}
-    <p class="palette-empty" role="status">{emptyStatus}</p>
+    <p class="palette-empty" role="status">{(scope === 'all-projects' && projectSearchNotice) || emptyStatus}</p>
   {/if}
 </div>
 {#if selected?.file && !selected.unavailable}
@@ -445,6 +515,7 @@
 <footer class="palette-footer">
   {#if scope === 'note-results' && noteResults?.notice}<span role="status">{noteResults.notice}</span>{/if}
   {#if scope === 'linked-notes' && linkedNotesStatus && results.length}<span role="status">{linkedNotesStatus}</span>{/if}
+  {#if scope === 'all-projects' && projectSearchNotice && results.length}<span role="status">{projectSearchNotice}</span>{/if}
   {#if selecting}
     <div class="palette-actions" role="group" aria-label={t('Selected result actions')}>
       <span>{chosen.size} {t("selected")}</span>
@@ -506,3 +577,8 @@
     {/if}
   </div>
 </footer>
+
+<style>
+  .project-search-folders { flex: 1 0 100%; min-width: 0; padding-top: 4px; border-top: 1px solid var(--line); }
+  .project-search-folders > div { padding: 4px 9px 0; color: var(--muted); }
+</style>

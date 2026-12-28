@@ -233,7 +233,11 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(({ pdf, image }) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      const root = 'C:/Search fixture';
+      const library = 'C:/Search library';
+      const root = library + '/Search fixture';
+      const research = library + '/Research';
+      const fieldwork = research + '/Fieldwork';
+      const directories = [library, root, research, fieldwork];
       const files = new Map();
       const handles = new Map();
       let serial = 0;
@@ -251,14 +255,15 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       write('Screenshot.png', image);
       write('Voice.vtt', 'WEBVTT\n\n00:01.125 --> 00:02.000\nSpoken compass');
       write('Voice.wav', []);
+      write(fieldwork + '/Findings.md', '\ufeff# Findings\r\n\r\nA related ideas excerpt.');
       const savedFiles = sessionStorage.getItem('search-fixture-files');
       if (savedFiles) {
         for (const [name, file] of JSON.parse(savedFiles)) files.set(name, { ...file, bytes: Uint8Array.from(file.bytes) });
       }
-      const nameOf = (path) => path.slice(root.length + 1);
+      const nameOf = (path) => path.startsWith(root + '/') ? path.slice(root.length + 1) : path;
       const stat = (path) => {
         const file = files.get(nameOf(path));
-        if (!file && path !== root) throw new Error('Missing fixture path ' + path);
+        if (!file && !directories.includes(path)) throw new Error('Missing fixture path ' + path);
         return { isFile: Boolean(file), isDirectory: !file, isSymlink: false, size: file?.bytes.length ?? 0,
           mtime: file?.mtime, birthtime: '2026-01-01T00:00:00Z' };
       };
@@ -274,10 +279,13 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         invoke: async (command, args = {}, options) => {
           const { path, paths, rid, len, inputs, oldPath, newPath } = args;
           switch (command) {
-            case 'select_project_folder': return root;
+            case 'select_project_folder': return args.recent ?? root;
+            case 'plugin:dialog|open': return args.options.multiple ? [root] : library;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
             case 'plugin:event|listen': return 1;
-            case 'plugin:fs|read_dir': return [...files.keys()].map((name) => ({ name, ...stat(root + '/' + name) }));
+            case 'plugin:fs|read_dir': return [...directories, ...[...files.keys()].map((name) => name.startsWith('C:/') ? name : root + '/' + name)]
+              .filter((child) => child.startsWith(path + '/') && !child.slice(path.length + 1).includes('/'))
+              .map((child) => ({ name: child.slice(path.length + 1), ...stat(child) }));
             case 'plugin:fs|stat': case 'plugin:fs|lstat': return stat(path);
             case 'plugin:fs|fstat': return stat(handles.get(rid).path);
             case 'plugin:fs|read_file': return [...files.get(nameOf(path)).bytes];
@@ -465,6 +473,24 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     await combined.click();
     await page.getByText('Meaning search unavailable: Ollama is offline.', { exact: true }).waitFor();
     await keywordHit.waitFor();
+
+    await openPalette.click();
+    await palette.getByRole('button', { name: 'All projects', exact: true }).click();
+    await paletteSearch.fill('related ideas');
+    await palette.getByRole('button', { name: 'Choose project folders…', exact: true }).click();
+    const projectGroup = palette.getByRole('group', { name: 'Search fixture', exact: true });
+    await projectGroup.getByRole('option', { name: /^Related ideas\.md/ }).waitFor();
+    assert.equal(await palette.getByRole('group', { name: 'Research', exact: true }).count(), 0);
+    await palette.getByRole('button', { name: 'Choose parent folder…', exact: true }).click();
+    const researchGroup = palette.getByRole('group', { name: 'Research', exact: true });
+    await researchGroup.getByRole('option', { name: /Findings\.md.*related ideas excerpt/ }).waitFor();
+    await paletteSearch.fill('fieldwork/');
+    await researchGroup.getByRole('option', { name: /Findings\.md.*Fieldwork\/Findings\.md/ }).waitFor();
+    assert.equal(await projectGroup.count(), 0);
+    await paletteSearch.fill('related ideas excerpt');
+    await researchGroup.getByRole('option', { name: /Findings\.md.*related ideas excerpt/ }).waitFor();
+    await paletteSearch.press('Enter');
+    await page.waitForFunction(() => window.getSelection()?.toString() === 'related ideas excerpt');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
