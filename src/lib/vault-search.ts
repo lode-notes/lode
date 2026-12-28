@@ -459,10 +459,28 @@ export class IndexedSearchDocument {
     return matches;
   }
 
+  private *semanticPassages() {
+    if (this.passages) {
+      yield* this.passages;
+      return;
+    }
+    const source = this.source;
+    if (!source) return;
+    let from = 0;
+    if (isMarkdown(this.document.path)) {
+      // Restart at blank lines so edits don't shift chunks in later paragraphs.
+      for (const gap of source.matchAll(/(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)/gu)) {
+        yield { from, to: gap.index };
+        from = gap.index + gap[0].length;
+      }
+    }
+    yield { from, to: source.length };
+  }
+
   *semanticChunks() {
     const source = this.source;
     if (!source) return;
-    for (const passage of this.passages ?? [{ from: 0, to: source.length }]) {
+    for (const passage of this.semanticPassages()) {
       for (let from = passage.from; from < passage.to;) {
         let to = Math.min(from + 640, passage.to);
         if (to < passage.to) {

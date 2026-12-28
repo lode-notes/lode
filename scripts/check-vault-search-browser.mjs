@@ -241,7 +241,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       let ocr = 0;
       let resumeEmbeddings;
       let failEmbeddings = false;
-      let passageCalls = 0;
+      const embeddedPassages = [];
       const write = (name, value) => files.set(name, { bytes: typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value),
         mtime: new Date(Date.UTC(2026, 0, 1) + (++timestamp * 1000)).toISOString() });
       write('Home.md', '# Home');
@@ -262,7 +262,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         return { isFile: Boolean(file), isDirectory: !file, isSymlink: false, size: file?.bytes.length ?? 0,
           mtime: file?.mtime, birthtime: '2026-01-01T00:00:00Z' };
       };
-      window.fixture = { write, ocrCalls: () => ocr, passageCalls: () => passageCalls,
+      window.fixture = { write, ocrCalls: () => ocr, embeddedPassages: () => embeddedPassages,
         resumeEmbeddings: () => resumeEmbeddings(), failEmbeddings: () => { failEmbeddings = true; },
         saveFiles: () => sessionStorage.setItem('search-fixture-files',
           JSON.stringify([...files].map(([name, file]) => [name, { ...file, bytes: [...file.bytes] }]))) };
@@ -315,8 +315,10 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
               return options.headers['x-lode-ocr-width'] === '32' ? 'Pixel glyph' : 'Scanned ledger';
             case 'search_embeddings':
               if (failEmbeddings) throw new Error('Ollama is offline.');
-              if (inputs[0] !== 'related ideas' && ++passageCalls === 1 && !savedFiles) {
-                await new Promise((resolve) => { resumeEmbeddings = resolve; });
+              if (inputs[0] !== 'related ideas') {
+                const firstBatch = embeddedPassages.length === 0;
+                embeddedPassages.push(...inputs);
+                if (firstBatch && !savedFiles) await new Promise((resolve) => { resumeEmbeddings = resolve; });
               }
               return { digest: 'fixture', embeddings: inputs.map((text) =>
                 text === 'related ideas' || text.includes('Searchable manual') ? [1, 0] : [0, 1]) };
@@ -441,12 +443,15 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     await combined.click();
     const keywordHit = results.getByRole('button', { name: 'Related ideas.md', exact: true });
     await keywordHit.waitFor();
-    await page.waitForFunction(() => window.fixture.passageCalls() > 0);
+    await page.waitForFunction(() => window.fixture.embeddedPassages().length > 0);
     await page.evaluate(() => window.fixture.resumeEmbeddings());
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).waitFor();
     await keywordHit.waitFor();
     await results.getByRole('button', { name: 'Literal.md', exact: true }).waitFor();
-    await page.evaluate(() => window.fixture.saveFiles());
+    await page.evaluate(() => {
+      window.fixture.write('Literal.md', '# Revised notes heading\n\nThese are related ideas.');
+      window.fixture.saveFiles();
+    });
     await page.reload();
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
@@ -455,7 +460,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     await page.getByText('Local semantic search', { exact: true }).click();
     await combined.click();
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).waitFor();
-    assert.equal(await page.evaluate(() => window.fixture.passageCalls()), 0);
+    assert.deepEqual(await page.evaluate(() => window.fixture.embeddedPassages()), ['# Revised notes heading']);
     await page.evaluate(() => window.fixture.failEmbeddings());
     await combined.click();
     await page.getByText('Meaning search unavailable: Ollama is offline.', { exact: true }).waitFor();

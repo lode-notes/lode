@@ -547,6 +547,25 @@ test('semantic search ranks passages without exact keywords and reuses only curr
   assert.equal(calls.at(-1).inputs.length, 3);
 });
 
+test('editing one Markdown paragraph reuses the others and updates their result offsets', async () => {
+  const calls = [];
+  const client = new SemanticVaultSearch(async (_model, inputs) => {
+    calls.push(inputs);
+    return { digest: 'fixture', embeddings: inputs.map((text) => text.startsWith('First') ? [0, 1] : [1, 0]) };
+  });
+  const tail = 'Keep this together.\r\nStill the same paragraph.';
+  const run = (source) => client.run([{ path: 'Note.md', source }], 'local', 'query', 20, [],
+    new AbortController().signal, () => {});
+  await run(`First paragraph.\r\n \r\n${tail}`);
+  const updated = `First paragraph with a longer edit.\r\n \r\n${tail}`;
+  const { results } = await run(updated);
+
+  assert.deepEqual(calls, [['query'], ['First paragraph.', tail], ['query'], ['First paragraph with a longer edit.']]);
+  const [{ from, to }] = results[0].matches;
+  assert.equal(from, updated.indexOf(tail));
+  assert.equal(updated.slice(from, to), tail);
+});
+
 test('diagnoses incomplete syntax and bounds zero-width or very broad regex results', () => {
   for (const query of ['alpha OR', '(alpha', '[status:]', '/[a-z/', '"alpha', 'power:atlas', 'one )']) {
     assert.throws(() => parseSearch(query), Error, query);

@@ -58,7 +58,10 @@ export class SemanticVaultSearch {
       paths.add(document.path);
       let entry = this.entries.get(document.path);
       if (!entry || entry.document.source !== document.source || entry.document.passages !== document.passages) {
-        entry = { document, chunks: [...new IndexedSearchDocument(document).semanticChunks()] };
+        const previous = new Map(entry?.chunks.map(({ text, vector }) => [text, vector] as const));
+        const chunks = Array.from(new IndexedSearchDocument(document).semanticChunks(),
+          (chunk) => ({ ...chunk, vector: previous.get(chunk.text) }));
+        entry = { document, chunks };
         this.entries.set(document.path, entry);
       }
       for (const chunk of entry.chunks) {
