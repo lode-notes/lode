@@ -20,6 +20,10 @@ Use **Create task** in the palette to open the form with the focused note select
 | **Agenda** | Dated tasks over a 7- or 30-day window. |
 | **Kanban** | Drag cards between **To do**, **In progress**, and **Done**. |
 
+With Tasks and Planning 0.3.0 or later, open **Card details** on a Kanban card to change its priority, due date, or assignee without leaving the board. These details stay on the original checkbox line. Assignees use `[assignee:: Dana Lee]`.
+
+Drag a card above or below another card, or use the up and down buttons. Lane order is saved per project on this device and does not change the order of checkboxes in notes.
+
 ## Edit an existing Markdown board
 
 With Tasks and Planning 0.2.0 or later, open a note with `kanban-plugin` in its frontmatter and run **Open Markdown board**. Drag a card within or between columns, or select it and use the move controls. The plugin saves the new order in the original note and preserves archived cards, board settings, and Markdown such as nested lists, links, and tags.
