@@ -7026,6 +7026,8 @@
           if (!current() || !paths.has(candidate)) throw new Error(folder ? 'Choose a note from this folder.' : 'Choose a note from the active project.');
           await vault.checkPluginNotePath(candidate, false, current);
         };
+        const canApplyEdits = () => uiActive() && model.vault === vault && !dialogSignal.aborted
+          && community.hasPermission(uiPlugin, project, 'vault:modify');
         const openSource = async (candidate: string, match?: SearchMatch) => {
           check();
           if (!model.entries.some(({ path, kind }) => path === candidate && kind !== 'folder')) {
@@ -7083,6 +7085,12 @@
             close();
             editor.focus();
             return true;
+          } : undefined,
+          applyEdits: !folder && hasLodeAiUi(plugin) && canApplyEdits() ? async (edits) => {
+            check();
+            if (edits.some(({ path }) => !paths.has(path))) throw new Error(t('Choose a note from the active project.'));
+            const { notes } = model.pluginContext(['vault:modify'], async () => {}, { active: canApplyEdits, signal: dialogSignal });
+            await notes.editBatch(edits);
           } : undefined,
           save: async (title, text) => {
             check();

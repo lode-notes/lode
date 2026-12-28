@@ -104,14 +104,14 @@ for (const mobile of [false, true]) {
           stamps.set(workbookPath, (stamps.get(workbookPath) ?? Date.now()) + 1000);
         };
         if (spreadsheetPackage) updateWorkbook(workbookBytes);
-        const updateChartFile = (name, text) => {
+        const updateProjectFile = (name, text) => {
           const path = `${root}/${name}`;
           files.set(path, encoder.encode(text));
           stamps.set(path, (stamps.get(path) ?? Date.now()) + 1000);
         };
         if (chartsPackage) {
-          updateChartFile('Chart fixture.csv', 'Month,Total\nJun,12\n');
-          updateChartFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\n');
+          updateProjectFile('Chart fixture.csv', 'Month,Total\nJun,12\n');
+          updateProjectFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\n');
         }
         const handles = new Map();
         let handle = 0;
@@ -159,9 +159,15 @@ for (const mobile of [false, true]) {
         }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], terminalOpens: [], models: ['local-model:latest'], updateChartFile,
+        const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], terminalOpens: [], models: ['local-model:latest'], updateProjectFile,
           updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)],
           readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)),
+          setAiModify: (allowed) => {
+            const grants = JSON.parse(localStorage.getItem(grantsKey));
+            grants.find(({ id }) => id === ai.manifest.id).permissions =
+              ai.manifest.permissions.filter((permission) => allowed || permission !== 'vault:modify');
+            localStorage.setItem(grantsKey, JSON.stringify(grants));
+          },
           hasProjectNote: (path) => files.has(`${root}/${path}`), mcpProject: null };
         if (aiPackage && !mobile) {
           Object.defineProperty(navigator, 'clipboard', {
@@ -303,6 +309,13 @@ for (const mobile of [false, true]) {
                 return fixture.models;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
+                if (args.ask.question.endsWith('\nClarify the research notes.')) {
+                  return JSON.stringify([
+                    { note: 1, before: 'overview', after: 'summary' },
+                    { note: 2, before: 'next milestone', after: 'next step' },
+                    { note: 2, before: 'field interview', after: 'site visit' },
+                  ]);
+                }
                 if (args.ask.question === 'Wait for cancellation.') {
                   return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
                 }
@@ -827,6 +840,60 @@ for (const mobile of [false, true]) {
           ['Research/Interviews/Notes.md', 'Research/Interviews/Recording.vtt · 0:12.500']);
         await folderChat.getByRole('button', { name: 'Close dialog' }).click();
 
+        if (aiPackage.manifest.permissions.includes('vault:modify') && aiPackage.webview.includes('Propose edits')) {
+          const overview = 'Research/Overview.md';
+          const interview = 'Research/Interviews/Notes.md';
+          const readNotes = () => page.evaluate((paths) => paths.map(window.fixture.readProjectNote), [overview, interview]);
+          const original = await readNotes();
+          const setModify = (allowed) => page.evaluate((grant) => window.fixture.setAiModify(grant), allowed);
+          const prepare = async () => {
+            await launch.click();
+            await dialog.getByLabel('Include').selectOption('selected-notes');
+            for (const path of [overview, interview]) await dialog.getByRole('checkbox', { name: path, exact: true }).check();
+            await dialog.getByRole('button', { name: 'Preview context' }).click();
+            await dialog.getByText(`[2] ${interview}`, { exact: true }).waitFor();
+            await question.fill('Clarify the research notes.');
+          };
+          const propose = dialog.getByRole('button', { name: 'Propose edits', exact: true });
+          const review = dialog.getByRole('group', { name: 'Review proposed edits' });
+          const apply = review.getByRole('button', { name: 'Apply selected edits (2)', exact: true });
+          await setModify(false);
+          await prepare();
+          assert.equal(await propose.count(), 0);
+          await send.and(page.locator(':enabled')).waitFor();
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+          await setModify(true);
+
+          await prepare();
+          await propose.click();
+          await review.waitFor();
+          assert.deepEqual(await readNotes(), original);
+          assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).history, []);
+          assert.equal(await review.getByRole('button', { name: 'Apply selected edits (0)', exact: true }).isDisabled(), true);
+          await review.getByRole('checkbox', { name: `Approve edit 1 in ${overview}` }).check();
+          await review.getByRole('checkbox', { name: `Approve edit 3 in ${interview}` }).check();
+
+          await setModify(false);
+          await apply.click();
+          await dialog.getByRole('alert').filter({ hasText: 'vault:modify' }).waitFor();
+          assert.deepEqual(await readNotes(), original);
+          await setModify(true);
+          await page.evaluate(([path, markdown]) => window.fixture.updateProjectFile(path, markdown), [interview, 'Changed on disk.\n']);
+          await apply.click();
+          await dialog.getByRole('alert').filter({ hasText: 'changed. Read it again' }).waitFor();
+          assert.deepEqual(await readNotes(), [original[0], 'Changed on disk.\n']);
+          await page.evaluate(([path, markdown]) => window.fixture.updateProjectFile(path, markdown), [interview, original[1]]);
+
+          await apply.click();
+          await dialog.getByRole('status').filter({ hasText: 'Selected edits applied' }).waitFor();
+          assert.deepEqual(await readNotes(), ['# Research summary\n', 'The next milestone is a site visit.\n']);
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+          await (await findCommand('Undo last project change')).click();
+          await page.waitForFunction(([overview, interview, ...original]) =>
+            [overview, interview].every((path, index) => window.fixture.readProjectNote(path) === original[index]),
+            [overview, interview, ...original]);
+        }
+
         if (aiPackage.webview.includes('mountMcp(')) {
           await (await findCommand('Manage plugins')).click();
           const official = page.getByRole('dialog', { name: 'Official plugins' });
@@ -1115,8 +1182,8 @@ for (const mobile of [false, true]) {
         await tableChart.waitFor();
         await page.getByRole('img', { name: 'bar chart: Hours by Week, 1 points' }).waitFor();
         await page.evaluate(() => {
-          window.fixture.updateChartFile('Chart fixture.csv', 'Month,Total\nJun,12\nJul,24\n');
-          window.fixture.updateChartFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\nJun 8\t9\n');
+          window.fixture.updateProjectFile('Chart fixture.csv', 'Month,Total\nJun,12\nJul,24\n');
+          window.fixture.updateProjectFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\nJun 8\t9\n');
         });
         await csvChart.waitFor();
         await tsvChart.waitFor();
