@@ -1077,6 +1077,63 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
   }
 });
 
+test('Live Preview table saves preserve exact Markdown while a cell is active', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    const note = 'lode.sample-notes.v1.Start here.md';
+    const original = [
+      'Before the table', '', '| Status  |Details |', '| :--- | ---: |',
+      '| Draft   |  **A** \\| B |', '|Keep|Tail|', '', 'After the table', '',
+    ].join('\n');
+    const saved = original.replace('Draft', 'Ready \\| reviewed \\| final');
+    await page.addInitScript(({ note, original }) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem(note, original);
+    }, { note, original });
+    await page.clock.install();
+    await page.goto(url.href);
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const table = editor.getByRole('table');
+    const draft = table.getByRole('cell', { name: 'Draft', exact: true });
+    const input = editor.getByRole('textbox', { name: 'Row 1, column 1', exact: true });
+    const focusedInput = input.and(page.locator(':focus'));
+    const storedMarkdown = () => page.evaluate((key) => localStorage.getItem(key), note);
+    await table.getByRole('cell', { name: 'A | B', exact: true }).waitFor();
+    await draft.click();
+    await focusedInput.waitFor();
+
+    // Pause the autosave timer so only the keyboard shortcut can persist this edit.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Ready | reviewed \\| final');
+    assert.equal(await input.inputValue(), 'Ready | reviewed \\| final');
+    assert.equal(await storedMarkdown(), original);
+    await page.keyboard.press('ControlOrMeta+s');
+    assert.equal(await storedMarkdown(), saved);
+    assert.equal(await focusedInput.count(), 1);
+    await page.clock.resume();
+
+    await editor.getByText('Before the table', { exact: true }).click();
+    await table.getByRole('cell', { name: 'Ready | reviewed | final', exact: true }).waitFor();
+    assert.equal(await table.getByRole('row').count(), 3);
+    await page.keyboard.press('ControlOrMeta+z');
+    await draft.waitFor();
+    await page.keyboard.press('ControlOrMeta+s');
+    assert.equal(await storedMarkdown(), original);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('Live Preview table selections copy, paste, and cut through the system clipboard', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
