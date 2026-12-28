@@ -5,7 +5,9 @@ import type { VaultEntry } from './vault';
 
 export const templatesFolder = 'Templates';
 
-const directive = /(?<imported><%[\s\S]*?(?:%>|$))|{{[ \t]*(?:(?<key>title|path|folder|selection|cursor)|(?<clock>date(?:[+-]\d{1,6}[dw]?)?|time)(?:[ \t]*:[ \t]*(?<pattern>[^{}\r\n]*?))?|(?<action>prompt|include):[ \t]*(?<input>[^{}\r\n]*?))[ \t]*}}/g;
+const sectionDirective = /(?<![^\r\n])[ \t]*{{[ \t]*(?:#if:[ \t]*(?<condition>[^{}\r\n]+?)|(?<endCondition>\/if))[ \t]*}}[ \t]*(?:\r\n|[\r\n]|$)/;
+const valueDirective = /(?<imported><%[\s\S]*?(?:%>|$))|{{[ \t]*(?:(?<key>title|path|folder|selection|cursor)|(?<clock>date(?:[+-]\d{1,6}[dw]?)?|time)(?:[ \t]*:[ \t]*(?<pattern>[^{}\r\n]*?))?|(?<action>prompt|include):[ \t]*(?<input>[^{}\r\n]*?))[ \t]*}}/;
+const directive = new RegExp(`${sectionDirective.source}|${valueDirective.source}`, 'g');
 const dateFormat = 'YYYY-MM-DD';
 
 export function templateFolderPath(entries: readonly VaultEntry[]) {
@@ -81,15 +83,39 @@ export async function expandTemplate(path: string, read: (path: string) => Promi
   return expand(path, []);
 }
 
+function templateDirectives(source: string) {
+  const matches = [...source.matchAll(directive)];
+  const sectionEnds = new Map<RegExpMatchArray, number>();
+  const open: RegExpMatchArray[] = [];
+  for (const match of matches) {
+    const { condition, endCondition } = match.groups!;
+    if (condition !== undefined) open.push(match);
+    else if (endCondition) {
+      const start = open.pop();
+      if (!start?.groups?.condition.trim()) continue;
+      const end = match.index! + match[0].length;
+      sectionEnds.set(start, end);
+      sectionEnds.set(match, end);
+    }
+  }
+  return { matches, sectionEnds };
+}
+
 export function templateFields(markdown: string) {
-  const fields = new Map<string, string | undefined>();
-  for (const match of markdown.matchAll(directive)) {
-    const { imported, action, input } = match.groups!;
+  const { matches, sectionEnds } = templateDirectives(markdown.replace(/^\uFEFF/, ''));
+  const fields = new Map<string, { label: string; defaultValue?: string; checkbox?: true }>();
+  for (const match of matches) {
+    const { imported, action, input, condition } = match.groups!;
     const command = imported ? readImportedCommand(imported) : undefined;
     const label = command?.kind === 'prompt' ? command.label : action === 'prompt' ? input.trim() : undefined;
-    if (label && !fields.has(label)) fields.set(label, command?.kind === 'prompt' ? command.defaultValue : undefined);
+    const sectionLabel = condition?.trim();
+    if (label && (!fields.has(label) || fields.get(label)?.checkbox)) {
+      fields.set(label, { label, defaultValue: command?.kind === 'prompt' ? command.defaultValue : undefined });
+    } else if (sectionLabel && sectionEnds.has(match) && !fields.has(sectionLabel)) {
+      fields.set(sectionLabel, { label: sectionLabel, checkbox: true });
+    }
   }
-  return [...fields].map(([label, defaultValue]) => ({ label, defaultValue }));
+  return [...fields.values()];
 }
 
 export interface RenderedTemplate {
@@ -105,16 +131,22 @@ export function renderTemplate(markdown: string, path: string, answers: Readonly
     title: noteTitle(path), path, folder: parentPath(path), selection,
   };
   const source = markdown.replace(/^\uFEFF/, '');
+  const { matches, sectionEnds } = templateDirectives(source);
   let output = '';
   let start = 0;
   let cursor: number | undefined;
   let preservedCommands = 0;
-  for (const match of source.matchAll(directive)) {
+  for (const match of matches) {
     const [token] = match;
-    const { imported, key, clock, pattern, action, input } = match.groups!;
-    output += source.slice(start, match.index);
-    start = match.index + token.length;
-    if (imported) {
+    const index = match.index!;
+    if (index < start) continue;
+    const { imported, key, clock, pattern, action, input, condition } = match.groups!;
+    output += source.slice(start, index);
+    start = index + token.length;
+    const sectionEnd = sectionEnds.get(match);
+    if (sectionEnd !== undefined) {
+      if (condition && !answers.get(condition.trim())?.trim()) start = sectionEnd;
+    } else if (imported) {
       const command = readImportedCommand(imported);
       if (command?.kind === 'cursor') cursor ??= output.replace(/\r\n?/g, '\n').length;
       else {

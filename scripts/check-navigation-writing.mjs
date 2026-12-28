@@ -834,6 +834,31 @@ test('templates expand nested includes and preserve literal answers and editor o
   await assert.rejects(expandTemplate('Templates/Outside.md', read, paths, folder), /include “\.\.\/Other” is unavailable/);
 });
 
+test('optional template sections share answers and skip cursors in omitted content', () => {
+  const source = [
+    '\uFEFF{{#if: Include follow-up?}}',
+    'Follow-up',
+    '{{#if: Owner}}',
+    '{{prompt: Owner}}{{cursor}}',
+    '{{/if}}',
+    '{{/if}}',
+    'Notes{{cursor}}',
+    '{{#if: Include follow-up?}}',
+    'Reminder',
+    '{{/if}}',
+    '{{#if: Unclosed}}',
+  ].join('\r\n');
+  assert.deepEqual(templateFields(source), [
+    { label: 'Include follow-up?', checkbox: true }, { label: 'Owner', defaultValue: undefined },
+  ]);
+  assert.deepEqual(renderTemplate(source, 'Meeting.md', new Map([['Owner', 'Alex']])),
+    { markdown: 'Notes\r\n{{#if: Unclosed}}', cursor: 5 });
+  assert.deepEqual(renderTemplate(source, 'Meeting.md', new Map([['Include follow-up?', 'yes'], ['Owner', ' ']])),
+    { markdown: 'Follow-up\r\nNotes\r\nReminder\r\n{{#if: Unclosed}}', cursor: 15 });
+  assert.deepEqual(renderTemplate(source, 'Meeting.md', new Map([['Include follow-up?', 'yes'], ['Owner', 'Alex']])),
+    { markdown: 'Follow-up\r\nAlex\r\nNotes\r\nReminder\r\n{{#if: Unclosed}}', cursor: 14 });
+});
+
 test('imported template commands use literal arguments and preserve unsupported blocks', async () => {
   const path = 'Templates/Review.md';
   const partial = 'Templates/Shared/Fields.md';

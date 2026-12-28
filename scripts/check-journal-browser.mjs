@@ -37,6 +37,7 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
         [`${root}/Daily/2021-01-01.md`, '# A saved daily note'],
         [`${root}/Log.md`, '\uFEFF# Log\r\n\r\n## Captures\r\n\r\nEarlier\r\n\r\n### Details\r\n\r\nChild content\r\n'],
         [`${root}/Templates/Meetings/Brief.md`, 'Meeting brief\r\nNext item'],
+        [`${root}/Templates/Optional follow-up.md`, '{{#if: Include follow-up?}}\n- [ ] Send meeting notes\n{{/if}}\nTopic: {{prompt: Topic}}'],
         [`${root}/Templates/Wrapper.md`, 'Before {{include: Meetings/Label}}\r\nBegin{{cursor}}End'],
         [`${root}/Templates/Meetings/Label.md`, '{{prompt: Label}} {{selection}}'],
         [`${root}/Templates/Imported review.md`, '# <% tp.file.title %>\r\n<% tp.date.now("YYYY-MM-DD", -1) %>\r\n<% await tp.system.prompt("Owner", "Planning") %>\r\n<% tp.file.include("[[Meetings/Brief]]") %>\r\nStart<% tp.file.cursor() %>End\r\n<%* tR += "{{title}}" %>'],
@@ -308,6 +309,20 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await newFromTemplate.waitFor({ state: 'hidden' });
     await page.locator('[data-note-path="Daily/Named template result.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
     assert.equal(await page.evaluate(() => window.readFixture('Daily/Named template result.md')), 'Meeting brief\r\nNext item');
+
+    for (const include of [true, false]) {
+      const name = include ? 'Meeting with follow-up' : 'Meeting without follow-up';
+      await run('New note from template · Optional follow-up');
+      await newFromTemplate.getByLabel('File name').fill(name);
+      const checkbox = newFromTemplate.getByRole('checkbox', { name: 'Include follow-up?' });
+      assert.equal(await checkbox.isChecked(), false);
+      if (include) await checkbox.check();
+      await newFromTemplate.getByLabel('Topic').fill('Planning');
+      await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+      await newFromTemplate.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate((name) => window.readFixture(`Daily/${name}.md`), name),
+        `${include ? '- [ ] Send meeting notes\n' : ''}Topic: Planning`);
+    }
 
     await run('Manage plugins');
     const official = page.getByRole('dialog', { name: 'Official plugins' });

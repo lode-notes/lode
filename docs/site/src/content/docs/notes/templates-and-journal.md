@@ -38,6 +38,24 @@ Follow up: {{date+1w}}
 | `{{include: Shared/Next actions}}` | Reuses `Templates/Shared/Next actions.md`. Use the exact path relative to `Templates/`. Includes can contain placeholders, prompts, and other includes. |
 | `{{selection}}`, `{{cursor}}` | Reuses selected Markdown on insertion and places the caret at the first cursor marker after insertion or creation. |
 
+## Make a section optional
+
+Put `{{#if: Label}}` and `{{/if}}` on their own lines around the section:
+
+```markdown
+# {{title}}
+
+## Discussion
+
+{{#if: Include a follow-up checklist?}}
+## Follow-up
+- [ ] Send meeting notes
+- [ ] Confirm next steps
+{{/if}}
+```
+
+Check **Include a follow-up checklist?** when applying the template to keep that section. The checkbox starts unchecked. You can reuse a label to control several sections or nest one optional section inside another. If the label matches a text prompt such as `{{prompt: Next meeting}}`, Lode uses that text field instead of a checkbox and keeps the section when the answer is nonblank.
+
 ## Reuse imported templates
 
 Copy Markdown templates into `Templates/` and apply them with the usual template commands. Lode recognizes these commands in `<% … %>` blocks alongside its own placeholders.

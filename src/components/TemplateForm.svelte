@@ -52,8 +52,8 @@
     event.preventDefault();
     if (markdown === undefined || busy) return;
     const data = new FormData(event.currentTarget);
-    const values = data.getAll('answer');
-    return apply(markdown, new Map(fields.map(({ label }, index) => [label, String(values[index] ?? '')])), String(data.get('name') ?? ''));
+    const answers = new Map(fields.map(({ label }, index) => [label, String(data.get(`answer-${index}`) ?? '')]));
+    return apply(markdown, answers, String(data.get('name') ?? ''));
   }
 </script>
 
@@ -83,11 +83,18 @@
     {/if}
     {#if loading}<p class="muted" role="status">{t('Loading template…')}</p>{/if}
     {#if readError}<p class="modal-error" role="alert">{readError}</p>{/if}
-    {#each fields as { label, defaultValue }, index (label)}
-      <label for={'template-field-' + index}>{label}</label>
-      <input id={'template-field-' + index} name="answer" value={defaultValue ?? ''} autocomplete="off" disabled={busy}
-        data-template-focus={fixedSource !== undefined && (folder === undefined || name) && index === 0 ? '' : undefined} />
-    {/each}
+    {#key selected}
+      {#each fields as { label, defaultValue, checkbox }, index (label)}
+        {@const focus = fixedSource !== undefined && (folder === undefined || name) && index === 0 ? '' : undefined}
+        {#if checkbox}
+          <label><input type="checkbox" name={'answer-' + index} value="yes" disabled={busy} data-template-focus={focus} /> {label}</label>
+        {:else}
+          <label for={'template-field-' + index}>{label}</label>
+          <input id={'template-field-' + index} name={'answer-' + index} value={defaultValue ?? ''} autocomplete="off" disabled={busy}
+            data-template-focus={focus} />
+        {/if}
+      {/each}
+    {/key}
     <button class="primary" type="submit" disabled={markdown === undefined || busy}>{submitLabel}</button>
   </form>
 {:else}
