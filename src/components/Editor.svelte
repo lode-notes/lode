@@ -17,6 +17,7 @@
   import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import type { ViewUpdate } from '@codemirror/view';
   import { markdownSnapshot } from '../lib/editor-text';
+  import { editorFoldMemory } from '../lib/editor-folds';
   import { clearAiReview, showAiReview } from '../lib/editor-ai-review';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
@@ -120,6 +121,7 @@
     value, title, titleIcon, cover, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext, writingFocus = 'off',
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
+    rememberFoldedSections,
     markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
@@ -155,6 +157,7 @@
     markdownLint?: boolean;
     showPasteOptions?: boolean;
     autoCloseMarkdown?: boolean;
+    rememberFoldedSections?: boolean;
     onpasteoptionschange: (enabled: boolean) => void;
     markdownFormatOptions?: MarkdownFormatOptions;
     pluginEditor?: PluginEditorHooks;
@@ -1762,9 +1765,11 @@
   }, { decorations: (plugin) => plugin.decorations });
 
   onMount(() => {
+    const foldMemory = editorFoldMemory(() => rememberFoldedSections
+      ? `lode.editor-folds.v1:${JSON.stringify([vault?.root ?? null, path])}` : undefined);
     const view = new EditorView({
       parent,
-      state: EditorState.create({ doc: value, extensions: [
+      state: foldMemory.restore(EditorState.create({ doc: value, extensions: [
         EditorState.allowMultipleSelections.of(true),
         EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
         EditorView.editorAttributes.of({ dir: 'ltr' }),
@@ -1804,6 +1809,7 @@
           { tag: [tags.processingInstruction, tags.meta], color: 'var(--muted)' },
         ])),
         EditorView.updateListener.of((update) => {
+          foldMemory.update(update);
           footnotes = editorFootnoteNotes(update.state);
           if (update.docChanged || update.selectionSet || (update.focusChanged && update.view.hasFocus)) {
             tableState = update.state;
@@ -1857,12 +1863,15 @@
             return true;
           },
         }),
-      ] }),
+      ] })),
     });
+    window.addEventListener('pagehide', foldMemory.flush);
     editor = view;
     tableState = view.state;
     onselection(view.state.selection.main.head, undefined);
     return () => {
+      window.removeEventListener('pagehide', foldMemory.flush);
+      foldMemory.flush();
       cancelPdf();
       pending.clear();
       view.destroy();

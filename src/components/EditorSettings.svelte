@@ -6,11 +6,14 @@
   import { settingsSwitch } from './SettingsSwitch.svelte';
 
   let {
+    rememberFoldedSections, onrememberfoldedsections,
     showPasteOptions, autoCloseMarkdown, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint,
     onpasteoptions, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
   }: {
     showPasteOptions: boolean;
     autoCloseMarkdown: boolean;
+    rememberFoldedSections: boolean;
+    onrememberfoldedsections: (checked: boolean) => void;
     orderedLists: OrderedListPreferences;
     newFootnotePlacement: NewFootnotePlacement;
     showFootnotePrompt: boolean;
@@ -27,6 +30,11 @@
 
 <fieldset class="palette-group">
   <legend>{t('Editor')}</legend>
+  {@render settingsSwitch({
+    id: 'remember-folded-sections', label: t('Remember folded sections'), checked: rememberFoldedSections,
+    description: t('Restore collapsed sections when you reopen a note in the editor.'),
+    onchange: onrememberfoldedsections,
+  })}
   {@render settingsSwitch({
     id: 'auto-close-markdown', label: t('Auto-close Markdown pairs'), checked: autoCloseMarkdown,
     description: t('Insert matching brackets, quotes, Markdown formatting markers, and code fences as you type.'),

@@ -22,6 +22,12 @@ In **Read** view, turn on **Sliding note panels** from the note view menu, or ru
 
 Scroll sideways or use **Previous panel** to return to a source. Linked panels are read-only previews; choose **Open in tab** to work with a linked note in the regular workspace. The trail clears when you switch notes, leave **Read**, or turn off sliding panels.
 
+## Remember folded sections
+
+When you collapse a section in Source or Live Preview, Lode remembers it the next time you open the note in the editor. Fold state stays on this device and does not change your Markdown. Lode skips saved folds if they no longer match the note.
+
+To stop saving and restoring folds, turn off **Remember folded sections** in **Settings → Editor**.
+
 ## Edit nested lists
 
 - Press **Ctrl+Shift+↑/↓** (**⌘⇧↑/↓** on macOS) to move a list item and its nested items one position within the same list.

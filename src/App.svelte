@@ -342,11 +342,13 @@
   let appUpdateError = $state('');
   let autoInstallFailed = false;
   const markdownLintKey = 'lode.markdown-lint.v1';
+  const rememberFoldedSectionsKey = 'lode.remember-folded-sections.v1';
   const cleanPasteKey = 'lode.clean-paste.v1';
   let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey));
   let minimizeToTray = $state(loadEnabledPreference(minimizeToTrayStorageKey));
   let trayReady = $state(false);
   let markdownLint = $state(loadEnabledPreference(markdownLintKey));
+  let rememberFoldedSections = $state(loadEnabledPreference(rememberFoldedSectionsKey, true));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   let orderedLists = $state.raw(loadOrderedListSettings());
   const listPattern = $derived(orderedListPattern(orderedLists));
@@ -9272,6 +9274,7 @@
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
     if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === rememberFoldedSectionsKey || event.key === null) rememberFoldedSections = loadEnabledPreference(rememberFoldedSectionsKey, true);
     if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
     if (event.key === closeToTrayStorageKey || event.key === minimizeToTrayStorageKey || event.key === null) {
       closeToTray = loadEnabledPreference(closeToTrayStorageKey);
@@ -9827,6 +9830,7 @@
                           <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} cover={coverHeader} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={quietWorkspaceChange} {analyzeFootnotes} {newFootnotePlacement} {showFootnotePrompt}
                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
+                          {rememberFoldedSections}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
                           toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}
@@ -10763,6 +10767,11 @@
   {:else if currentModal === 'editor-settings'}
     <div class="layout-settings">
       <EditorSettings {showPasteOptions} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
+        {rememberFoldedSections}
+        onrememberfoldedsections={(checked) => {
+          rememberFoldedSections = checked;
+          saveEnabledPreference(rememberFoldedSectionsKey, checked);
+        }}
         onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
         onautoclosemarkdown={(checked) => {
           autoCloseMarkdown = checked;

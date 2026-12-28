@@ -773,14 +773,15 @@ test('fold arrows are optional and heading arrows appear on hover in Live Previe
       localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Intro\n\n## Section\n\nSection body\n\nSetext heading\n--------------\n\nSetext body\n\n## Empty');
     });
     await page.goto(url.href);
-    const switchMode = async (name) => {
+    const choose = async (scope, name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
-      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('button', { name: scope, exact: true }).click();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
       const option = page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
       if (await option.isEnabled()) await option.click();
       else await page.keyboard.press('Escape');
     };
+    const switchMode = (name) => choose('Commands', name);
     await switchMode('Switch to Live Preview');
 
     const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
@@ -857,6 +858,54 @@ test('fold arrows are optional and heading arrows appear on hover in Live Previe
     assert.equal(await body.count(), 0);
     await page.keyboard.press('Escape');
     await editor.locator('.cm-foldPlaceholder').click();
+    await body.waitFor();
+
+    const foldSection = async () => {
+      await editor.getByText('## Section', { exact: true }).click();
+      await page.keyboard.press(`${foldShortcut}+BracketLeft`);
+      await editor.locator('.cm-foldPlaceholder').waitFor();
+      await body.waitFor({ state: 'detached' });
+    };
+    const reopenEditor = async () => {
+      await switchMode('Switch to Read');
+      await editor.waitFor({ state: 'detached' });
+      await switchMode('Switch to Source');
+    };
+    await foldSection();
+    await choose('Notes', 'Daily notes');
+    await page.getByRole('tab', { name: 'Daily notes', selected: true }).waitFor();
+    assert.equal(await editor.locator('.cm-foldPlaceholder').count(), 0);
+    await page.getByRole('tab', { name: 'Start here', exact: true }).click();
+    await editor.locator('.cm-foldPlaceholder').waitFor();
+    await reopenEditor();
+    await editor.locator('.cm-foldPlaceholder').waitFor();
+    await body.waitFor({ state: 'detached' });
+    await page.reload();
+    await editor.locator('.cm-foldPlaceholder').waitFor();
+    await body.waitFor({ state: 'detached' });
+
+    await intro.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.insertText('Edited ');
+    await reopenEditor();
+    await editor.getByText('Edited Intro', { exact: true }).waitFor();
+    await editor.locator('.cm-foldPlaceholder').waitFor();
+    await body.waitFor({ state: 'detached' });
+
+    await editor.locator('.cm-foldPlaceholder').click();
+    await reopenEditor();
+    await body.waitFor();
+    await foldSection();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    const remember = page.getByRole('switch', { name: 'Remember folded sections' });
+    assert.equal(await remember.isChecked(), true);
+    await remember.uncheck();
+    await page.keyboard.press('Escape');
+    await reopenEditor();
+    await body.waitFor();
+    await foldSection();
+    await reopenEditor();
     await body.waitFor();
   } finally {
     await browser?.close();
