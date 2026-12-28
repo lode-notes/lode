@@ -10858,6 +10858,9 @@
       <LinkSettings settings={model.linkSettings} onchange={(settings) => model.updateLinkSettings(settings)} />
       <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences} />
       {#if model.vault}
+        {#if !model.vault.synced}
+          <p>{t('Add a lode.ignore file at the project root to exclude files and folders from Files and project search.')}</p>
+        {/if}
         <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
           {defaultSharedFolder} {attachmentFolders} {activePath} busy={model.busy}
           onchange={setAttachmentLocation} oninspect={(trigger) => showModal('attachment-inspector', trigger)} />

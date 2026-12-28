@@ -27,7 +27,7 @@ const outsideVault = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
 
 export async function scanAttachments(vault: ScanVault, drafts: ReadonlyMap<string, string>, signal: AbortSignal): Promise<AttachmentReport> {
   signal.throwIfAborted();
-  const { entries, skippedFolders } = await vault.list(signal);
+  const { entries, skippedFolders } = await vault.list(signal, { includeIgnored: true });
   const files = entries.filter(({ kind }) => kind !== 'folder').sort((a, b) => a.path.localeCompare(b.path));
   const attachments = files.filter(({ kind }) => kind === 'attachment');
   const notes = new Map<string, ReturnType<typeof noteAttachmentReferences>>();

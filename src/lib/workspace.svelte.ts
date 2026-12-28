@@ -691,7 +691,12 @@ export class Workspace {
   private samples = isTauri() ? [] : loadSampleProject();
   get sampleStartPath() { return this.samples.find(({ id }) => id === firstSampleNote)?.path; }
   vault = $state.raw<DesktopVault | null>(null);
-  entries = $state.raw<VaultEntry[]>(this.sampleTreeEntries());
+  private listedEntries = $state.raw<VaultEntry[]>(this.sampleTreeEntries());
+  get entries() { return this.listedEntries; }
+  set entries(entries: VaultEntry[]) {
+    const ignored = this.vault?.projectIgnore;
+    this.listedEntries = ignored ? entries.filter(({ path, kind }) => !ignored(path, kind)) : entries;
+  }
   busy = $state(false);
   managingFiles = $state(false);
   error = $state('');
@@ -1196,6 +1201,7 @@ export class Workspace {
     const signal = watch?.signal;
     if (!vault || this.busy || this.scanningTree || signal?.aborted) return;
     const previous = this.entries;
+    const wasIgnored = vault.projectIgnore;
     this.scanningTree = true;
     try {
       const listed = !watch || watch.reconcile ? await vault.list(signal) : await vault.listChanged(previous, watch.paths, watch.signal).catch(() => {
@@ -1217,8 +1223,12 @@ export class Workspace {
       if (pathsChanged) {
         this.entries = entries;
         const before = new Set(previous.map(({ path }) => path));
-        for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
-        for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
+        for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path) && !wasIgnored?.(path, kind)) {
+          this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
+        }
+        for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path) && !vault.projectIgnore?.(path, kind)) {
+          this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
+        }
         this.pruneFileCaches(paths);
       } else if (vault instanceof MobileSyncVault) {
         const offlineByPath = new Map(entries.map(({ path, availableOffline }) => [path, availableOffline]));
@@ -1345,14 +1355,16 @@ export class Workspace {
   private withUnreadableEntries(entries: VaultEntry[], folders: string[]) {
     if (!folders.length) return entries;
     const present = new Set(entries.map(({ path }) => path));
-    return [...entries, ...this.entries.filter(({ path }) => !present.has(path) && folders.some((folder) => pathInFolder(path, folder)))];
+    const ignored = this.vault?.projectIgnore;
+    return [...entries, ...this.entries.filter(({ path, kind }) =>
+      !present.has(path) && !ignored?.(path, kind) && folders.some((folder) => pathInFolder(path, folder)))];
   }
 
   private async refreshDocuments(vault: DesktopVault) {
     const paths = new Set(this.notes.map(({ path }) => path));
     for (const document of this.documents.values()) {
       if (paths.has(document.active)) await document.receiveOutsideEdit(vault, document.active, await vault.readNote(document.active));
-      else this.removeDocument(document.active);
+      else if (!vault.projectIgnore?.(document.active, 'note')) this.removeDocument(document.active);
     }
   }
 
@@ -1535,6 +1547,7 @@ export class Workspace {
   }
 
   private indexSource(path: string, source: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>, version?: string) {
+    if (this.vault?.projectIgnore?.(path, 'note')) return;
     const previous = this.index.get(path);
     if (previous?.source === source) {
       if (version !== undefined) previous.version = version;
@@ -2998,10 +3011,10 @@ export class Workspace {
     return { title: 'Merge notes', vault, source, destination, placement, updates, archives: [{ path: source, text: origin.previous }] };
   }
 
-  private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal, skipped?: Set<string>) {
-    const current = skipped ? await vault.list(signal) : undefined;
-    const entries = current?.entries ?? await this.compositionEntries(vault, signal);
-    if (skipped && current) for (const path of current.unreadableFolders) skipped.add(path);
+  private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal, skipped?: Set<string>, includeIgnored = false) {
+    const { entries, unreadableFolders } = await vault.list(signal, { includeIgnored });
+    if (!skipped && unreadableFolders.length) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
+    if (skipped) for (const path of unreadableFolders) skipped.add(path);
     const notes: ProjectText[] = [];
     const canvases: ProjectText[] = [];
     const text = entries.filter(({ path, kind }) => kind === 'note' || kind === 'attachment' && isCanvas(path));
@@ -3044,7 +3057,7 @@ export class Workspace {
     const missingLinks = new Set<string>();
     const unreadableAttachments = new Set<string>();
     const [snapshot, links, attachments] = await Promise.all([
-      this.vaultLinkSnapshot(vault, signal, missingLinks), import('./vault-change-links'), import('./vault-change-attachments'),
+      this.vaultLinkSnapshot(vault, signal, missingLinks, true), import('./vault-change-links'), import('./vault-change-attachments'),
     ]);
     signal.throwIfAborted();
     const { broken, referenced } = links.inspectProjectLinks(snapshot, (path) => missingLinks.add(path));
@@ -3077,7 +3090,7 @@ export class Workspace {
     if (request.kind === 'consolidate' && !vault.storageCapabilities.fingerprintAttachments) {
       throw new Error('Open a local project to consolidate attachments.');
     }
-    const snapshot = await this.vaultLinkSnapshot(vault, signal);
+    const snapshot = await this.vaultLinkSnapshot(vault, signal, undefined, request.kind === 'consolidate');
     const { repairProjectLinks, retargetProjectAttachments } = await import('./vault-change-links');
     signal?.throwIfAborted();
     if (request.kind === 'repair') return { title: 'Repair links', request, vault,
@@ -3412,7 +3425,7 @@ export class Workspace {
 
   async unusedAttachments(vault: DesktopVault, paths: readonly string[], signal?: AbortSignal) {
     const [snapshot, { inspectProjectLinks }] = await Promise.all([
-      this.vaultLinkSnapshot(vault, signal), import('./vault-change-links'),
+      this.vaultLinkSnapshot(vault, signal, undefined, true), import('./vault-change-links'),
     ]);
     signal?.throwIfAborted();
     const { referenced } = inspectProjectLinks(snapshot);

@@ -33,6 +33,26 @@ Loose files open read-only. For text files, use **Edit original** and confirm to
 
 To copy a Markdown file, choose **Import into project**, select a folder in the open project, and choose **Import copy**. If no project is open, choose **Open a project to import** first. If the destination name is taken, Lode adds a number such as `README (2).md`. The copy uses the file’s last saved text; linked files are not copied.
 
+## Ignore generated files and folders
+
+Create a plain UTF-8 file named `lode.ignore` at the root of your local project. Add one [Git-style pattern](https://git-scm.com/docs/gitignore#_pattern_format) per line:
+
+```gitignore
+# Skip build folders anywhere in the project
+build/
+# Skip this folder only at the root
+/dist/
+# Skip generated notes, but keep the root index
+*.generated.md
+!/index.generated.md
+```
+
+Patterns are case-sensitive. Use `/` in paths, even on Windows. To keep a file inside a folder, ignore the folder's contents (for example, `/reports/*`), then add an exception such as `!/reports/README.md`. Git-style rules cannot bring back a file when its parent folder is itself excluded.
+
+Matching items are left out of **Files** and project search, and Lode skips scanning excluded folders during normal browsing. Rules update after you save the file, or you can run **Refresh project** to apply them immediately. Keep `lode.ignore` with the project when you copy or share it. You can remove it to restore the default listing. Lode applies rules from a regular UTF-8 file up to 64 KiB.
+
+The rules are separate from **Hide folder**, Git, and sync settings. They do not delete files or change what your sync service or project backups copy. Attachment checks still consider references from ignored notes.
+
 ## Folder notes
 
 When you use **New folder**, Lode adds a blank Markdown note with the same name, such as `Projects/Projects.md`. Turn off **Automatically create folder notes** in **Settings → Project files** to skip this step for new folders.

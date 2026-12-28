@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, SeekMode, stat } from '@tauri-apps/plugin-fs';
 import type { NoteInfo, PluginProjectFile } from '@lode/plugin-sdk';
+import ignore from 'ignore';
 import { mediaKind } from './attachments';
 import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectFileDestination, requirePortableProjectPath, safeRelative } from './paths';
 import { checksumFile, fingerprintFile } from './file-fingerprint';
@@ -22,6 +23,7 @@ const noteReadRetryDelay = 750;
 const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
 const linuxMediaLimit = 32 * 1024 * 1024;
 export const trashFolder = 'Lode Trash';
+export const projectIgnorePath = 'lode.ignore';
 const trashMarker = 'lode-trash-marker.v1';
 const trashId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const trashOrigin = (id: string) => `${trashFolder}/${id}.json`;
@@ -29,7 +31,7 @@ const waitForNoteReadRetry = () => new Promise<void>((resolve) => setTimeout(res
 let syncAvailable: Promise<boolean> | undefined;
 
 export function visibleVaultPath(path: string) {
-  return safeRelative(path) && path.split('/').every((name) => !name.startsWith('.') && !saveTemporary.test(name));
+  return path !== projectIgnorePath && safeRelative(path) && path.split('/').every((name) => !name.startsWith('.') && !saveTemporary.test(name));
 }
 
 export async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
@@ -52,6 +54,8 @@ export class OutsideEdit extends Error {
 
 export class NoteUnavailable extends Error {}
 
+type ProjectIgnore = (path: string, kind: VaultEntry['kind']) => boolean;
+
 export class DesktopVault {
   readonly name: string;
   readonly storageCapabilities: StorageCapabilities = {
@@ -60,6 +64,9 @@ export class DesktopVault {
     fingerprintAttachments: true,
   };
   private readonly writes = new EventTarget();
+  private ignorePaths?: ProjectIgnore;
+
+  get projectIgnore() { return this.ignorePaths; }
 
   onLocalWrite(listener: () => void) {
     this.writes.addEventListener('write', listener);
@@ -83,23 +90,38 @@ export class DesktopVault {
     return join(this.root, ...path.split('/'));
   }
 
-  private async listChildren(folder: string) {
+  private async readProjectIgnore(signal?: AbortSignal): Promise<ProjectIgnore | undefined> {
+    try {
+      const bytes = await this.readAttachmentWithin(projectIgnorePath, 64 * 1024, signal);
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (!text.trim()) return;
+      const rules = ignore({ ignorecase: false }).add(text);
+      return (path, kind) => rules.ignores(kind === 'folder' ? `${path}/` : path);
+    } catch {
+      // No usable rules file. A project can still be opened and edited.
+      signal?.throwIfAborted();
+    }
+  }
+
+  private async listChildren(folder: string, ignored?: ProjectIgnore) {
     const children = await readDir(await this.directory(folder));
     const entries: VaultEntry[] = [];
     for (const entry of children) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.isSymlink || !visibleVaultPath(path)) continue;
       if (entry.isDirectory) {
+        if (ignored?.(path, 'folder')) continue;
         if (path === trashFolder && await this.hasTrashMarker(await this.absolute(path))) continue;
         entries.push({ path, kind: 'folder' });
       } else if (entry.isFile) {
-        entries.push({ path, kind: isMarkdown(path) ? 'note' : 'attachment' });
+        const kind = isMarkdown(path) ? 'note' : 'attachment';
+        if (!ignored?.(path, kind)) entries.push({ path, kind });
       }
     }
     return entries;
   }
 
-  private async listFolders(pending: string[], signal?: AbortSignal, checkPaths = false) {
+  private async listFolders(pending: string[], signal?: AbortSignal, checkPaths = false, ignored?: ProjectIgnore) {
     const entries: VaultEntry[] = [];
     const unreadableFolders: string[] = [];
     for (let offset = 0; offset < pending.length;) {
@@ -109,7 +131,7 @@ export class DesktopVault {
       const children = await Promise.all(batch.map(async (folder) => {
         try {
           if (checkPaths) await this.checkRegularFolders(folder, signal);
-          return await this.listChildren(folder);
+          return await this.listChildren(folder, ignored);
         } catch (error) {
           if (!folder) throw error;
           unreadableFolders.push(folder);
@@ -125,19 +147,25 @@ export class DesktopVault {
     return { entries, skippedFolders: unreadableFolders.length, unreadableFolders };
   }
 
-  list(signal?: AbortSignal) {
-    return this.listFolders([''], signal);
+  async list(signal?: AbortSignal, { includeIgnored = false } = {}) {
+    if (includeIgnored) return this.listFolders([''], signal);
+    const ignored = await this.readProjectIgnore(signal);
+    const listing = await this.listFolders([''], signal, false, ignored);
+    this.ignorePaths = ignored;
+    return listing;
   }
 
   async listForProjectSearch(signal: AbortSignal, shallow = false) {
     signal.throwIfAborted();
     const info = await lstat(this.root);
     if (!info.isDirectory || info.isSymlink) throw new Error('Use a regular project folder.');
-    if (shallow) return { entries: await this.listChildren(''), skippedFolders: 0 };
-    return this.listFolders([''], signal, true);
+    const ignored = await this.readProjectIgnore(signal);
+    if (shallow) return { entries: await this.listChildren('', ignored), skippedFolders: 0 };
+    return this.listFolders([''], signal, true, ignored);
   }
 
   async listChanged(previous: readonly VaultEntry[], paths: ReadonlySet<string>, signal: AbortSignal) {
+    const ignored = this.projectIgnore;
     const entries = new Map(previous.map((entry) => [entry.path, entry]));
     const childrenByFolder = new Map<string, VaultEntry[]>();
     for (const entry of previous) {
@@ -151,6 +179,7 @@ export class DesktopVault {
       const markerChanged = path === `${trashFolder}/${trashMarker}`;
       if (!markerChanged && path.startsWith(`${trashFolder}/`) && !entries.has(trashFolder)) continue;
       let folder = markerChanged ? '' : parentPath(path);
+      if (folder && ignored?.(folder, 'folder')) continue;
       while (folder && entries.get(folder)?.kind !== 'folder') folder = parentPath(folder);
       folders.add(folder);
       if (entries.get(path)?.kind === 'folder') folders.add(path);
@@ -170,7 +199,7 @@ export class DesktopVault {
       signal.throwIfAborted();
       if (folder && entries.get(folder)?.kind !== 'folder') continue;
       await validate(folder);
-      const children = await this.listChildren(folder);
+      const children = await this.listChildren(folder, ignored);
       const kinds = new Map(children.map(({ path, kind }) => [path, kind]));
       const removed = (childrenByFolder.get(folder) ?? []).filter(({ path, kind }) => kinds.get(path) !== kind);
       for (const { path, kind } of removed) {
@@ -183,7 +212,7 @@ export class DesktopVault {
         if (entry.kind === 'folder') addedFolders.push(entry.path);
       }
     }
-    const added = await this.listFolders(addedFolders, signal);
+    const added = await this.listFolders(addedFolders, signal, false, ignored);
     for (const entry of added.entries) entries.set(entry.path, entry);
     return { ...added, entries: [...entries.values()] };
   }
@@ -276,7 +305,7 @@ export class DesktopVault {
 
   async checkPluginPath(path: string, kind: VaultEntry['kind'], mode: 'exists' | 'new' | 'parents', active: () => boolean) {
     const parts = path.split('/');
-    if (!safeRelative(path) || (kind === 'note' && !isMarkdown(path)) || (kind === 'attachment' && isMarkdown(path))
+    if (path === projectIgnorePath || !safeRelative(path) || (kind === 'note' && !isMarkdown(path)) || (kind === 'attachment' && isMarkdown(path))
       || saveTemporary.test(fileName(path)) || parts[0].toLowerCase() === trashFolder.toLowerCase()
       || parts.some((part) => /^\.|[ .]$|[<>"|?*\x00-\x1f]|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part))) {
       throw new Error('Use a regular project-relative path of the requested kind.');

@@ -416,6 +416,47 @@ test('native project changes refresh affected folders in batches and reconcile m
   await row('Recovered by timer.md').waitFor();
 }, installWatchFixture));
 
+test('project ignore rules prune folders, filter search, and reload from the watcher', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.evaluate(() => {
+    const { add } = window.watchFixture;
+    add('build', null);
+    add('build/Generated.md', '# Generated\n\nprojectignoreneedle');
+    add('Notes/Drop.generated.md', '# Drop\n\nprojectignoreneedle');
+    add('Notes/Keep.generated.md', '# Keep\n\nprojectignoreneedle');
+    add('lode.ignore', '\uFEFF# Generated outputs\r\n/build/\r\n**/*.generated.md\r\n!/Notes/Keep.generated.md\r\n');
+  });
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  const row = (path) => page.locator(`[data-tree-path="${path}"]`);
+  await row('Notes').click();
+  await row('Notes/Keep.generated.md').waitFor();
+  assert.equal(await row('Notes/Drop.generated.md').count(), 0);
+  assert.equal(await row('build').count(), 0);
+  assert.equal(await row('lode.ignore').count(), 0);
+  assert.equal(await page.evaluate(() => window.watchFixture.reads('build')), 0);
+
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search project', exact: true }).fill('projectignoreneedle');
+  const results = page.getByRole('list', { name: 'Search results', exact: true });
+  await results.getByRole('button', { name: /Keep\.generated\.md/u }).waitFor();
+  assert.equal(await results.getByRole('button', { name: /Drop\.generated\.md|Generated\.md/u }).count(), 0);
+
+  await page.evaluate(() => {
+    const { add, emit } = window.watchFixture;
+    add('lode.ignore', '/build/\n');
+    emit({ modify: { kind: 'data' } }, ['lode.ignore']);
+  });
+  await results.getByRole('button', { name: /Drop\.generated\.md/u }).waitFor();
+  assert.equal(await page.evaluate(() => window.watchFixture.reads('build')), 0);
+
+  await page.evaluate(() => {
+    const { remove, emit } = window.watchFixture;
+    remove('lode.ignore');
+    emit({ remove: { kind: 'file' } }, ['lode.ignore']);
+  });
+  await results.getByRole('button', { name: /Generated\.md/u }).waitFor();
+}, installWatchFixture));
+
 test('project polling reconciles changes when the native watcher cannot start', { timeout: 60000 }, () => withApp(async (page) => {
   await page.clock.install();
   await page.evaluate(() => window.watchFixture.failWatch());
@@ -601,8 +642,10 @@ function installWatchFixture() {
   let attempted = false;
   let heldNotePath;
   let releaseNoteRead;
+  const openFiles = new Map();
+  let nextFileId = 100;
   const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
-    mtime: modifiedAt.get(path) ?? null, birthtime: null, size: entries.get(path)?.length ?? 0 });
+    mtime: modifiedAt.get(path) ?? null, birthtime: null, size: new TextEncoder().encode(entries.get(path) ?? '').length });
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -628,6 +671,20 @@ function installWatchFixture() {
           metadataReads.set(path, (metadataReads.get(path) ?? 0) + 1);
           return info(path);
         case 'plugin:fs|lstat': return info(path);
+        case 'plugin:fs|open':
+          if (!info(path).isFile) throw new Error('File does not exist');
+          openFiles.set(++nextFileId, { path, offset: 0 });
+          return nextFileId;
+        case 'plugin:fs|fstat': return info(openFiles.get(args.rid).path);
+        case 'plugin:fs|read': {
+          const file = openFiles.get(args.rid);
+          const bytes = new TextEncoder().encode(entries.get(file.path)).slice(file.offset, file.offset + args.len);
+          file.offset += bytes.length;
+          const count = new Uint8Array(8);
+          new DataView(count.buffer).setBigUint64(0, BigInt(bytes.length));
+          return [...bytes, ...count];
+        }
+        case 'plugin:resources|close': openFiles.delete(args.rid); return null;
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
           fileReads.set(path, (fileReads.get(path) ?? 0) + 1);
