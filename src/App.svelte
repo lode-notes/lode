@@ -536,7 +536,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'set-note-cover' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'note-feed' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'set-note-cover' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -727,6 +727,7 @@
     : currentModal === 'consolidate-attachments' ? 'Consolidate duplicate attachments'
     : currentModal === 'capture' ? 'Quick capture'
     : currentModal === 'journal-calendar' ? 'Journal calendar'
+    : currentModal === 'note-feed' ? t('Note feed')
     : currentModal === 'daily-template' ? `Create ${journalTemplate?.kind ?? 'daily'} note`
     : currentModal === 'named-template' && namedTemplate ? `Insert template · ${noteTitle(namedTemplate.path)}`
     : currentModal === 'recent-vaults' && mobileApp ? 'Projects on this device'
@@ -2731,6 +2732,7 @@
     pluginModal?.finish();
     if (kind !== 'terminal') terminalTarget = undefined;
     if (kind !== 'community-panel') communityPanel = undefined;
+    if (kind !== 'note-feed') noteFeed = undefined;
     if (kind !== 'format-markdown') formatTarget = undefined;
     if (kind !== 'find-replace') findReplaceTarget = undefined;
     if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji' && kind !== 'insert-block-query') insertionTarget = undefined;
@@ -2855,6 +2857,7 @@
     menuRequest = undefined;
     dialog.close();
     currentModal = null;
+    noteFeed = undefined;
     settingsReturn = undefined;
     paletteNoteResults = undefined;
     terminalTarget = undefined;
@@ -3032,6 +3035,7 @@
     pluginSuggestion?.finish(null);
     menuRequest = undefined;
     currentModal = null;
+    noteFeed = undefined;
     settingsReturn = undefined;
     paletteNoteResults = undefined;
     terminalTarget = undefined;
@@ -3402,6 +3406,8 @@
     if (model.busy) return;
     sidebarContextMenu(event, 'explorer', [[
       { label: t('Open bookmark'), run: () => openBookmark(bookmark) },
+      ...(bookmark.kind === 'search' ? [{ label: t('Open as note feed'), run: () => openSearchFeed(bookmark) }] : []),
+      ...(bookmark.kind === 'folder' ? [folderFeedAction(bookmark.path)] : []),
       { label: t('Remove bookmark'), run: () => toggleBookmark(bookmark) },
     ]]);
   }
@@ -3670,7 +3676,7 @@
   }
 
   function treeRootContextMenu(event: MouseEvent) {
-    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderPreviewAction(''), folderSortMenu(''), ...fileInfoActions('', true)],
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), [folderPreviewAction(''), folderFeedAction(''), folderSortMenu(''), ...fileInfoActions('', true)],
       terminalHereActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
@@ -3701,7 +3707,7 @@
       return;
     }
     const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle },
-      folderPreviewAction(path), fileBookmarkAction(path, 'folder')]
+       folderPreviewAction(path), folderFeedAction(path), fileBookmarkAction(path, 'folder')]
       : [{ label: t('Open'), run: () => selectFromTree(entry) },
         { label: t('Open in other pane'), run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
     if (folder && folderNotes && !selectionCheckboxes) {
@@ -7437,6 +7443,39 @@
     } else if (!existing) delete searchTabs[path];
   }
 
+  type FeedPaths = readonly string[] | ((signal: AbortSignal) => Promise<readonly string[]>);
+  let noteFeed = $state.raw<{ label: string; paths: FeedPaths; newest: boolean; vault: typeof model.vault }>();
+
+  function openNoteFeed(label: string, paths: FeedPaths, newest = false) {
+    if (workspaceBusy) return;
+    noteFeed = { label, paths, newest, vault: model.vault };
+    return showModal('note-feed');
+  }
+
+  function folderFeedAction(folder: string): ContextAction {
+    return { label: t('Open as note feed'), run: () => openNoteFeed(folder || projectName,
+      model.notes.filter(({ path }) => parentPath(path) === folder).map(({ path }) => path).sort((a, b) => a.localeCompare(b))) };
+  }
+
+  function openSearchFeed(bookmark: Extract<Bookmark, { kind: 'search' }>) {
+    const { query, mode, matchCase } = bookmark;
+    return openNoteFeed(query, mode !== 'vault' ? paletteNotes(query).map(({ id }) => id) : async (signal) => {
+      const { paths } = await searchClient.run(model.searchCorpus, {
+        query, matchCase: Boolean(matchCase), sort: 'relevance', excludedFolders: treePreferences.hidden, offset: 0, limit: 1,
+      }, signal);
+      return paths.filter(isMarkdown);
+    });
+  }
+
+  function openDailyFeed() {
+    const location = builtInSettings.journal.daily;
+    const notes = model.notes.flatMap(({ path }) => {
+      const date = journalNoteDate('daily', path, location);
+      return date ? [{ path, date: date.getTime() }] : [];
+    }).sort((a, b) => a.date - b.date || a.path.localeCompare(b.path));
+    return openNoteFeed(t('Daily notes'), notes.map(({ path }) => path), true);
+  }
+
   function selectedSearchText(target: EventTarget | null) {
     if (!(target instanceof Element)) return;
     const range = target.closest('.cm-editor') ? activeEditor?.selectedRange() : undefined;
@@ -7527,6 +7566,8 @@
       } };
     return [[
       { label: t('Browse tag'), run: () => showTag(name) },
+      { label: t('Open as note feed'), disabled: !tag?.paths.size, run: () =>
+        openNoteFeed(`#${name}`, [...(tag?.paths ?? [])].filter(isMarkdown).sort((a, b) => a.localeCompare(b))) },
       { label: t('Search for tag'), run: () => { vaultSearchMatchCase = false; return showVaultSearch(query); } },
       { label: t('Require tag in search'), run: () => addFilter(filter) },
       { label: t('Exclude tag from search'), run: () => addFilter(`-${filter}`) },
@@ -8407,6 +8448,7 @@
         run: () => runJournalNote(kind), keywords: `journal ${kind} note template`,
       })),
       { id: 'journal-calendar', title: t("Open journal calendar"), detail: t("Journal"), icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly monthly yearly' },
+      { id: 'daily-note-feed', title: t('Open daily note feed'), detail: t('Journal'), icon: CalendarDays, run: openDailyFeed },
       { id: 'journal-calendar-sidebar', title: t("Show journal calendar in sidebar"), detail: t("Journal"), icon: CalendarDays,
         run: () => showJournalSidebar(), keywords: 'dock pin month date daily weekly monthly yearly' },
       { id: 'journal-calendar-reveal', title: t("Reveal active journal note in calendar"), detail: t("Journal"), icon: CalendarDays,
@@ -9433,6 +9475,7 @@
             <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
               onopentab={(query, matchCase) => openSearchTab({ query, matchCase, blocks: false })}
+              onopenfeed={openNoteFeed}
               onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
           {/if}
         </div>
@@ -10135,7 +10178,7 @@
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:plugin-browser-dialog={currentModal === 'plugins' || currentModal === 'community-plugins'}
    class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'largest-attachments' || currentModal === 'attachment-gallery' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal'}
+  class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal' || currentModal === 'note-feed'}
   class:sync-dialog={currentModal === 'lode-sync' && desktopWindow}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
@@ -10978,6 +11021,19 @@
       oncreate={templateNoteSource === undefined ? openTemplateFromPicker : undefined} apply={createNoteFromTemplate} />
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
+  {:else if currentModal === 'note-feed' && noteFeed && noteFeed.vault === model.vault}
+    {@const feed = noteFeed}
+    {#key feed}
+      <p class="modal-form muted">{feed.label}</p>
+      {#await import('./components/NoteFeed.svelte') then { default: NoteFeed }}
+        <NoteFeed paths={feed.paths} newest={feed.newest} read={(path) => model.previewNote(path, feed.vault)}
+          preview={{ vault: feed.vault, resolver: model.resolver, readNote: readPreviewNote, renderInBackground: renderLargePreview, pluginSyntax, pluginSerializers, listPattern }}
+          onopen={(path) => { closeModal(); void openFileTab(path); }}
+          onnavigate={(link) => { closeModal(); void navigate(link); }} />
+      {:catch}
+        <p class="modal-form" role="alert">{t('Could not load the note feed.')}</p>
+      {/await}
+    {/key}
   {:else if currentModal === 'journal-calendar'}
     <JournalCalendar month={journalMonth} settings={builtInSettings.journal} paths={journalPaths}
       {activePath} sourceFor={journalSource} disabled={workspaceBusy || journalRunning}

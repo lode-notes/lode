@@ -35,6 +35,10 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
       const files = new Map([
         [`${root}/00 Home.md`, '# Home'],
         [`${root}/Daily/2021-01-01.md`, '# A saved daily note'],
+        ...Array.from({ length: 8 }, (_, index) => [
+          `${root}/Daily/2025-12-${21 + index}.md`, '# Journal entry\n\n' + '**A rendered paragraph.**\n\n'.repeat(16),
+        ]),
+        [`${root}/Daily/2025-12-99.md`, '# Not a valid journal date\n\n#feed-check'],
         [`${root}/Log.md`, '\uFEFF# Log\r\n\r\n## Captures\r\n\r\nEarlier\r\n\r\n### Details\r\n\r\nChild content\r\n'],
         [`${root}/Templates/Meetings/Brief.md`, 'Meeting brief\r\nNext item'],
         [`${root}/Templates/Optional follow-up.md`, '{{#if: Include follow-up?}}\n- [ ] Send meeting notes\n{{/if}}\nTopic: {{prompt: Topic}}'],
@@ -107,6 +111,42 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     const noteOpen = (text) => page.locator('.cm-line').filter({ hasText: text }).waitFor();
     await noteOpen('Home');
     const run = (name) => runCommand(page, name);
+    await run('Open daily note feed');
+    const feed = page.getByRole('region', { name: 'Note feed' });
+    const newest = feed.getByRole('region', { name: '2025-12-28', exact: true });
+    await newest.locator('.markdown-body strong').first().waitFor();
+    assert.equal(await feed.locator('section').count(), 6);
+    assert.ok(await feed.evaluate((node) => node.scrollTop > 0));
+    await feed.evaluate((node) => { node.scrollTop = 0; });
+    await feed.getByRole('region', { name: '2025-12-21', exact: true }).waitFor();
+    assert.ok(await feed.evaluate((node) => node.scrollTop > 0));
+    assert.equal(await feed.getByText('Not a valid journal date').count(), 0);
+    const closeFeed = () => page.getByRole('dialog', { name: 'Note feed' }).getByRole('button', { name: 'Close dialog' }).click();
+    const feedMenu = () => page.getByRole('menuitem', { name: 'Open as note feed', exact: true }).click();
+    const marker = feed.getByRole('heading', { name: 'Not a valid journal date', exact: true });
+    await closeFeed();
+    await page.getByRole('tab', { name: 'Files', exact: true }).click();
+    await page.locator('[data-tree-path="Daily"]').click({ button: 'right' });
+    await feedMenu();
+    await feed.getByRole('heading', { name: 'A saved daily note' }).waitFor();
+    await closeFeed();
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await page.getByRole('button', { name: 'Actions for #feed-check' }).click();
+    await feedMenu();
+    await marker.waitFor();
+    await closeFeed();
+    await page.getByRole('tab', { name: 'Search', exact: true }).click();
+    const query = 'tag:#feed-check';
+    await page.getByRole('textbox', { name: 'Search project', exact: true }).fill(query);
+    await page.getByRole('button', { name: 'Open as note feed', exact: true }).click();
+    await marker.waitFor();
+    await closeFeed();
+    await page.getByRole('button', { name: 'Bookmark search', exact: true }).click();
+    await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+    await page.getByRole('button', { name: `${query} Project search`, exact: true }).click({ button: 'right' });
+    await feedMenu();
+    await marker.waitFor();
+    await closeFeed();
     await run('Export project archive');
     await page.getByText('Project archive exported', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.archivedProject), 'C:/Journal fixture');

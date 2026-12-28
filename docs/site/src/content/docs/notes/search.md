@@ -11,6 +11,10 @@ For a single note, choose **Find in note** on the top bar or press **Ctrl+F** (*
 
 Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a bookmarked Project Search or note search. The [command palette](../settings/keyboard-shortcuts.md) also finds files, folders, and tags by name and previews supported files as you browse.
 
+## Read notes as a feed
+
+In Project Search, select **Open as note feed**. The same action is available in the context menu for folders in Files, tags in Tags, and saved searches in Bookmarks. The feed renders matching Markdown notes in one scrollable, read-only view. A folder feed includes notes directly in that folder. Select a note title to open it for editing.
+
 ## Start a search from the command palette
 
 - **Search selection** looks for the active note’s selected text as a phrase.

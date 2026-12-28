@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import Bookmark from '@lucide/svelte/icons/bookmark';
+  import BookOpen from '@lucide/svelte/icons/book-open';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -13,12 +14,12 @@
   import { explainSearch, parseSearch } from '../lib/search-query';
   import { dateSearchSort, fuseSearchPaths } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
-  import { fileName, parentPath } from '../lib/paths';
+  import { fileName, isMarkdown, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
   import { mobileApp } from '../lib/mobile';
   import { t } from '../lib/i18n.svelte';
 
-  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, onopentab, oncopy, onrefresh, onocrsetup }: {
+  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, onopentab, onopenfeed, oncopy, onrefresh, onocrsetup }: {
     model: Workspace;
     client: VaultSearchClient;
     vaultKey: string | null;
@@ -30,6 +31,7 @@
     oncontextmenu: (event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) => void;
     onbookmark: (target: BookmarkTarget) => void;
     onopentab: (query: string, matchCase: boolean) => void;
+    onopenfeed: (query: string, paths: readonly string[]) => void;
     oncopy: (text: string) => void;
     onrefresh: () => void;
     onocrsetup: () => void;
@@ -285,6 +287,11 @@
     <button class="icon-button small" type="button" aria-label={t('Open in Search Tab')} title={t('Open in Search Tab')}
       disabled={!target.query || Boolean(meaningSearch) || Boolean(search.error)} onclick={() => onopentab(target.query, matchCase)}>
       <ExternalLink size={15} />
+    </button>
+    <button class="icon-button small" type="button" aria-label={t('Open as note feed')} title={t('Open as note feed')}
+      disabled={!target.query || pending || meaningPending || Boolean(search.error || workerError) || !page.paths.some(isMarkdown)}
+      onclick={() => onopenfeed(target.query, page.paths.filter(isMarkdown))}>
+      <BookOpen size={15} />
     </button>
   </div>
   <div class="search-options">
