@@ -15,6 +15,7 @@ import { frontmatter, frontmatterMetadata, noteCover, noteProperties } from './f
 import { footnotePlacement } from './footnote-placement';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
+import { markdownRuby } from './markdown-ruby';
 import { renderTextAttributes, textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
 import type { TextAttributes } from './markdown-text-attributes';
 import { pluginRendererReference } from './plugin-render';
@@ -245,7 +246,7 @@ const pluginBlock: MarkedExtension = { extensions: [{
   },
 }] };
 
-const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, pluginInline, pluginBlock, textAttributes, {
+const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, markdownRuby, pluginInline, pluginBlock, textAttributes, {
   tokenizer: {
     blockquote(source) {
       const header = calloutHeader.exec(source);

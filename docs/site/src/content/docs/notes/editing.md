@@ -73,6 +73,19 @@ If a complete attribute list contains an unknown attribute or an invalid value, 
 
 Live Preview and Read render these styles. The `.md` file stores the original syntax, so other Markdown editors may display the brackets and braces. See [Print and export](../import-export/export.md) for rendered formats.
 
+## Add pronunciation above text
+
+Write `{base|reading}` to show a reading above a word or character in **Live Preview** and **Read**. Click the annotation in Live Preview to edit its Markdown. Readings are written by hand.
+
+```markdown
+Japanese: {漢字|かんじ} or {食|た}べる
+Chinese: {汉|hàn}{字|zì}
+Cyrillic: {привет|privet}
+Arabic: {مَرْحَبًا|marḥaban}
+```
+
+Keep both parts on one line. Spaces around either part are ignored. Put formatting around the annotation, as in `**{漢字|かんじ}**`. Use `\{` for a literal opening brace or `\|` for a literal pipe inside an annotation. In a Markdown table, escape the separator too: `{漢字\|かんじ}`.
+
 ## Insert emojis
 
 While editing, click **Insert emoji** in the formatting toolbar or press **Ctrl+Shift+.** (**⌘⇧.** on macOS). You can also run **Insert emoji** from the command palette. Search by name, keyword, or emoji. Click a result or use the arrow keys and press **Enter** to insert it at the cursor or replace selected text. The picker works offline and shows recently used emojis when you open it.

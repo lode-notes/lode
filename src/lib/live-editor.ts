@@ -552,6 +552,10 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       add(Decoration.mark({ class: 'note-tag', attributes: {
         'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: 'Ctrl/⌘ + click to browse. Alt + click to open a tag page.',
       } }), from, to);
+    } else if (name === 'Ruby') {
+      if (!focused || !selectionTouches(state, from, to)) {
+        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), 'ruby', hydrate) }), from, to);
+      }
     } else if (name === 'InlineMath' || name === 'Image' || name === 'WikiImage') {
       const parent = node.parent;
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
@@ -659,7 +663,7 @@ function equationButton(view: EditorView, widget: HTMLElement, markdown: string,
 }
 
 class RenderedInline extends WidgetType {
-  constructor(readonly markdown: string, readonly kind: 'asset' | 'math' | 'directive',
+  constructor(readonly markdown: string, readonly kind: 'asset' | 'math' | 'directive' | 'ruby',
     readonly hydrate: Hydrate, readonly rendering = defaultPluginRendering, readonly navigate?: (link: VaultLink) => void,
     readonly editEquation?: EditEquation) { super(); }
   eq(other: RenderedInline) {
@@ -670,7 +674,7 @@ class RenderedInline extends WidgetType {
     span.className = `cm-live-${this.kind}`;
     const html = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
       () => renderMarkdownInline(this.markdown)));
-    if (this.kind === 'directive') span.innerHTML = html;
+    if (this.kind === 'directive' || this.kind === 'ruby') span.innerHTML = html;
     else {
       const template = document.createElement('template');
       template.innerHTML = html;
@@ -678,7 +682,7 @@ class RenderedInline extends WidgetType {
       span.append(content ?? this.markdown);
     }
     if (this.kind === 'math' && !view.state.readOnly && this.editEquation) equationButton(view, span, this.markdown, false, this.editEquation);
-    queueMicrotask(() => this.hydrate(span));
+    if (this.kind !== 'ruby') queueMicrotask(() => this.hydrate(span));
     span.addEventListener('click', (event) => {
       if (this.kind === 'directive' && event.target instanceof Element) {
         const link = contextLink(event.target);

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('the editor toolbar, Live Preview, Reading view, and document exports share text styling', { timeout: 90_000 }, async () => {
+async function withNote(source, run) {
   const cache = await mkdtemp(join(tmpdir(), 'lode-text-styling-'));
   const server = await createServer({ cacheDir: cache, server: { host: '127.0.0.1', port: 4175, strictPort: false, hmr: false, watch: null } });
   let browser;
@@ -14,11 +14,11 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await server.listen();
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await page.addInitScript(() => {
+    await page.addInitScript((markdown) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.layout.v1', JSON.stringify({ formattingToolbar: 'shown' }));
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\n# Levels\n\n- Parent\n- Child\n\nUnderlined heading\n------------------\n\n**Styled heading**\n\nEnd.');
-    });
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', markdown);
+    }, source);
     await page.goto(server.resolvedUrls.local[0]);
     const editor = page.locator('.cm-content');
     const choose = async (name) => {
@@ -27,6 +27,17 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     };
+    await run({ page, editor, choose });
+  } finally {
+    await browser?.close();
+    await server.close();
+    if (/^lode-text-styling-[a-z\d]+$/iu.test(relative(tmpdir(), cache))) await rm(cache, { recursive: true, force: true });
+  }
+}
+
+test('the editor toolbar, Live Preview, Reading view, and document exports share text styling', { timeout: 90_000 }, async () => {
+  const source = 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\n# Levels\n\n- Parent\n- Child\n\nUnderlined heading\n------------------\n\n**Styled heading**\n\nEnd.';
+  await withNote(source, async ({ page, editor, choose }) => {
     await editor.getByText('Styled words', { exact: true }).click();
     await editor.press('Control+Home');
     await editor.press('Shift+End');
@@ -232,9 +243,33 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     assert.match(exports.print, /export-slide.*style="color: green"><u>Link<\/u>/su);
     assert.match(exports.document, /href="https:\/\/example.com"><span style="color: green"><u>Link<\/u><\/span><\/a>/u);
     assert.match(exports.document, /<h1 [^>]*><span style="color: red">Second slide<\/span><\/h1>\s*<p>x<sup>2<\/sup>/u);
-  } finally {
-    await browser?.close();
-    await server.close();
-    if (/^lode-text-styling-[a-z\d]+$/iu.test(relative(tmpdir(), cache))) await rm(cache, { recursive: true, force: true });
-  }
+  });
+});
+
+test('ruby readings render above the base text and reveal their Markdown on click', { timeout: 90_000 }, async () => {
+  const source = '{漢字|かんじ} {مَرْحَبًا|marḥaban}\n\n| Reading |\n| --- |\n| {語\\|ご} |\n\nEnd.';
+  await withNote(source, async ({ page, editor, choose }) => {
+    const assertRuby = async (surface) => {
+      const reading = surface.locator('ruby rt').getByText('かんじ', { exact: true });
+      await reading.waitFor();
+      assert.ok(await reading.evaluate((rt) =>
+        rt.getBoundingClientRect().top < rt.closest('ruby').querySelector('bdi').getBoundingClientRect().top));
+      await surface.locator('ruby rt').getByText('marḥaban', { exact: true }).waitFor();
+      await surface.locator('td ruby rt').getByText('ご', { exact: true }).waitFor();
+      return reading;
+    };
+    await editor.getByText('End.').click();
+    const liveReading = await assertRuby(editor);
+    await liveReading.click();
+    await liveReading.waitFor({ state: 'detached' });
+    assert.match(await editor.innerText(), /\{漢字\|かんじ\}/u);
+    await editor.press('Control+End');
+    await liveReading.waitFor();
+
+    await choose('Switch to Read');
+    await assertRuby(page.getByRole('article', { name: 'Markdown preview' }));
+    await choose('Switch to Source');
+    assert.match(await editor.innerText(), /\{漢字\|かんじ\}/u);
+    assert.equal(await editor.locator('ruby').count(), 0);
+  });
 });

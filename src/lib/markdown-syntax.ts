@@ -5,13 +5,14 @@ import { wikiSyntax } from './markdown';
 import { frontmatter } from './frontmatter';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
+import { rubyAt } from './markdown-ruby';
 import { noteTagSyntax } from './note-tags';
 import { textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
 import { emptyMarkdownSyntax, pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 
 const lodeSyntax = {
-    defineNodes: ['WikiLink', 'WikiImage', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
+    defineNodes: ['WikiLink', 'WikiImage', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath', 'Ruby',
       'TextAttributes', 'TextAttributeLabel', 'TextAttributeSuffix', 'LiteralTextAttributes',
       { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
     parseBlock: [{
@@ -107,6 +108,13 @@ const lodeSyntax = {
         if (next !== 37 || context.char(from + 1) !== 37) return -1;
         const match = inlineCommentSyntax.exec(context.slice(from, context.end));
         return match ? context.addElement(context.elt('ObsidianInlineComment', from, from + match[0].length)) : -1;
+      },
+    }, {
+      name: 'Ruby',
+      parse(context, next, from) {
+        if (next !== 123) return -1;
+        const ruby = rubyAt(context.slice(from, context.end));
+        return ruby ? context.addElement(context.elt('Ruby', from, from + ruby.raw.length)) : -1;
       },
     }, {
       name: 'InlineMath',

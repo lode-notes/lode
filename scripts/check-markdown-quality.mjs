@@ -152,6 +152,31 @@ test('unknown or unsafe text attributes remain literal and code, images, and wik
   assert.doesNotMatch(tree, /\bTextAttributes\(/u);
 });
 
+test('ruby annotations share syntax across Markdown renderers and preserve the base text in headings', () => {
+  const source = '# **{ 漢字 | かんじ }**\n\n{汉|hàn}{字|zì} {привет|privet} {مَرْحَبًا|marḥaban}\n\n' +
+    String.raw`*before {A\|B*|<reading>} after*` + '\n\n| Reading |\n| --- |\n| {語\\|ご} |';
+  const html = renderMarkdownMarkup(source);
+  assert.match(html, /data-heading="漢字"><strong><ruby><bdi>漢字<\/bdi><rp>\(<\/rp><rt dir="auto">かんじ<\/rt>/u);
+  assert.match(html, /<em>before <ruby><bdi>A\|B\*<\/bdi>.*&lt;reading&gt;.* after<\/em>/u);
+  assert.match(html, /<td><ruby><bdi>語<\/bdi>.*<rt dir="auto">ご<\/rt>/u);
+  assert.equal(html.match(/<ruby>/gu)?.length, 7);
+  assert.equal(stripMarkdownFormatting('{привет|privet}'), 'привет');
+  const tree = markdownEditor.language.parser.parse(source).toString();
+  assert.match(tree, /StrongEmphasis\(EmphasisMark,Ruby,EmphasisMark\)/u);
+  assert.match(tree, /Emphasis\(EmphasisMark,Ruby,EmphasisMark\)/u);
+});
+
+test('ruby syntax leaves code, escaped braces, empty fields, and template fields alone', () => {
+  const source = [
+    'Literal \\{漢字|かんじ}', '`{漢字|かんじ}`', '```text\n{漢字|かんじ}\n```',
+    '{ |a} {b| } {a|b|c}', '{first\n|second}', '{{prompt:Word|default}}',
+  ].join('\n\n');
+  const html = renderMarkdownMarkup(source);
+  assert.doesNotMatch(html, /<ruby>/u);
+  assert.match(html, /<code>\{漢字\|かんじ\}<\/code>/u);
+  assert.doesNotMatch(markdownEditor.language.parser.parse(source).toString(), /\bRuby\b/u);
+});
+
 test('export text-style ranges distinguish inline styles from literal Markdown', async () => {
   const { officialExportAccess } = await server.ssrLoadModule('/src/lib/plugin-export.ts');
   const { document } = officialExportAccess({}, {}, () => true, [], () => {}, () => {});
