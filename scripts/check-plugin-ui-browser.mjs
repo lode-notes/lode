@@ -83,11 +83,14 @@ for (const mobile of [false, true]) {
           files.set(`${root}/Shell & notes/Nested/Terminal note.md`, encoder.encode('# Terminal note\n'));
         }
         if (aiPackage && !mobile) {
-          for (const folder of ['Research', 'Research/Interviews', 'Research archive', 'Templates']) directories.add(`${root}/${folder}`);
+          for (const folder of ['AI Workflows', 'Research', 'Research/Interviews', 'Research archive', 'Templates']) directories.add(`${root}/${folder}`);
           localStorage.setItem('lode.built-in-settings.v1.' + JSON.stringify([root, 'journal']), JSON.stringify({
             daily: { folder: 'Journal/Work', pattern: 'Work {year}-{month}-{day}', template: 'Templates/Workday.md' },
           }));
           files.set(`${root}/Templates/Workday.md`, encoder.encode('# Journal {{date}}\n\n## Plan\n{{prompt: Focus}}\n'));
+          files.set(`${root}/AI Workflows/Meeting follow-up.md`, encoder.encode('1. List decisions.\n2. Draft a follow-up email.\n'));
+          files.set(`${root}/AI Workflows/Meeting oversized.md`, encoder.encode('é'.repeat(4097)));
+          files.set(`${root}/Research/Meeting outside.md`, encoder.encode('Not a workflow.'));
           files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
           files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
           files.set(`${root}/Research/Interviews/Recording.vtt`, encoder.encode('WEBVTT\n\n00:12.500 --> 00:15.000\nDiscuss the field interview'));
@@ -700,6 +703,32 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('alert').filter({ hasText: 'AI request cancelled.' }).waitFor();
         assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
         await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+        if (aiPackage.webview.includes('Matching project workflows')) {
+          await launch.click();
+          const requestsBefore = await page.evaluate(() => window.fixture.questions.length);
+          await dialog.getByLabel('Include').selectOption('selected-notes');
+          await dialog.getByRole('checkbox', { name: 'Today.md', exact: true }).check();
+          await dialog.getByRole('button', { name: 'Preview context' }).click();
+          await dialog.getByText('[1] Today.md', { exact: true }).waitFor();
+          await question.fill('/MEETING');
+          const workflows = dialog.getByRole('group', { name: 'Matching project workflows' });
+          assert.deepEqual(await workflows.getByRole('button').allTextContents(), ['Meeting follow-up', 'Meeting oversized']);
+          await workflows.getByRole('button', { name: 'Meeting oversized' }).click();
+          await dialog.getByRole('alert').filter({ hasText: 'Keep workflow instructions under 8 KiB.' }).waitFor();
+          assert.equal(await question.inputValue(), '/MEETING');
+          await workflows.getByRole('button', { name: 'Meeting follow-up' }).click();
+          await workflows.waitFor({ state: 'hidden' });
+          const instructions = '1. List decisions.\n2. Draft a follow-up email.';
+          assert.equal(await question.inputValue(), instructions);
+          assert.equal(await page.evaluate(() => window.fixture.questions.length), requestsBefore);
+          await send.click();
+          await dialog.getByText(`Answer ${requestsBefore + 1}`, { exact: true }).waitFor();
+          const request = await page.evaluate(() => window.fixture.questions.at(-1));
+          assert.equal(request.question, instructions);
+          assert.deepEqual(request.sources, [{ label: 'Today.md', markdown: '# Note\n' }]);
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+        }
 
         if (aiPackage.webview.includes('Review in editor')) {
           await (await findCommand('Manage plugins')).click();
