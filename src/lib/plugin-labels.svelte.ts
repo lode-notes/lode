@@ -23,6 +23,8 @@ export function localizePluginLabel(source: string, translate = true): string {
     case "Linked Glossaries": return t("Linked Glossaries");
     case "Show inline definitions from linked Markdown glossary notes without leaving Reading view or Live Preview.": return t("Show inline definitions from linked Markdown glossary notes without leaving Reading view or Live Preview.");
     case "Import Inbox": return t("Import Inbox");
+    case "Import & Capture": return t("Import & Capture");
+    case "Review watched files, preview and migrate note exports, and browse external folders beside the desktop editor.": return t("Review watched files, preview and migrate note exports, and browse external folders beside the desktop editor.");
     case "Watch a project folder and review file conversions before saving Markdown notes.": return t("Watch a project folder and review file conversions before saving Markdown notes.");
     case "Project Importer": return t("Project Importer");
     case "Preview and migrate note exports, attachments, and spreadsheet rows into Markdown.": return t("Preview and migrate note exports, attachments, and spreadsheet rows into Markdown.");

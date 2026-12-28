@@ -39,12 +39,11 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Visual Workspace](../workflows/visual-workspace.md) | Open graphs, group notes by property, and create, edit, and embed JSON Canvas files. | Desktop or mobile with [Lode's Visual Workspace integration](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace) |
 | [Project Publish](../import-export/publish.md) | Export a searchable website, save reusable export profiles, and preview changes live in a desktop browser on supported builds. | Desktop or mobile with [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish) |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | Desktop with Pandoc installed and [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export) |
-| [Import Inbox](../workflows/import-inbox.md) | Watch a project folder and review conversions before saving Markdown notes. Set destinations and automatic preparation in the plugin settings. | Desktop and mobile |
+| [Import & Capture](../workflows/import-inbox.md) | Watch a folder for Markdown conversion, preview note exports before importing, or browse and copy external files on desktop. | Desktop and mobile |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | Desktop and mobile |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | Desktop |
 | [IronCalc Spreadsheets](../notes/attachments.md#preview-a-spreadsheet) | Edit `.xlsx`, `.csv`, and `.tsv` offline. | Desktop |
 | [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Create and embed drawings, open Obsidian drawing notes, and export regular or transparent PNGs. | Desktop |
-| [Project Importer](https://github.com/lode-notes/official-plugins/tree/main/lode-importer) | Preview and import Evernote, Google Keep, Markdown archives, HTML, or spreadsheet rows. | Desktop |
 | [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Render recipes from Markdown and scale quantities in preview. | Desktop |
 | [Lode Writing Tools](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check spelling with offline dictionaries and a personal word list, complete words and project terms, and expand Markdown snippets. | Desktop |
 | [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll rendered notes at a chosen pace and mirror text for a teleprompter. | Desktop and mobile |
@@ -106,7 +105,7 @@ Run **Open Terminal Here** from the command palette to start in the current note
 | [Visual Workspace](../workflows/visual-workspace.md) | Official download | Official download |
 | [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
 | [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
-| [Import Inbox](../workflows/import-inbox.md) | Official download | Official download. Watches a folder inside the local project while Lode is active. |
+| [Import & Capture](../workflows/import-inbox.md) | Official download. Supports external folder browsing and watching. | Official download. Watches a folder inside the local project while Lode is active. |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Official download | Official download. Reads exports inside the local project while Lode is active. |
 | [Project Publish](../import-export/publish.md) | Official download. Exports a folder. | Official download. Exports a ZIP. |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Official download. Requires Pandoc. | Unavailable |
