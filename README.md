@@ -1,20 +1,33 @@
 # Lode
 
-Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and iPhone. It uses Tauri 2 and Rust for native integration, with Svelte 5, TypeScript, and CodeMirror 6 for the interface and editor. A project is a folder of UTF-8 Markdown files and attachments. Editing, linking, and search work offline without an account.
+## Downloads
 
-**[Download Lode](https://lodenotes.com/download/)** · **[Documentation](https://docs.lodenotes.com/)** · [Ask AI](#get-help) · [Features](#features) · [Plugins](#plugins) · [Release notes](https://github.com/lode-notes/lode/releases)
+[![Download Lode for Windows](docs/readme/download-windows.svg)](https://lodenotes.com/download/#download:~:text=Windows%20x64)
+[![Download Lode for Linux (beta)](docs/readme/download-linux.svg)](https://lodenotes.com/download/#download:~:text=Linux%20x64)
+[![Download Lode for macOS (preview)](docs/readme/download-macos.svg)](https://lodenotes.com/download/#download:~:text=macOS)
+[![Download Lode for Android (beta)](docs/readme/download-android.svg)](https://lodenotes.com/download/#download:~:text=Android)
 
-## Get help
+[All downloads](https://lodenotes.com/download/) · [iPhone simulator preview](https://docs.lodenotes.com/start/install/#macos-and-iphone) · [Installation guide](https://docs.lodenotes.com/start/install/) · [Release notes and checksums](https://github.com/lode-notes/lode/releases)
 
-**Browse the docs:** [Quick start](https://docs.lodenotes.com/start/quick-start/) · [Open an Obsidian vault](https://docs.lodenotes.com/start/obsidian/) · [More guides and search](https://docs.lodenotes.com/)
+## Your notes, connected and available offline
 
-**Ask an AI assistant:** Replace the bracketed text and paste this into your assistant. If it already has access to this repository, you can point it to the [Markdown docs](docs/site/src/content/docs/) instead.
+Lode is a free, open-source Markdown app for building a personal knowledge base. Keep research, journals, and project notes in one place, then connect ideas with links and backlinks and find them again with project-wide search.
 
-```text
-Use the official Lode documentation at https://docs.lodenotes.com/ to answer:
-[Your question, plus your platform and Lode version if relevant]
-Link to the pages you used. If the docs don't answer the question, say so.
-```
+- **Keep your notes private.** Projects are ordinary folders of Markdown files and attachments stored on your device. You can open an existing Obsidian vault or start with a new folder.
+- **Work offline.** Writing, linking, and search work without an internet connection or an account. Sync is optional.
+- **Choose when to use AI.** Lode runs without AI by default. The official Lode AI plugin adds chat grounded in your notes, citations, and proposed edits you can review. Connect a local model through Ollama or LM Studio, or choose a hosted provider.
+
+**[Lode website](https://lodenotes.com/)** · **[Documentation](https://docs.lodenotes.com/)** · [Quick start guide](https://docs.lodenotes.com/start/quick-start/) · [Open an Obsidian vault](https://docs.lodenotes.com/start/obsidian/)
+
+## Plugins
+
+Add task planning, visual canvases, spaced repetition, AI, and more as your workflow grows. Browse **Settings → Official plugins** or **Settings → Community plugins** in Lode to install what you need.
+
+| Tasks and Planning | Visual Workspace |
+| --- | --- |
+| [![Markdown tasks grouped by status on a Kanban board](docs/readme/tasks.webp)](https://docs.lodenotes.com/workflows/tasks/) | [![A visual canvas connecting research notes and cards](docs/readme/canvas.webp)](https://docs.lodenotes.com/workflows/visual-workspace/) |
+
+**[Browse the full plugin catalog](https://docs.lodenotes.com/plugins/)** · [Install and manage plugins](https://docs.lodenotes.com/settings/plugins/)
 
 ![Lode in Graphite Dark showing a Live Preview note with colored text, a table, a small-caps citation in a footnote, and a nested heading outline](docs/readme/workspace.webp)
 
@@ -24,15 +37,10 @@ Link to the pages you used. If the docs don't answer the question, say so.
 2. Create a note in **Files**. Type `[[Another note]]` to link to an existing note or create it.
 3. Open **Project Search** to find text across notes and attachments.
 
-## Plugins
-
-- [Official plugins repository](https://github.com/lode-notes/official-plugins) contains the source and release catalogs for Lode-maintained packages. Install them from **Settings → Official plugins**. New official releases appear in the Lode 1.6.0+ catalog; older builds keep their compatible listings.
-- [Community plugins repository](https://github.com/lode-notes/community-plugins) indexes third-party releases published in their authors’ repositories. Use **Settings → Community plugins** to browse the catalog or install a `.lode-plugin` file directly.
-- [Build a plugin](https://docs.lodenotes.com/settings/build-a-plugin/) walks through creating, testing, packaging, and publishing a plugin with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platform requirements or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
-
-Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Enable plugins per project and approve the grants they use. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Mobile packages must explicitly opt in to mobile support.
-
 ## Features
+
+<details>
+<summary>See the full feature list</summary>
 
 ### Markdown editing and capture
 
@@ -95,25 +103,25 @@ Install published packages in **Settings → Official plugins**. See the [plugin
 - **Linked Glossaries** looks up definitions from Markdown notes. **Lode Writing Tools** replaces Spell Check and includes completions, snippets, and pronunciation. **Auto-scroll Reading** has a teleprompter mode, and **Recipe Cards** scales ingredients. [Writing Tools](docs/site/src/content/docs/settings/plugins.md#use-lode-writing-tools) · [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
 - See the [full official plugin directory](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for Project Terminal, Meeting Notes, Runbooks, Project Review, Ebook Reader, Document Preview, and more.
 
-| Tasks and Planning | Flashcard Review |
-| --- | --- |
-| [![Markdown tasks grouped by status in the Kanban view](docs/readme/tasks.webp)](docs/readme/tasks.webp) | [![A flashcard with its answer revealed and recall rating buttons](docs/readme/flashcards.webp)](docs/readme/flashcards.webp) |
+</details>
 
-## Downloads
+## Get help
 
-| Platform | Availability |
-| --- | --- |
-| Windows x64 | Installer and portable executable. Both require Edge WebView2. |
-| Linux x86-64 and ARM64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix flake. |
-| Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
-| macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
-| iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |
+**Browse the docs:** [Quick start](https://docs.lodenotes.com/start/quick-start/) · [Open an Obsidian vault](https://docs.lodenotes.com/start/obsidian/) · [More guides and search](https://docs.lodenotes.com/)
 
-See the [install guide](https://docs.lodenotes.com/start/install/) for setup and updates, [GitHub Releases](https://github.com/lode-notes/lode/releases) for checksums, and the [platform compatibility guide](docs/platform-compatibility.md) for requirements.
+**Ask an AI assistant:** Replace the bracketed text and paste this into your assistant. If it already has access to this repository, you can point it to the [Markdown docs](docs/site/src/content/docs/) instead.
+
+```text
+Use the official Lode documentation at https://docs.lodenotes.com/ to answer:
+[Your question, plus your platform and Lode version if relevant]
+Link to the pages you used. If the docs don't answer the question, say so.
+```
 
 ## Build from source
 
-Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+Lode uses Svelte 5, TypeScript, and CodeMirror 6 for the editor and interface, with Tauri 2 and Rust for native integration.
+
+Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. See the [platform compatibility guide](docs/platform-compatibility.md) for supported builds.
 
 ```sh
 git clone --branch v1.6.0 https://github.com/lode-notes/lode.git
@@ -139,6 +147,12 @@ Every English string users can see in the interface must be wrapped at the point
 - [Contributing guide](CONTRIBUTING.md) and [Windows smoke check](docs/user-guide.md#windows-smoke-check)
 - [Theme authoring](docs/theme-authoring.md) and [documentation site](docs/site/README.md)
 
+### Develop plugins
+
+- Follow the [plugin authoring guide](https://docs.lodenotes.com/settings/build-a-plugin/) with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platforms or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
+- Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Plugins are enabled per project with approved grants. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Packages must opt in to mobile support.
+- Find source and release catalogs in the [official plugins repository](https://github.com/lode-notes/official-plugins). The [community plugins repository](https://github.com/lode-notes/community-plugins) indexes third-party releases.
+
 ## Releasing Lode
 
 When asked to publish the next Lode app release, release automation and AI agents must also check the official plugins repository for pending, release-ready plugin changes. Compare each changed package with its published catalog entry. Bump each pending plugin's version at release time, follow the official plugin release workflow, and verify the uploaded package and catalog entry. Ship host-dependent plugin updates alongside the compatible app release. Keep a blocked plugin listed as pending and report what it still needs.
@@ -147,4 +161,4 @@ When asked to publish the next Lode app release, release automation and AI agent
 
 ## License
 
-Lode is [AGPL-3.0-only](LICENSE). The [Plugin SDK](packages/plugin-sdk/LICENSE) is MIT-licensed.
+Lode is [AGPL-3.0-only](LICENSE). The [Plugin SDK](packages/plugin-sdk/LICENSE) is MIT-licensed. See the [download artwork credits](docs/readme/download-artwork.md) for the platform logos.
