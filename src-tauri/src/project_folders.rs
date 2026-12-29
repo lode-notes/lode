@@ -77,8 +77,13 @@ pub async fn select_project_folder(
     window: WebviewWindow,
     recent: Option<String>,
     title: Option<String>,
+    remembered_only: Option<bool>,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let remembered_only = remembered_only.unwrap_or(false);
+        if remembered_only && recent.is_none() {
+            return Ok(None);
+        }
         let app = window.app_handle();
         let scope = app.fs_scope();
         let approvals_dir = approvals_directory(&window)?;
@@ -108,6 +113,10 @@ pub async fn select_project_folder(
         }
         let root_string = root.to_str().ok_or("Invalid project folder.")?.to_owned();
         let approved = reopening && load_approvals(&approvals)?.get(&root) == Some(&canonical);
+        // A startup restore must never prompt for new folder access.
+        if remembered_only && !approved {
+            return Ok(None);
+        }
         if !approved {
             if reopening {
                 let confirm = app

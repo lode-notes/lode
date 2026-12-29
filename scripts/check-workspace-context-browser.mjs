@@ -13,9 +13,11 @@ async function withApp(run, initialize) {
     browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'msedge' });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(10000);
+    const appUrl = new URL(server.resolvedUrls.local[0]);
+    await page.context().route('**/*', (route) => new URL(route.request().url()).origin === appUrl.origin ? route.continue() : route.abort());
     await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
     if (initialize) await page.addInitScript(initialize);
-    await page.goto(server.resolvedUrls.local[0], { timeout: 30000 });
+    await page.goto(appUrl.href, { timeout: 30000 });
     await run(page, browser);
   } finally {
     await browser?.close();
@@ -738,6 +740,7 @@ function installWatchFixture() {
   const metadataReads = new Map();
   const modifiedAt = new Map();
   const projectFolderRequests = [];
+  const restoredProjects = [];
   const fileManagerRequests = [];
   const eventCallbacks = new Map();
   const eventHandlers = new Map();
@@ -768,6 +771,8 @@ function installWatchFixture() {
       const path = args.path?.slice(root.length + 1);
       switch (command) {
         case 'plugin:event|listen': eventHandlers.set(args.event, eventCallbacks.get(args.handler)); return args.handler;
+        case 'take_capture_request':
+        case 'take_plugin_launches': return [];
         case 'loose_file':
           switch (args.request.action) {
             case 'launch': return pendingDocuments.shift() ?? null;
@@ -782,7 +787,14 @@ function installWatchFixture() {
             case 'detach': openingDocument = loosePath; return null;
             default: return null;
           }
-        case 'select_project_folder': projectFolderRequests.push(args.recent ?? null); return root;
+        case 'select_project_folder':
+          if (args.rememberedOnly) {
+            restoredProjects.push(args.recent);
+            if (args.recent !== root) throw new Error('This project folder is unavailable.');
+            return root;
+          }
+          projectFolderRequests.push(args.recent ?? null);
+          return root;
         case 'show_project_in_file_manager': fileManagerRequests.push(args); return null;
         case 'plugin:dialog|open': throw new Error('Project selection should use select_project_folder.');
         case 'plugin:path|join': return args.paths.join('/');
@@ -843,6 +855,7 @@ function installWatchFixture() {
     root,
     projectFolderRequests,
     fileManagerRequests,
+    restoredProjects,
     openProjectNote: (relative) => {
       pendingDocuments.push({ project: { root, relative } });
       eventHandlers.get('loose-file-requested')?.({ payload: null });
@@ -1621,7 +1634,13 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
       transformCallback: () => 1,
       invoke: async (command, args = {}) => {
         switch (command) {
-          case 'select_project_folder': requested.push(args.recent); return args.recent;
+          case 'select_project_folder':
+            if (args.rememberedOnly) return null;
+            requested.push(args.recent);
+            return args.recent;
+          case 'take_capture_request':
+          case 'take_plugin_launches': return [];
+          case 'loose_file': return null;
           case 'plugin:path|join': return args.paths.join('/');
           case 'plugin:fs|read_dir': return files[args.path].map((name) => ({ name, isFile: true, isDirectory: false, isSymlink: false }));
           case 'plugin:fs|read_file': return [...new TextEncoder().encode(`# ${args.path.split('/').at(-1).slice(0, -3)}\n`)];
@@ -1643,7 +1662,7 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
     await palette.getByRole('group', { name: 'Projects', exact: true }).getByText(title, { exact: true }).click();
     await palette.waitFor({ state: 'hidden' });
   };
-  await page.getByRole('button', { name: 'Command palette', exact: true }).waitFor();
+  await page.getByRole('region', { name: 'Projects', exact: true }).getByText('Fieldnotes', { exact: true }).waitFor();
   await select('Fieldnotes');
   await page.getByRole('tab', { name: 'Journal', exact: true, selected: true }).waitFor();
   await select('Drafting', true);
@@ -2383,7 +2402,7 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   };
 }));
 
-test('selecting a recent project after reloading opens it directly', { timeout: 60000 }, () => withApp(async (page) => {
+test('the last project reopens after reloading without a folder picker', { timeout: 60000 }, () => withApp(async (page) => {
   const openProject = page.getByRole('button', { name: 'Open project', exact: true });
   const picker = page.getByRole('dialog', { name: 'Open project' });
   const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
@@ -2392,12 +2411,10 @@ test('selecting a recent project after reloading opens it directly', { timeout: 
   await home.waitFor();
 
   await page.reload();
-  await openProject.click();
-  await picker.getByRole('button', { name: 'Recent projects', exact: true }).click();
-  await picker.getByRole('list', { name: 'Recent projects' }).getByRole('button', { name: /^Native watch C:/ }).click();
   await home.waitFor();
   await picker.waitFor({ state: 'hidden' });
-  assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), ['C:/Projects/Native watch']);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.restoredProjects), ['C:/Projects/Native watch']);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), []);
 }, installWatchFixture));
 
 test('Windows document opens reuse project tabs and remember loose files in the project picker', { timeout: 60000 }, () => withApp(async (page) => {
@@ -2439,6 +2456,32 @@ test('Windows document opens reuse project tabs and remember loose files in the 
   await files.getByText('Files opened outside a project will appear here.').waitFor();
 }, installWatchFixture));
 
+test('startup falls back to a compact project list and restores the next project opened', { timeout: 90000 }, () => withApp(async (page) => {
+  const root = 'C:/Projects/Native watch';
+  const missing = 'C:/Projects/Missing';
+  await page.evaluate((projects) => localStorage.setItem('lode.recent-vaults.v1', JSON.stringify(projects)),
+    [missing, 'C:/Projects/Recent A', 'C:/Projects/Recent B', root]);
+  await page.reload();
+
+  const landing = page.getByRole('region', { name: 'Projects', exact: true });
+  const list = landing.getByRole('list', { name: 'Recent projects', exact: true });
+  const more = landing.getByRole('button', { name: 'Recent projects', exact: true });
+  await list.getByText('Missing', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.restoredProjects), [missing]);
+  assert.equal(await list.getByText('Native watch', { exact: true }).count(), 0);
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  await more.click();
+  const filter = landing.getByRole('searchbox', { name: 'Filter recent projects' });
+  await filter.fill('Native watch');
+  await filter.press('Enter');
+  const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
+  await home.waitFor();
+  await page.reload();
+  await home.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.restoredProjects), [root]);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), []);
+}, installWatchFixture));
+
 test('recent project actions show and copy the folder and forget it without closing it', { timeout: 60000 }, () => withApp(async (page) => {
   const root = 'C:/Projects/Native watch';
   await page.evaluate((path) => {
@@ -2446,6 +2489,8 @@ test('recent project actions show and copy the folder and forget it without clos
     localStorage.setItem('lode.favorite-vaults.v1', JSON.stringify([path]));
   }, root);
   await page.reload();
+  const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
+  await home.waitFor();
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copiedProjectPath = text; } } });
   });
@@ -2455,7 +2500,6 @@ test('recent project actions show and copy the folder and forget it without clos
   const actions = picker.getByRole('button', { name: 'Actions for Native watch' });
   const menu = picker.getByRole('menu', { name: 'Actions for Native watch' });
   await openProject.click();
-  await recent.click();
   await actions.press('Enter');
   await menu.getByRole('menuitem', { name: 'Show in file manager' }).click();
   assert.deepEqual(await page.evaluate(() => window.watchFixture.fileManagerRequests), [{ root, file: null }]);
@@ -2464,11 +2508,6 @@ test('recent project actions show and copy the folder and forget it without clos
   await menu.getByRole('menuitem', { name: 'Copy path' }).click();
   assert.equal(await page.evaluate(() => window.copiedProjectPath), root);
 
-  await picker.getByRole('list', { name: 'Favorites' }).getByRole('button', { name: /^Native watch C:/ }).click();
-  const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
-  await home.waitFor();
-  await openProject.click();
-  await recent.click();
   await actions.click();
   await menu.getByRole('menuitem', { name: 'Forget project' }).click();
   await picker.getByText('No recent projects yet.').waitFor();
@@ -2482,7 +2521,7 @@ test('recent project actions show and copy the folder and forget it without clos
   await picker.getByText('No recent projects yet.').waitFor();
 }, installWatchFixture));
 
-test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
+test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 90000 }, () => withApp(async (page) => {
   await page.context().addInitScript(() => {
     const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };
     const hash = location.hash.slice(1).split('=');
@@ -2558,10 +2597,10 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   const syncButton = second.getByRole('button', { name: 'Lode Sync', exact: true });
   assert.equal(await syncButton.evaluate((button) => button.nextElementSibling?.getAttribute('aria-label')), 'Settings');
   await syncButton.click();
-  const sync = second.getByRole('dialog', { name: 'Lode Sync (beta)' });
-  await sync.getByRole('button', { name: 'Back to settings' }).click();
+  const sync = second.getByRole('dialog', { name: 'Lode Sync', exact: true });
+  await sync.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'General', exact: true }).click();
   const general = second.getByRole('dialog', { name: 'General', exact: true });
-  await general.getByRole('button', { name: 'Lode Sync (beta)', exact: true }).click();
+  await general.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Lode Sync', exact: true }).click();
   await sync.getByText('Sign in or create an account').waitFor();
   await sync.getByLabel('Email address').fill('reader@example.test');
   await sync.getByRole('button', { name: 'Email me a code' }).click();
@@ -2654,11 +2693,11 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await openPicker();
   await recent.click();
   await picker.getByRole('list', { name: 'Favorites' }).getByText('Studio', { exact: true }).waitFor();
-  await picker.getByRole('button', { name: 'Remove from favorites: Studio' }).click();
+  await picker.getByRole('button', { name: 'Remove Studio from favorites' }).click();
   await picker.getByRole('list', { name: 'Recent projects' }).getByText('Studio', { exact: true }).waitFor();
   await picker.getByRole('button', { name: 'Close dialog' }).click();
   await page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/configured for the Lode Sync service/).waitFor();
+  await page.getByRole('dialog', { name: 'Lode Sync', exact: true }).getByText(/configured for the Lode Sync service/).waitFor();
 }));
 
 test('Ctrl+K edits selections, heading subtrees, and Markdown tasks', { timeout: 60000 }, () => withApp(async (page) => {

@@ -1018,9 +1018,9 @@ export class Workspace {
     }
   }
 
-  async selectProjectFolder(recent?: string, title?: string) {
+  async selectProjectFolder(recent?: string, { title, rememberedOnly }: { title?: string; rememberedOnly?: boolean } = {}) {
     if (recent && this.grantedRoots.has(recent)) return new DesktopVault(recent);
-    const root = await invoke<string | null>('select_project_folder', { recent, title });
+    const root = await invoke<string | null>('select_project_folder', { recent, title, rememberedOnly });
     return root ? new DesktopVault(root) : null;
   }
 

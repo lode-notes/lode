@@ -857,6 +857,7 @@
   let openingCaptureWindow = $state(false);
   let captureWindowListener: Promise<() => void> | undefined;
   let mobileStartupPending = $state(mobileApp);
+  let desktopStartupPending = $state(desktopWindow && !projectToken && !detachedToken && untrack(() => recentVaults.length > 0));
   let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
   const rememberedOcr = desktop ? loadPdfOcr() : undefined;
@@ -2654,20 +2655,24 @@
     };
     const openStartupProject = async () => {
       if (transferToken || disposed || (!mobileApp && captureRequests.length) || currentModal || model.busy || model.vault) return;
-      if (firstLaunch || recentVaults[0] === sampleProjectRoot) {
+      const latest = recentVaults[0];
+      if (!latest || latest === sampleProjectRoot) {
         if (!captureRequests.length || !firstLaunch) await openSampleProject();
-      }
-      else if (mobileApp) {
-        if (recentVaults[0].startsWith('lode-sync:')) {
-          const latest = recentVaults[0];
+      } else if (mobileApp) {
+        if (latest.startsWith('lode-sync:')) {
           const projects = await listMobileSyncProjects().catch(() => []);
           const project = projects.find(({ id }) => MobileSyncVault.rootFor(id) === latest);
           if (project && !disposed && !currentModal && !model.vault) await openMobileSyncWorkspace(project);
           return;
         }
-        const last = new DesktopVault(recentVaults[0]).name;
+        const last = new DesktopVault(latest).name;
         const names: string[] = await listMobileProjects().catch(() => []);
         if (!disposed && !currentModal && !model.vault && names.includes(last)) await manageMobileProject('open', last);
+      } else {
+        const vault = await model.selectProjectFolder(latest, { rememberedOnly: true });
+        if (vault && !disposed && !currentModal && !model.vault && !model.busy && !captureRequests.length) {
+          await switchVault(undefined, undefined, vault);
+        }
       }
       offerTour();
     };
@@ -2769,7 +2774,7 @@
       if (!transferToken && captureReady) startup = captureReady.then(async () => {
         await pluginLaunchStartup;
         if (!await looseFileViewer?.openedAtStartup()) await openStartupProject();
-      });
+      }).finally(() => { desktopStartupPending = false; });
       const desktopAppWindow = getCurrentWindow();
       if (windowsDesktop && !detachedToken) {
         void desktopAppWindow.listen<[number, string[], { x: number; y: number }]>('lode-files-dropped', ({ payload }) => {
@@ -5031,7 +5036,7 @@
     else {
       const tabs = document.getElementById(paneUI[index].id + '-tabs');
       (preview ?? tabs?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        ?? element?.querySelector<HTMLElement>('.empty-state button:not(:disabled)') ?? element)?.focus({ preventScroll: true });
+        ?? element?.querySelector<HTMLElement>(':is(.empty-state, .project-picker-start) button:not(:disabled)') ?? element)?.focus({ preventScroll: true });
     }
   }
 
@@ -5449,7 +5454,7 @@
       }
       model.busy = model.managingFiles = true;
       try {
-        const vault = await model.selectProjectFolder(root, `Confirm folder for “${project}”`);
+        const vault = await model.selectProjectFolder(root, { title: `Confirm folder for “${project}”` });
         if (!vault) return;
         if (vault.root !== root) throw new Error(`Choose the registered folder for “${project}”.`);
         await launchProjectWindow(root, target);
@@ -10494,8 +10499,18 @@
                      ])} />
                 {/if}
               {/key}
-            {:else}
-              <div class="empty-state full" class:empty-note-pane={!current.active && (!desktop || !!model.vault)}>
+             {:else if desktopWindow && !model.vault}
+               {#if desktopStartupPending}
+                 <p class="pane-placeholder" role="status">{t('Loading…')}</p>
+               {:else}
+                 <div class="project-picker-start">
+                   <ProjectPicker inline recent={recentVaults} favorites={favoriteVaults} current={null}
+                     {desktop} busy={workspaceBusy} error={modalError} onopen={switchVault} onfavorite={favoriteProject}
+                     onnewwindow={openInNewProjectWindow} onactions={openRecentProjectActions} onsample={openSampleProject} />
+                 </div>
+               {/if}
+             {:else}
+               <div class="empty-state full" class:empty-note-pane={!current.active && (!desktop || !!model.vault)}>
                 {#if desktop && !model.vault}
                   <h1>{t("Open a project")}</h1>
                   <p>{t("A project is a folder of Markdown notes and attachments.")}</p>
