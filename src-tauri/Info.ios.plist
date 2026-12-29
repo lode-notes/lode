@@ -9,6 +9,6 @@
   <key>NSMicrophoneUsageDescription</key>
   <string>Record audio attachments for your notes when you choose Record audio.</string>
   <key>NSCameraUsageDescription</key>
-  <string>Scan a Sync device setup code when you choose to use the camera.</string>
+  <string>Use the camera to scan documents, business cards, and Sync device setup codes.</string>
 </dict>
 </plist>

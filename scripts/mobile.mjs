@@ -75,6 +75,13 @@ if (platform === 'android') {
     manifestEntries.push('\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />');
   }
   let updated = xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join(''));
+  // Wry resolves the system camera activity before launching HTML photo capture.
+  if (!updated.includes('android.media.action.IMAGE_CAPTURE')) {
+    const cameraQuery = '\n        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>';
+    updated = updated.includes('<queries>')
+      ? updated.replace('<queries>', '<queries>' + cameraQuery)
+      : updated.replace('</manifest>', `    <queries>${cameraQuery}\n    </queries>\n</manifest>`);
+  }
   if (!updated.includes('android:name="android.intent.action.SEND"')) {
     updated = updated.replace(/(<activity\b[^>]*android:name="\.MainActivity"[^>]*>[\s\S]*?)([ \t]+<\/activity>)/, `$1            <intent-filter>
                 <action android:name="android.intent.action.SEND" />

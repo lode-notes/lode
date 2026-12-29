@@ -749,6 +749,46 @@ test('installed Project Publish manages profiles and exports a reviewed site ZIP
   await checkPhoneWorkspace({ ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') });
 });
 
+test('installed Import & Capture scans camera photos into a note on mobile', {
+  timeout: 60_000, skip: !process.env.LODE_TEST_IMPORT_INBOX_PACKAGE,
+}, async () => {
+  const bytes = await readFile(process.env.LODE_TEST_IMPORT_INBOX_PACKAGE);
+  const bundle = { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+  await withMobile(async (page, tools) => {
+    await page.getByRole('button', { name: 'Skip tour' }).tap();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    await projects.getByLabel('New folder name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Scan into current note');
+    await page.getByRole('option', { name: /Scan into current note/u }).tap();
+    const scanner = page.getByRole('dialog', { name: 'Scan into current note' });
+    await scanner.getByRole('button', { name: 'Take photo' }).waitFor();
+    const camera = scanner.locator('input[capture="environment"][accept="image/*"]');
+    const png = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 240 });
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'white';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL().split(',')[1];
+    });
+    const photo = { name: 'camera.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
+    await camera.setInputFiles(photo);
+    await scanner.getByLabel('Page', { exact: true }).getByRole('option', { name: '1 / 1' }).waitFor({ state: 'attached' });
+    await camera.setInputFiles(photo);
+    await scanner.getByLabel('Page', { exact: true }).getByRole('option', { name: '2 / 2' }).waitFor({ state: 'attached' });
+    await scanner.getByRole('button', { name: 'Attach PDF to note' }).tap();
+    await scanner.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => {
+      const files = new Map(JSON.parse(sessionStorage.getItem('files')));
+      const root = '/private/Projects/Imported notes/';
+      return files.has(root + 'Scan.pdf') && files.get(root + 'Imported.md').includes('[Scanned document](Scan.pdf)');
+    });
+  }, false, false, bundle);
+});
+
 test('installed Visual Workspace opens its board, graph, and Canvas embed on mobile', {
   timeout: 60_000, skip: !process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE,
 }, async () => {
