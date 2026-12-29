@@ -304,6 +304,7 @@ pub fn run() {
             loose_file::loose_file,
             #[cfg(desktop)]
             loose_file::read_loose_pdf,
+            #[cfg(desktop)]
             loose_file::read_loose_docx,
             #[cfg(windows)]
             loose_file::read_dropped_file,
@@ -340,6 +341,7 @@ pub fn run() {
             document_export::open_pdf_attachment,
             #[cfg(desktop)]
             project_file_manager::show_project_in_file_manager,
+            #[cfg(desktop)]
             project_file_manager::open_project_attachment,
             #[cfg(desktop)]
             project_archive::export_project_archive,
@@ -394,6 +396,7 @@ pub fn run() {
             community::platform::community_platform,
             #[cfg(desktop)]
             community::native_export::community_native_export,
+            #[cfg(desktop)]
             community::mishkal::community_mishkal,
             #[cfg(desktop)]
             community::espeak::community_espeak,

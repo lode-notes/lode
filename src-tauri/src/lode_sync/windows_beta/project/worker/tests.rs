@@ -42,7 +42,8 @@ fn project_settings_sync_only_at_the_root_and_preserve_competing_edits() {
     fs::create_dir(sender.path().join("Notes")).unwrap();
     fs::write(sender.path().join("Notes").join(path), settings("light")).unwrap();
     fs::write(sender.path().join(path), "unrelated dotfile").unwrap();
-    let review = json!(consent::reviewed_entries(sender.path(), &binding.selection).unwrap());
+    let sender_root = dunce::canonicalize(sender.path()).unwrap();
+    let review = json!(consent::reviewed_entries(&sender_root, &binding.selection).unwrap());
     assert_eq!(review[0]["path"], path);
     assert_eq!(review[0]["blockedReason"], record::INVALID_PROJECT_SETTINGS);
     let initial_settings = format!("\u{feff}{}", settings("light"));
