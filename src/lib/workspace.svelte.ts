@@ -3,6 +3,7 @@ import type { CommandContext, CommunityNoteOperations, NoteInfo, NoteOperations,
 import { SvelteMap } from 'svelte/reactivity';
 import { Text } from '@codemirror/state';
 import { markdownSnapshot, markdownText } from './editor-text';
+import { t } from './i18n.svelte';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings, snapshotCutoff } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { attachmentBlock } from './attachments';
@@ -261,7 +262,7 @@ export class NoteDocument {
         }
       } catch (error) {
         if (this.vault === vault && this.active === path) {
-          this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
+          this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(error) });
           this.scheduleCheckpoint();
         }
       }
@@ -356,7 +357,7 @@ export class NoteDocument {
     if (!this.dirty || this.checkpointed) return;
     try { await this.backupDraft(vault, path); }
     catch (error) {
-      this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
+      this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(error) });
       this.scheduleCheckpoint();
     }
   }
@@ -379,7 +380,7 @@ export class NoteDocument {
         this.diskStamp = stamp?.key;
         if (stamp) this.lastSavedAt = stamp.modifiedAt;
       } catch (error) {
-        this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
+        this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(error) });
       } finally {
         this.pendingCheck = undefined;
       }
@@ -518,7 +519,7 @@ export class NoteDocument {
                 return;
               }
               await this.receiveOutsideEdit(vault, path, incoming).catch((failure) => {
-                this.recoveryError = `Could not save a recovery copy. ${message(failure)}`;
+                this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(failure) });
               });
               if (this.outsideVersion !== undefined || this.draft === this.saved) return;
               if (!retrySave) {
@@ -547,7 +548,7 @@ export class NoteDocument {
         } catch (error) {
           if (error instanceof OutsideEdit) {
             await this.receiveOutsideEdit(vault, path, error.text).catch((failure) => {
-              this.recoveryError = `Could not save a recovery copy. ${message(failure)}`;
+              this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(failure) });
             });
           } else this.saveError = message(error);
         } finally {
@@ -580,7 +581,7 @@ export class NoteDocument {
       }
       return !this.dirty;
     } catch (error) {
-      this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
+      this.recoveryError = t('Could not save a recovery copy. {reason}', { reason: message(error) });
       return false;
     }
   }
@@ -1953,7 +1954,7 @@ export class Workspace {
       const name = fileName(path);
       const match = siblings.find((entry) => entry.name === name) ?? siblings.find((entry) => key(entry.name) === key(name));
       if (reopen && match) {
-        if (!match.isFile || match.isSymlink) throw new Error('A file or folder with this name already exists.');
+        if (!match.isFile || match.isSymlink) throw new Error(t('A file or folder with this name already exists.'));
         const existing = folder ? `${folder}/${match.name}` : match.name;
         this.addImportedFile(existing, vault);
         return { path: existing, created: false };
@@ -1970,10 +1971,10 @@ export class Workspace {
 
   importLooseMarkdown(expected: DesktopVault, folder: string, name: string, text: string) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected || this.vault !== expected) throw new Error('The open project changed.');
+      if (vault !== expected || this.vault !== expected) throw new Error(t('The open project changed.'));
       let path = newNotePath(name, folder);
       const directory = await vault.noteDirectory(path);
-      if (!directory) throw new Error('The destination folder is no longer available.');
+      if (!directory) throw new Error(t('The destination folder is no longer available.'));
       const key = (name: string) => name.normalize('NFC').toLowerCase();
       const taken = new Set(directory.entries.map(({ name }) => key(name)));
       const requested = path;
@@ -2963,9 +2964,9 @@ export class Workspace {
   async extractListNotes(origin: string, expected: string, range: NoteRange) {
     return this.manageNote(origin, async (vault) => {
       const entries = await this.compositionEntries(vault);
-      if (!entries.some(({ path, kind }) => path === origin && kind === 'note')) throw new Error('The source note is no longer available.');
+      if (!entries.some(({ path, kind }) => path === origin && kind === 'note')) throw new Error(t('The source note is no longer available.'));
       const raw = await vault.readNote(origin);
-      if (editorText(raw) !== expected) throw new Error('The source note changed. Select the text again before extracting it.');
+      if (editorText(raw) !== expected) throw new Error(t('The source note changed. Select the text again before extracting it.'));
       const { planListExtraction } = await import('./note-composition');
       const plan = planListExtraction(entries, origin, expected, range);
       const destinations = plan.destinations.map(({ path, markdown }) => ({
@@ -3016,7 +3017,7 @@ export class Workspace {
 
   private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal, skipped?: Set<string>, includeIgnored = false) {
     const { entries, unreadableFolders } = await vault.list(signal, { includeIgnored });
-    if (!skipped && unreadableFolders.length) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
+    if (!skipped && unreadableFolders.length) throw new Error(t('Some folders could not be read. Restore access to them so Lode can update links across the project.'));
     if (skipped) for (const path of unreadableFolders) skipped.add(path);
     const notes: ProjectText[] = [];
     const canvases: ProjectText[] = [];
@@ -3479,7 +3480,7 @@ export class Workspace {
 
   async trashEntries(expected: DesktopVault, entries: readonly VaultEntry[]) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed. Select the items again.');
+      if (vault !== expected) throw new Error(t('The active project changed. Select the items again.'));
       const archives: VaultArchive[] = [];
       for (const { path, kind } of entries) archives.push(await this.snapshotTrashEntry(vault, path, kind));
       if (archives.length) await this.commitVaultChange(vault, { title: 'Trash selected items', updates: [], archives });

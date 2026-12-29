@@ -40,11 +40,19 @@ test('the interface mirrors independently of mixed-direction Markdown', { timeou
     assert.ok(await x(nav) > await x(panel));
     assert.ok(await x(rail) > width / 2);
 
+    await nav.getByRole('button', { name: 'المظهر', exact: true }).click();
+    await panel.getByRole('tab', { name: 'إعدادات النمط', exact: true }).click();
+    await panel.locator('.style-options summary').filter({ hasText: /^الأسطح$/ }).waitFor();
+    await nav.getByRole('button', { name: 'عام', exact: true }).click();
+
     await preference.selectOption('en');
     await panel.getByRole('heading', { name: 'General' }).waitFor();
     assert.equal(await html.getAttribute('dir'), 'ltr');
     assert.ok(await x(nav) < await x(panel));
     assert.ok(await x(rail) < width / 2);
+    await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await panel.getByRole('tab', { name: 'Style settings', exact: true }).click();
+    await panel.locator('.style-options summary').filter({ hasText: /^Surfaces$/ }).waitFor();
     await page.keyboard.press('Escape');
 
     async function chooseView(label) {
@@ -80,6 +88,7 @@ test('the interface mirrors independently of mixed-direction Markdown', { timeou
     assert.equal(await direction(preview.locator('pre')), 'ltr');
 
     await settings.click();
+    await nav.getByRole('button', { name: 'General', exact: true }).click();
     await preference.selectOption('ar');
     await page.keyboard.press('Escape');
     assert.equal(await direction(paragraph(english)), 'ltr');

@@ -13,7 +13,7 @@
   import { searchMatchLabel, searchResultLinks } from '../lib/vault-search';
   import { explainSearch, mayReferenceSavedSearch, parseSearch, quoteSearchTerm } from '../lib/search-query';
   import type { SavedSearch } from '../lib/search-query';
-  import { dateSearchSort, fuseSearchPaths } from '../lib/search-client';
+  import { dateSearchSort, fuseSearchPaths, searchErrorMessage } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
   import { fileName, isMarkdown, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
@@ -83,7 +83,7 @@
       const plain = Boolean(text) && terms.map((item) => item.kind === 'term' && item.term.kind === 'word' ? item.term.value : '')
         .join(' ') === text.replace(/\s+/gu, ' ');
       return { explanation: parsed ? explainSearch(parsed) : '', error: '', plain };
-    } catch (error) { return { explanation: '', error: message(error), plain: false }; }
+    } catch (error) { return { explanation: '', error: searchErrorMessage(error), plain: false }; }
   });
   const target = $derived({ kind: 'search', mode: 'vault', query: query.trim(), matchCase } satisfies BookmarkTarget);
   const bookmarked = $derived(bookmarkIds.has(bookmarkId(target)));

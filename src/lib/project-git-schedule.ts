@@ -187,7 +187,7 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
       checkWritable();
       if (localStorage.getItem(key) !== expected) { read(); return; }
       result = busy()
-        ? { status: 'skipped', message: 'Another project operation is in progress.' }
+        ? { status: 'skipped', message: t('Another project operation is in progress.') }
         : await runProjectSync({ kind: 'scheduledSync', target: current.target, direction: current.direction },
           current.direction !== 'pushOnly') as Result;
     } catch (failure) {

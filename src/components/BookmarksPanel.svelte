@@ -14,6 +14,7 @@
   import { bookmarkDropGroup, bookmarkId, bookmarkLabel, canGroupBookmark } from '../lib/bookmarks';
   import type { Bookmark, BookmarkDrop, BookmarkEntry, BookmarkGroup, SearchBookmark } from '../lib/bookmarks';
   import { parseSearch, searchNameKey } from '../lib/search-query';
+  import { searchErrorMessage } from '../lib/search-client';
   import type { SavedSearch } from '../lib/search-query';
   import { t } from '../lib/i18n.svelte';
   import SearchCompletions from './SearchCompletions.svelte';
@@ -84,7 +85,7 @@
     try {
       if (!parseSearch(next.query)) { searchError = t('Enter a search expression.'); return; }
     } catch (error) {
-      searchError = (error as Error).message;
+      searchError = searchErrorMessage(error);
       return;
     }
     onsearch(search, next);

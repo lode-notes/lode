@@ -9,6 +9,7 @@ import { portableProjectPath } from './paths';
 import type { SettingsSnapshot } from './settings-transfer';
 import { normalizeTheme, type ThemePreferences } from './theme';
 import { normalizeTreePreferences, type TreePreferences } from './vault-organization';
+import { t } from './i18n.svelte';
 
 export const projectSettingsPath = '.lode';
 
@@ -58,7 +59,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function parseProjectSettings(text: string) {
   const file: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
   if (!record(file) || file.format !== 'lode-project-settings' || file.version !== 1 || !record(file.settings)) {
-    throw new Error('The .lode file is not a supported project settings file.');
+    throw new Error(t('The .lode file is not a supported project settings file.'));
   }
   return { ...file, settings: file.settings };
 }
@@ -67,7 +68,7 @@ export function decodeProjectSettings(text: string): ProjectSettings {
   const file = parseProjectSettings(text);
   const settings = file.settings;
   if (!record(settings.appearance) || (settings.appearance.mode !== 'dark' && settings.appearance.mode !== 'light')) {
-    throw new Error('The .lode file is missing its project appearance settings.');
+    throw new Error(t('The .lode file is missing its project appearance settings.'));
   }
   // Do not pass profile-only fields (heading paths, custom style options, or
   // the local style preset library) to the theme loader.

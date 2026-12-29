@@ -2,7 +2,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
   import { fileName, isMarkdown, parentPath } from '../lib/paths';
-  import { t } from '../lib/i18n.svelte';
+  import { language, t } from '../lib/i18n.svelte';
   import AttachmentThumbnail from './AttachmentThumbnail.svelte';
 
   let { vault, path, folder, gallery = false, busy, onreveal, onopen, oninfo, onarchive, oncopy }: {
@@ -18,8 +18,8 @@
     oncopy: (value: string) => Promise<void>;
   } = $props();
 
-  const bytes = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'byte', unitDisplay: 'long' });
-  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const bytes = $derived(new Intl.NumberFormat(language.current, { style: 'unit', unit: 'byte', unitDisplay: 'long' }));
+  const date = $derived(new Intl.DateTimeFormat(language.current, { dateStyle: 'medium', timeStyle: 'short' }));
   const formatDate = (value: Date | null) => value && Number.isFinite(value.getTime()) ? date.format(value) : t('Unavailable');
   const pageSize = 50;
   let info = $state.raw<Awaited<ReturnType<DesktopVault['fileInfo']>>>();

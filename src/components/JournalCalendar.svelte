@@ -3,10 +3,9 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { calendarDate, journalNote, monthWeeks } from '../lib/journal';
   import type { JournalKind } from '../lib/journal';
-  import { journalLabels } from '../lib/built-in-settings';
   import type { JournalSettings } from '../lib/built-in-settings';
   import { templateDate } from '../lib/templates';
-  import { t } from '../lib/i18n.svelte';
+  import { language, t } from '../lib/i18n.svelte';
   import { frontmatter } from '../lib/frontmatter';
   import { countWords } from '../lib/writing-metrics';
   import { dataviewTasks } from '../lib/bases/dataview';
@@ -24,9 +23,9 @@
   } = $props();
 
   const today = templateDate(new Date());
-  const readableDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
-  const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
-  const fullWeekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+  const readableDate = $derived(new Intl.DateTimeFormat(language.current, { dateStyle: 'full' }));
+  const weekdayFormat = $derived(new Intl.DateTimeFormat(language.current, { weekday: 'narrow' }));
+  const fullWeekdayFormat = $derived(new Intl.DateTimeFormat(language.current, { weekday: 'long' }));
   const weekdays = $derived(Array.from({ length: 7 }, (_, day) => calendarDate(2024, 0, day + 7 + settings.firstDay)));
   const longerPeriods = ['monthly', 'yearly'] as const;
   const weeks = $derived(monthWeeks(month, settings.firstDay));
@@ -74,8 +73,8 @@
       {@const selected = path === active}
       <button class="secondary" class:written={paths.has(path)} class:selected {disabled}
         aria-current={selected ? 'true' : undefined}
-        aria-label={noteLabel(t('{period} note {title}', { period: t(journalLabels[kind]), title: entry.title }), paths.has(path))}
-        onclick={() => onopen(kind, month)}>{t('{period} note', { period: t(journalLabels[kind]) })}</button>
+        aria-label={noteLabel(kind === 'monthly' ? t('Monthly note {title}', { title: entry.title }) : t('Yearly note {title}', { title: entry.title }), paths.has(path))}
+        onclick={() => onopen(kind, month)}>{kind === 'monthly' ? t('Monthly note') : t('Yearly note')}</button>
     {/each}
   </div>
 
@@ -92,7 +91,7 @@
         disabled={disabled || thursday.getFullYear() < 1 || thursday.getFullYear() > 9999}
         aria-current={weekPath === active ? 'true' : undefined}
         aria-label={noteLabel(t('Open week {title}', { title: week.title }), paths.has(weekPath))}
-        onclick={() => onopen('weekly', thursday)}>{t("W")}{week.weekNumber}</button>
+        onclick={() => onopen('weekly', thursday)}>{t('W{number}', { number: week.weekNumber ?? '' })}</button>
       {#each days as day (templateDate(day))}
         {#if day.getMonth() === month.getMonth()}
           {@const entry = journalNote('daily', day, settings.daily)}

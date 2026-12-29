@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from '../lib/i18n.svelte';
+  import { language, t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
-  import { journalFields, journalKinds, journalLabels, loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
+  import { journalFields, journalKinds, loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
   import type { SettingsKind } from '../lib/built-in-settings';
   import { calendarDate } from '../lib/journal';
 
@@ -13,12 +13,13 @@
   let relationships = $state(loadBuiltInSettings(initial, 'relationships'));
   let status = $state('');
   let error = $state('');
-  const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-  const weekdays = Array.from({ length: 7 }, (_, day) => weekdayFormat.format(calendarDate(2024, 0, day + 7)));
+  const weekdayFormat = $derived(new Intl.DateTimeFormat(language.current, { weekday: 'long' }));
+  const weekdays = $derived(Array.from({ length: 7 }, (_, day) => weekdayFormat.format(calendarDate(2024, 0, day + 7))));
+  const periodLabels = $derived({ daily: t('Daily notes'), weekly: t('Weekly notes'), monthly: t('Monthly notes'), yearly: t('Yearly notes') });
 
   function run(action: () => void) {
     status = error = '';
-    try { action(); onsave(); status = 'Settings saved.'; }
+    try { action(); onsave(); status = t('Settings saved.'); }
     catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
 
@@ -31,7 +32,7 @@
         for (const field of ['up', 'down', 'prev', 'next', 'same'] as const) {
           const name = relationships[field].trim().toLowerCase();
           if (!name || /[\r\n\0]/u.test(name) || (name !== field && fields.has(name))) {
-            throw new Error('Use a distinct property name for each relationship.');
+            throw new Error(t('Use a distinct property name for each relationship.'));
           }
           fields.add(name);
           relationships[field] = name;
@@ -56,10 +57,10 @@
     </fieldset>
     {#each journalKinds as key (key)}
       <fieldset class="plugin-fields">
-        <legend>{journalLabels[key]} {t("notes")}</legend>
+        <legend>{periodLabels[key]}</legend>
         <label>{t("Folder")} <input bind:value={journal[key].folder} maxlength="240" placeholder={t('Project root')} /></label>
         <label>{t("Filename pattern")} <input bind:value={journal[key].pattern} maxlength="120" required /></label>
-        <small>{t("Use")} {journalFields[key].map((field) => `{${field}}`).join(', ')}.</small>
+        <small>{t('Use {fields}.', { fields: journalFields[key].map((field) => `{${field}}`).join(', ') })}</small>
         <label>{t("Template path")} <input bind:value={journal[key].template} maxlength="240" placeholder={t('Use the default template')} /></label>
       </fieldset>
     {/each}

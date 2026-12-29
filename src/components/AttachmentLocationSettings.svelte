@@ -14,6 +14,7 @@
     onchange: (location: AttachmentLocation) => void;
     oninspect: (trigger: HTMLButtonElement) => void;
   } = $props();
+  const destination = $derived(activePath ? attachmentFolder(activePath, location) : undefined);
 </script>
 
 <fieldset class="palette-group">
@@ -41,7 +42,11 @@
     checked: location.perNote === true,
     onchange: (perNote) => onchange({ ...location, perNote }),
   })}
-  {#if activePath}<p class="muted setting-description">{t('Save new attachments')} {t("to")} <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
+  {#if activePath}
+    <p class="muted setting-description">{destination
+      ? t('Save new attachments to {folder}.', { folder: destination })
+      : t('Save new attachments to the project root.')}</p>
+  {/if}
   <button id="open-attachment-inspector" class="secondary" disabled={busy}
     onclick={(event) => oninspect(event.currentTarget)}><Paperclip size={15} /> {t("Attachment inspector")}</button>
 </fieldset>

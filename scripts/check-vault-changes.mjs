@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createServer } from 'vite';
 
-const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
+const server = await createServer({ configFile: false, plugins: [svelte()], optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');

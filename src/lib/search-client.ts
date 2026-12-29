@@ -1,11 +1,48 @@
 import type { SearchDocument, VaultSearchResult } from './vault-search';
 import type { SemanticVaultSearch } from './search-semantic';
 import type { SavedSearch } from './search-query';
+import { t } from './i18n.svelte';
 
 export type SearchSort = 'relevance' | 'name' | 'name-desc' | 'path' | 'matches' |
   'modified-new' | 'modified-old' | 'created-new' | 'created-old';
 
 export const dateSearchSort = (sort: SearchSort) => sort.startsWith('modified-') || sort.startsWith('created-');
+
+// Search parsing and the worker report English diagnostics. Translate them in
+// the UI process, which owns the current language.
+export function searchErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  switch (message) {
+    case 'Use a query of 2,000 characters or fewer.': return t('Use a query of 2,000 characters or fewer.');
+    case 'Close the quoted phrase with a double quote.': return t('Close the quoted phrase with a double quote.');
+    case 'Close the regular expression with a slash.': return t('Close the regular expression with a slash.');
+    case 'Enter a saved search name in quotes.': return t('Enter a saved search name in quotes.');
+    case 'Put the subquery in parentheses.': return t('Put the subquery in parentheses.');
+    case 'Use fewer nested groups or operators.': return t('Use fewer nested groups or operators.');
+    case 'Close the search group with a parenthesis.': return t('Close the search group with a parenthesis.');
+    case 'Enter a property name inside the brackets.': return t('Enter a property name inside the brackets.');
+    case 'Close the property filter with a bracket.': return t('Close the property filter with a bracket.');
+    case 'Enter a value after the comparison operator.': return t('Enter a value after the comparison operator.');
+    case 'Enter a phrase inside the quotes.': return t('Enter a phrase inside the quotes.');
+    case 'Supported regular expression flags are i, m, s, and u.': return t('Supported regular expression flags are i, m, s, and u.');
+    case 'Invalid regular expression.': return t('Invalid regular expression.');
+    case 'Expected a search term after the operator or inside the group.': return t('Expected a search term after the operator or inside the group.');
+    case 'Use fewer subqueries in one search.': return t('Use fewer subqueries in one search.');
+    case 'Use fewer levels of saved search references.': return t('Use fewer levels of saved search references.');
+    case 'The local model changed during search. Try again.': return t('The local model changed during search. Try again.');
+  }
+  const saved = /^Saved search not found: ([\s\S]*)$/u.exec(message);
+  if (saved) return t('Saved search not found: {name}', { name: saved[1] });
+  const circular = /^Circular saved search reference: ([\s\S]*)$/u.exec(message);
+  if (circular) return t('Circular saved search reference: {name}', { name: circular[1] });
+  const empty = /^Saved search has no query: ([\s\S]*)$/u.exec(message);
+  if (empty) return t('Saved search has no query: {name}', { name: empty[1] });
+  const unknownOperator = /^Unknown search operator (.+)$/u.exec(message);
+  if (unknownOperator) return t('Unknown search operator {operator}', { operator: unknownOperator[1] });
+  const unexpected = /^Unexpected "([\s\S]*)" in the search\.$/u.exec(message);
+  if (unexpected) return t('Unexpected "{character}" in the search.', { character: unexpected[1] });
+  return message;
+}
 
 interface SearchOptions {
   query: string;
@@ -69,13 +106,13 @@ export class VaultSearchClient {
         clearTimeout(job.timer);
         job.timer = this.watchdog();
       } else if (data.type === 'result') job.finish(undefined, data.page);
-      else job.finish(new Error(data.message));
+      else job.finish(new Error(searchErrorMessage(data.message)));
     });
     worker.addEventListener('error', (event) => {
-      if (worker === this.worker) this.reset(new Error(event.message || 'The project search worker could not start.'));
+      if (worker === this.worker) this.reset(new Error(event.message || t('The project search worker could not start.')));
     });
     worker.addEventListener('messageerror', () => {
-      if (worker === this.worker) this.reset(new Error('The project search worker returned an unreadable response.'));
+      if (worker === this.worker) this.reset(new Error(t('The project search worker returned an unreadable response.')));
     });
     this.worker = worker;
     this.onWorkerStart?.();
@@ -83,7 +120,7 @@ export class VaultSearchClient {
   }
 
   private watchdog() {
-    return setTimeout(() => this.reset(new Error('Search stopped taking too long. Narrow the query or simplify its regular expression.')), 4_000);
+    return setTimeout(() => this.reset(new Error(t('Search stopped taking too long. Narrow the query or simplify its regular expression.'))), 4_000);
   }
 
   private reset(error: Error) {

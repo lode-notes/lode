@@ -72,7 +72,7 @@ export function diagramExportControls(svg: string, status: HTMLElement) {
       buttons.forEach((item) => { item.disabled = true; });
       status.textContent = '';
       try { status.textContent = await run(); }
-      catch (error) { status.textContent = `${t('Diagram export failed')}: ${String(error).slice(0, 180)}`; }
+      catch (error) { status.textContent = t('Diagram export failed: {reason}', { reason: String(error).slice(0, 180) }); }
       finally { buttons.forEach((item) => { item.disabled = false; }); }
     });
     controls.append(button);

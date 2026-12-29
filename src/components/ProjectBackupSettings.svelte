@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { language, t } from '../lib/i18n.svelte';
 
   type Archive = { path: string; at: number; excludedCount: number };
   type Schedule = {
@@ -33,9 +33,15 @@
   let shown = $state(100);
   let previewFilter = $state<HTMLInputElement>();
   const filtered = $derived(preview?.paths.filter((path) => path.toLowerCase().includes(filter.trim().toLowerCase())) ?? []);
-  const date = (at: number) => new Date(at * 1000).toLocaleString();
+  const date = (at: number) => new Date(at * 1000).toLocaleString(language.current);
   const name = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
-  const request = <T,>(action: Action) => invoke<T>('project_backups', { action });
+  const request = <T,>(action: Action) => {
+    const dialogTitle = action.kind === 'pickZip' ? t('Open a project ZIP')
+      : action.kind === 'restore' ? t('Choose where to restore the new folder')
+      : action.kind === 'setUp' || action.kind === 'changeDestination' ? t('Choose a folder for project backups')
+      : undefined;
+    return invoke<T>('project_backups', { action, dialogTitle, zipFilter: action.kind === 'pickZip' ? t('ZIP archive') : undefined });
+  };
 
   async function refresh() {
     if (busy) return;

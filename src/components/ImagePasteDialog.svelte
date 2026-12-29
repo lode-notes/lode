@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { attachmentName, type AttachmentInput } from '../lib/attachments';
-  import { t } from '../lib/i18n.svelte';
+  import { language, t } from '../lib/i18n.svelte';
 
   let { image, folder, onchoose }: {
     image: AttachmentInput;
@@ -9,7 +9,7 @@
     onchoose: (name?: string) => void;
   } = $props();
 
-  const bytes = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'byte' });
+  const bytes = $derived(new Intl.NumberFormat(language.current, { style: 'unit', unit: 'byte' }));
   const extension = $derived(image.name.slice(image.name.lastIndexOf('.')));
   let stem = $state(untrack(() => image.name.slice(0, image.name.lastIndexOf('.'))));
   const filename = $derived(stem.trim() + extension);

@@ -409,18 +409,23 @@ pub fn close_window(app: &AppHandle, label: &str) {
     }
 }
 
-fn pick_destination(window: &WebviewWindow) -> Result<Option<PathBuf>> {
+fn pick_destination(window: &WebviewWindow, title: Option<&str>) -> Result<Option<PathBuf>> {
     window
         .dialog()
         .file()
         .set_parent(window)
-        .set_title("Choose a folder for project backups")
+        .set_title(title.unwrap_or("Choose a folder for project backups"))
         .blocking_pick_folder()
         .map(|path| Ok(dunce::canonicalize(path.into_path()?)?))
         .transpose()
 }
 
-fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> {
+fn dispatch(
+    window: WebviewWindow,
+    action: Action,
+    dialog_title: Option<&str>,
+    zip_filter: Option<&str>,
+) -> Result<serde_json::Value> {
     let app = window.app_handle();
     let state = app.state::<Backups>();
     match action {
@@ -434,8 +439,8 @@ fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> 
                 .dialog()
                 .file()
                 .set_parent(&window)
-                .set_title("Open a project ZIP")
-                .add_filter("ZIP archive", &["zip"])
+                .set_title(dialog_title.unwrap_or("Open a project ZIP"))
+                .add_filter(zip_filter.unwrap_or("ZIP archive"), &["zip"])
                 .blocking_pick_file()
             else {
                 return Ok(serde_json::Value::Null);
@@ -476,7 +481,7 @@ fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> 
                 .dialog()
                 .file()
                 .set_parent(&window)
-                .set_title("Choose where to restore the new folder")
+                .set_title(dialog_title.unwrap_or("Choose where to restore the new folder"))
                 .blocking_pick_folder()
             else {
                 return Ok(serde_json::Value::Null);
@@ -522,7 +527,7 @@ fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> 
             if !scope.is_allowed(&source) {
                 return Err("Open the project before setting up backups.".into());
             }
-            let Some(parent) = pick_destination(&window)? else {
+            let Some(parent) = pick_destination(&window, dialog_title)? else {
                 return Ok(serde_json::Value::Null);
             };
             let _job = state
@@ -556,7 +561,7 @@ fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> 
             run(app, schedule)?;
         }
         Action::ChangeDestination { id } => {
-            let Some(parent) = pick_destination(&window)? else {
+            let Some(parent) = pick_destination(&window, dialog_title)? else {
                 return Ok(serde_json::Value::Null);
             };
             let _job = state
@@ -624,9 +629,17 @@ fn dispatch(window: WebviewWindow, action: Action) -> Result<serde_json::Value> 
 pub async fn project_backups(
     window: WebviewWindow,
     action: Action,
+    dialog_title: Option<String>,
+    zip_filter: Option<String>,
 ) -> std::result::Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        dispatch(window, action).map_err(|error| error.to_string())
+        dispatch(
+            window,
+            action,
+            dialog_title.as_deref(),
+            zip_filter.as_deref(),
+        )
+        .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?

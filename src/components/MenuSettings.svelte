@@ -13,5 +13,5 @@
       <option value="advanced">{t('Advanced')}</option>
     </select></label>
   </div>
-  <p class="muted setting-description">{t('Advanced')} {t("adds formatting, note search, and link and file actions.")}</p>
+  <p class="muted setting-description">{t('Advanced adds formatting, note search, and link and file actions.')}</p>
 </fieldset>

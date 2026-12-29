@@ -526,7 +526,18 @@
     { id: 'read', title: t('Read'), icon: BookOpen },
   ] as const);
 
-  const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', 'heading-color': 'Heading color', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
+  const modalTitles = $derived({
+    new: t('New note'), 'linked-note': t('Create linked note'), rename: t('Rename note'),
+    'rename-attachment': t('Rename attachment'), move: t('Move files'), 'format-markdown': t('Format Markdown'),
+    'new-folder': t('New folder'), 'rename-folder': t('Rename folder'), duplicate: t('Duplicate note'),
+    'recent-vaults': t('Open project'), paste: t('Paste Lab'), 'import-pdf': t('Import PDF'),
+    'heading-color': t('Heading color'), recovery: t('File Recovery'), compare: t('Compare versions'),
+    workspaces: t('Workspaces'), export: t('Print and export'), properties: t('Note properties'),
+    'add-alias': t('Add alias'), 'add-tag': t('Add tag'), 'rename-tag': t('Rename tag'),
+    'insert-template': t('Insert template'), 'new-template': t('Create template'),
+    'note-from-template': t('New note from template'), 'daily-template': t('Create daily note'),
+    'extract-note': t('Extract to a new note'), 'merge-notes': t('Merge notes'),
+  });
   const explorerLabels = $derived({ files: t('Files'), search: t('Search'), bookmarks: t('Bookmarks'), tags: t('Tags') });
   const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
   const treeSortLabels = $derived({
@@ -548,12 +559,17 @@
     lookup: { label: t("Lookup"), icon: BookOpen, command: 'word-lookup' },
     calendar: { label: t("Journal calendar"), icon: CalendarDays, command: 'journal-calendar-sidebar' },
   });
-  const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
-    'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
-    'file-info': 'File Info', 'largest-attachments': 'Largest Attachments', 'attachment-gallery': 'Attachment Gallery',
-    'project-writing-stats': 'Project writing statistics', 'project-link-alias': 'Set project link alias',
-    'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
-    'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
+  const projectModalTitles = $derived({
+    'find-replace': t('Find and Replace'), 'insert-block-query': t('Insert block query'),
+    'compare-notes': t('Compare notes'), 'compare-recovery': t('Compare with recovery snapshot'),
+    'project-trash': t('Lode Trash'), 'rename-pattern': t('Rename files by pattern'),
+    'archive-files': t('Archive files'), 'project-health': t('Project health check'),
+    'file-info': t('File Info'), 'largest-attachments': t('Largest Attachments'), 'attachment-gallery': t('Attachment Gallery'),
+    'project-writing-stats': t('Project writing statistics'), 'project-link-alias': t('Set project link alias'),
+    'journal-date': t('Open journal note by date'), 'append-note': t('Append to a note'), 'new-folder-note': t('Create folder note'),
+    'named-template': t('Insert template'), 'selection-template': t('Save selection as template'),
+    'name-command': t('Name palette command'),
+  });
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
   type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'note-feed' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'set-note-cover' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
@@ -732,37 +748,40 @@
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
   const currentModalTitle = $derived(!currentModal || currentModal === 'palette' || isSettingsPage(currentModal) ? ''
-    : currentModal === 'add-yaml' ? 'Add YAML'
-    : currentModal === 'insertion-date-formats' ? 'Configure date and time formats'
-    : currentModal === 'insert-footnote' ? 'Insert named footnote'
-    : currentModal === 'insert-project-link' ? 'Insert link from project'
-    : currentModal === 'insert-attachment' ? 'Insert existing attachment'
+    : currentModal === 'add-yaml' ? t('Add YAML')
+    : currentModal === 'insertion-date-formats' ? t('Configure date and time formats')
+    : currentModal === 'insert-footnote' ? t('Insert named footnote')
+    : currentModal === 'insert-project-link' ? t('Insert link from project')
+    : currentModal === 'insert-attachment' ? t('Insert existing attachment')
     : currentModal === 'set-note-cover' ? t('Choose note cover')
-    : currentModal === 'insert-emoji' ? 'Insert emoji'
-    : currentModal === 'new-base' ? 'Create base'
-    : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'terminal' ? 'Project Terminal'
-    : currentModal === 'local-mcp' ? 'Local MCP'
-    : currentModal === 'vault-properties' ? 'Project properties'
-    : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? 'Move selection to another note' : 'Copy selection to another note'
-    : currentModal === 'project-icon' ? 'Customize file icon'
-    : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
-    : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
-    : currentModal === 'attachment-inspector' ? 'Attachment inspector'
-    : currentModal === 'repair-vault-links' ? 'Repair broken links'
-    : currentModal === 'consolidate-attachments' ? 'Consolidate duplicate attachments'
-    : currentModal === 'capture' ? 'Quick capture'
-    : currentModal === 'journal-calendar' ? 'Journal calendar'
+    : currentModal === 'insert-emoji' ? t('Insert emoji')
+    : currentModal === 'new-base' ? t('Create base')
+    : currentModal === 'command-buttons' ? t('Custom buttons')
+    : currentModal === 'terminal' ? t('Project Terminal')
+    : currentModal === 'local-mcp' ? t('Local MCP')
+    : currentModal === 'vault-properties' ? t('Project properties')
+    : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? t('Move selection to another note') : t('Copy selection to another note')
+    : currentModal === 'project-icon' ? t('Customize file icon')
+    : currentModal === 'community-panel' ? communityPanel?.title ?? t('Plugin panel')
+    : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? t('Choose an item')
+    : currentModal === 'attachment-inspector' ? t('Attachment inspector')
+    : currentModal === 'repair-vault-links' ? t('Repair broken links')
+    : currentModal === 'consolidate-attachments' ? t('Consolidate duplicate attachments')
+    : currentModal === 'capture' ? t('Quick capture')
+    : currentModal === 'journal-calendar' ? t('Journal calendar')
     : currentModal === 'note-feed' ? t('Note feed')
-    : currentModal === 'daily-template' ? `Create ${journalTemplate?.kind ?? 'daily'} note`
-    : currentModal === 'named-template' && namedTemplate ? `Insert template · ${noteTitle(namedTemplate.path)}`
-    : currentModal === 'recent-vaults' && mobileApp ? 'Projects on this device'
-    : currentModal === 'export' && mobileApp ? 'Export note'
+    : currentModal === 'daily-template' && journalTemplate && journalTemplate.kind !== 'daily' ? ({
+      weekly: t('Create weekly note'), monthly: t('Create monthly note'), yearly: t('Create yearly note'),
+    })[journalTemplate.kind]
+    : currentModal === 'named-template' && namedTemplate ? t('Insert template · {name}', { name: noteTitle(namedTemplate.path) })
+    : currentModal === 'recent-vaults' && mobileApp ? t('Projects on this device')
+    : currentModal === 'export' && mobileApp ? t('Export note')
     : { ...modalTitles, ...projectModalTitles }[currentModal]);
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
   let dockJournalMonth = $state.raw<{ project: string | null; date: Date }>();
   let journalDateKind = $state<JournalKind>('daily');
+  const journalDateLabels = $derived({ daily: t('Daily note'), weekly: t('Weekly note'), monthly: t('Monthly note'), yearly: t('Yearly note') });
   const journalDateExamples: Record<JournalKind, string> = {
     daily: '2026-01-31', weekly: '2026-01-31', monthly: '2026-01', yearly: '2026',
   };
@@ -1777,10 +1796,12 @@
   const selectionSize = $derived((view === 'read' || view === 'split' ? currentUI.previewSelection : undefined)
     ?? (view !== 'read' && activeEditor ? currentUI.editorSelection : undefined));
   const statusWords = $derived(selectionSize?.words ?? metrics?.words);
-  const saveStatus = $derived(note?.fileUnavailable ? 'File unavailable' : note?.outsideVersion !== undefined ? 'Review changes' : note?.exceedsSyncLimit ? 'Note over sync limit' : note?.saveError ? 'Save failed'
-    : note?.saving ? 'Saving…' : note?.dirty ? 'Unsaved changes' : 'Saved');
-  const projectName = $derived(model.vault?.name ?? (desktop ? 'No project open' : 'Sample project'));
-  const vaultStatus = $derived(model.indexing ? 'Indexing project…' : model.indexMisses ? `${model.indexMisses} items could not be indexed` : projectName);
+  const saveStatus = $derived(note?.fileUnavailable ? t('File unavailable') : note?.outsideVersion !== undefined ? t('Review changes')
+    : note?.exceedsSyncLimit ? t('Note over sync limit') : note?.saveError ? t('Save failed')
+    : note?.saving ? t('Saving…') : note?.dirty ? t('Unsaved changes') : t('Saved'));
+  const projectName = $derived(model.vault?.name ?? (desktop ? t('No project open') : t('Sample project')));
+  const vaultStatus = $derived(model.indexing ? t('Indexing project…') : model.indexMisses
+    ? t('{count} items could not be indexed', { count: model.indexMisses }) : projectName);
   const sections = $derived(note?.outline ?? []);
   const currentHeading = $derived(headingAtCursor(sections, currentUI.cursor));
   function headingAtCursor(sections: readonly Section[], cursor: number) {
@@ -2369,11 +2390,11 @@
     const lowerRetention = settings.backups.small.copies < model.backupSettings.small.copies ||
       settings.backups.large.copies < model.backupSettings.large.copies;
     const shorterAge = shortensSnapshotRetention(settings.backups.retentionDays, model.backupSettings.retentionDays);
-    const warning = 'Replace settings, bookmarks, saved workspaces, and recent projects?' +
-      (model.vault && lowerRetention ? ' Lower copy limits delete older automatic backups in this project.' : '') +
+    const warning = t('Replace settings, bookmarks, saved workspaces, and recent projects?') +
+      (model.vault && lowerRetention ? ' ' + t('Lower copy limits delete older automatic backups in this project.') : '') +
       (shorterAge ? ' ' + t('Older local recovery snapshots will be permanently deleted as you use each project.') : '');
-    return confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import',
-      cancelLabel: isSettingsPage(currentModal) ? 'Back to settings' : undefined });
+    return confirm(warning, { title: t('Import settings'), kind: 'warning', okLabel: t('Import'),
+      cancelLabel: isSettingsPage(currentModal) ? t('Back to settings') : undefined });
   }
 
   async function transferSettings(kind: SettingsFileKind, action: 'import' | 'export') {
@@ -4376,7 +4397,9 @@
     try {
       model.busy = model.managingFiles = true;
       if (!await model.prepareToLeave()) return null;
-      root = await invoke<string | null>('clone_git_project', { remote, name, branch, source });
+      root = await invoke<string | null>('clone_git_project', {
+        remote, name, branch, source, dialogTitle: t('Choose where to create the project'),
+      });
     } catch (error) {
       modalError = message(error);
     } finally {
@@ -7132,7 +7155,7 @@
       await tick();
     }
     if (!current() || !paneUI[pane].editor?.applySourceEdits(edits, source,
-      edits[0].from + edits[0].insert.length)) throw new Error('The note changed or its editor is still opening. Try again.');
+      edits[0].from + edits[0].insert.length)) throw new Error(t('The note changed or its editor is still opening. Try again.'));
   }
 
   function openFindMatch(target: NonNullable<typeof findReplaceTarget>, path: string, match: SearchMatch) {
@@ -8959,7 +8982,7 @@
         : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
-        (terminal ? localFiles : project) ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
+        (terminal ? localFiles : project) ?? (!community.active(installed, vaultKey) ? t('Allow this plugin in the current project.') :
           terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
       addNameable(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
@@ -9121,7 +9144,7 @@
         .filter(({ nameable }) => nameable).map((entry) => [entry.id, entry]));
       for (const { id, title, source, noteRule } of visibleNames) {
         const entry = sources.get(source.id);
-        add(noteRule ? project : busy ?? (entry ? entry.unavailable : 'The original action is unavailable.'),
+        add(noteRule ? project : busy ?? (entry ? entry.unavailable : t('The original action is unavailable.')),
           { id, title, detail: entry?.title ?? source.title, category: t("Named commands"), icon: entry?.icon ?? Command,
             editorOnly: entry?.editorOnly, keywords: entry?.keywords,
             run: () => noteRule ? runNoteCreationRule(noteRule, source.id) : entry?.run() });
@@ -9291,7 +9314,7 @@
       unavailable: bookmark.kind === 'graph' || bookmark.kind === 'local-graph' ? graphBookmarkUnavailable(bookmark)
         : bookmark.kind === 'folder' && !model.entries.some(({ path, kind }) => path === bookmark.path && kind === 'folder')
         ? t('The bookmarked folder is missing.')
-        : file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? 'The bookmarked file is missing.' : undefined,
+        : file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? t('The bookmarked file is missing.') : undefined,
       run: () => openBookmark(bookmark) };
   }));
   const paletteTags = $derived([...model.tagBranches.entries()]
@@ -9457,7 +9480,7 @@
     if (hiddenInTree(path)) showHiddenFolders = true;
     revealFolder = { path: kind === 'folder' ? path : parentPath(path), target: path || undefined };
     showExplorer('files');
-    if (path) notify(`Revealed ${fileName(path)} in Files`);
+    if (path) notify(t('Revealed {name} in Files', { name: fileName(path) }));
   }
 
   async function focusFiles(path = activeItem) {
@@ -11820,7 +11843,7 @@
       <label for="journal-date-kind">{t("Note type")}</label>
       <select id="journal-date-kind" bind:value={journalDateKind}>
         {#each journalKinds as kind (kind)}
-          <option value={kind}>{journalLabels[kind]} {t("note")}</option>
+          <option value={kind}>{journalDateLabels[kind]}</option>
         {/each}
       </select>
       <button class="primary" disabled={model.busy || journalRunning} type="submit">{t("Open note")}</button>

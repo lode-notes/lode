@@ -81,10 +81,10 @@ export class MobileSyncVault extends DesktopVault {
     const notes = await mobileSync<SyncedNote[]>({ type: 'notes', project });
     const settings = notes.filter(({ path, state }) => path === projectSettingsPath && state !== 'conflict');
     if (!settings.length) return;
-    if (settings.length > 1) throw new Error('Lode Sync found more than one .lode file.');
+    if (settings.length > 1) throw new Error(t('Lode Sync found more than one .lode file.'));
     const { item } = settings[0];
     const note = await mobileSync<(Note & { path: string }) | null>({ type: 'read', project, item, conflict: false });
-    if (!note || note.path !== projectSettingsPath) throw new Error('The .lode file changed during sync.');
+    if (!note || note.path !== projectSettingsPath) throw new Error(t('The .lode file changed during sync.'));
     return { ...note, item };
   }
 
@@ -95,7 +95,7 @@ export class MobileSyncVault extends DesktopVault {
   override async writeProjectSettings(previous: string | undefined, text: string) {
     const project = this.project.id;
     const note = await this.projectSettingsNote();
-    if (!note || note.text !== previous) throw new Error('Project settings changed during sync.');
+    if (!note || note.text !== previous) throw new Error(t('Project settings changed during sync.'));
     const conflict = await mobileSync<boolean>({ type: 'save', project, item: note.item, operation: note.operation,
       path: projectSettingsPath, text, original: note.text });
     this.wrote();

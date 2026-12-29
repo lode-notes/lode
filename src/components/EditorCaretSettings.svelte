@@ -11,7 +11,7 @@
 </script>
 
 <fieldset class="palette-group">
-  <legend>{t('Editor')} {t("caret")}</legend>
+  <legend>{t('Editor caret')}</legend>
   <div class="layout-controls">
     <label>{t('Insert caret')}<select id="settings-caret-shape" value={settings.shape}
       onchange={(event) => onchange({ shape: event.currentTarget.value as CaretPreferences['shape'] })}>
@@ -40,5 +40,5 @@
       </div>
     {/each}
   </div>
-  <p class="muted setting-description">{t('Overwrite')} {t("uses a block caret. Blinking also requires Interface animations to be active.")}</p>
+  <p class="muted setting-description">{t('Overwrite uses a block caret. Blinking also requires Interface animations to be active.')}</p>
 </fieldset>

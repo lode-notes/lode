@@ -9,6 +9,7 @@ import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectF
 import { checksumFile, fingerprintFile } from './file-fingerprint';
 import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
+import { t } from './i18n.svelte';
 
 export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string; availableOffline?: boolean };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
@@ -79,14 +80,14 @@ export class DesktopVault {
     this.name = name ?? root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
   }
 
-  static async pick(defaultPath?: string, title = 'Open project') {
+  static async pick(defaultPath?: string, title = t('Open project')) {
     const root = await dialogOpen({ directory: true, recursive: true, title, defaultPath });
     return root ? new DesktopVault(root) : null;
   }
 
   private absolute(path: string) {
-    if (this.synced) throw new Error('This action requires a local project folder.');
-    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    if (this.synced) throw new Error(t('This action requires a local project folder.'));
+    if (!safeRelative(path)) throw new Error(t('This path is outside the project.'));
     return join(this.root, ...path.split('/'));
   }
 
@@ -158,7 +159,7 @@ export class DesktopVault {
   async listForProjectSearch(signal: AbortSignal, shallow = false) {
     signal.throwIfAborted();
     const info = await lstat(this.root);
-    if (!info.isDirectory || info.isSymlink) throw new Error('Use a regular project folder.');
+    if (!info.isDirectory || info.isSymlink) throw new Error(t('Use a regular project folder.'));
     const ignored = await this.readProjectIgnore(signal);
     if (shallow) return { entries: await this.listChildren('', ignored), skippedFolders: 0 };
     return this.listFolders([''], signal, true, ignored);
@@ -223,7 +224,7 @@ export class DesktopVault {
   }
 
   async noteDirectory(path: string) {
-    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    if (!safeRelative(path)) throw new Error(t('This path is outside the project.'));
     let folder = '';
     let entries = await readDir(await this.directory(folder));
     for (const name of path.split('/').slice(0, -1)) {
@@ -636,18 +637,18 @@ export class DesktopVault {
   }
 
   async readProjectSettings(): Promise<string | undefined> {
-    if (this.synced) throw new Error('This action requires a local project folder.');
+    if (this.synced) throw new Error(t('This action requires a local project folder.'));
     return (await invoke<string | null>('project_settings', { root: this.root })) ?? undefined;
   }
 
   async writeProjectSettings(previous: string | undefined, text: string) {
-    if (this.synced) throw new Error('This action requires a local project folder.');
+    if (this.synced) throw new Error(t('This action requires a local project folder.'));
     await invoke('project_settings', { root: this.root, write: { previous, text } });
     this.wrote();
   }
 
   private directory(path: string) {
-    if (this.synced) throw new Error('This action requires a local project folder.');
+    if (this.synced) throw new Error(t('This action requires a local project folder.'));
     return path ? this.absolute(path) : Promise.resolve(this.root);
   }
 
@@ -825,7 +826,7 @@ export class DesktopVault {
   }
 
   async attachmentChecksum(path: string, signal: AbortSignal) {
-    if (isMarkdown(path)) throw new Error('Choose a project attachment.');
+    if (isMarkdown(path)) throw new Error(t('Choose a project attachment.'));
     await this.fileInfo(path, signal);
     return (await this.digestAttachment(path, signal, checksumFile)).digest;
   }
@@ -862,7 +863,7 @@ export class DesktopVault {
       for (const entry of await readDir(await this.directory(folder))) {
         const relative = directory ? `${directory}/${entry.name}` : entry.name;
         if (!safeRelative(relative) || entry.name.startsWith('.') || saveTemporary.test(entry.name) || entry.isSymlink) {
-          throw new Error('The folder contains a hidden, temporary, or unsupported entry.');
+          throw new Error(t('The folder contains a hidden, temporary, or unsupported entry.'));
         }
         if (entries.length >= 4096) throw new Error('Trash at most 4,096 entries at a time.');
         const info = await lstat(await this.absolute(`${path}/${relative}`));
@@ -1028,7 +1029,7 @@ export class DesktopVault {
   }
 
   async fileInfo(path: string, signal: AbortSignal) {
-    if (!visibleVaultPath(path)) throw new Error('Use a visible project file.');
+    if (!visibleVaultPath(path)) throw new Error(t('Use a visible project file.'));
     await this.checkRegularFolders(parentPath(path), signal);
     const { info } = await this.regularFile(path);
     signal.throwIfAborted();
@@ -1036,7 +1037,7 @@ export class DesktopVault {
   }
 
   async scanFolderSizes(folder: string, signal: AbortSignal) {
-    if (folder && !visibleVaultPath(folder)) throw new Error('Use a visible project folder.');
+    if (folder && !visibleVaultPath(folder)) throw new Error(t('Use a visible project folder.'));
     await this.checkRegularFolders(folder, signal);
     const { entries, skippedFolders } = await this.listFolders([folder], signal, true);
     const files = entries.filter(({ kind }) => kind !== 'folder');
@@ -1094,7 +1095,7 @@ export class DesktopVault {
   private async checkRegularFolders(folder: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (!folder) return;
-    if (!safeRelative(folder)) throw new Error('This path is outside the project.');
+    if (!safeRelative(folder)) throw new Error(t('This path is outside the project.'));
     let parent = '';
     for (const part of folder.split('/')) {
       parent = parent ? `${parent}/${part}` : part;
@@ -1105,7 +1106,7 @@ export class DesktopVault {
   }
 
   async readAttachmentWithin(path: string, maxBytes: number, signal?: AbortSignal) {
-    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    if (!safeRelative(path)) throw new Error(t('This path is outside the project.'));
     await this.checkRegularFolders(parentPath(path), signal);
     const { absolute, info } = await this.regularFile(path);
     if (info.size > maxBytes) throw new Error(`This file exceeds the ${maxBytes / (1024 * 1024)} MiB preview limit.`);
@@ -1130,7 +1131,7 @@ export class DesktopVault {
   async exportAttachment(path: string) {
     if (mobileApp) return saveMobileExport({ type: 'attachment', project: this.name, path });
     const source = await this.absolute(path);
-    const dest = await dialogSave({ title: 'Save a copy', defaultPath: fileName(path) });
+    const dest = await dialogSave({ title: t('Save a copy'), defaultPath: fileName(path) });
     if (dest && dest !== source) await copyFile(source, dest);
   }
 

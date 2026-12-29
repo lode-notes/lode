@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { workspaceStyle, workspaceStylePresetLimit } from '../lib/workspace-style';
+  import { workspaceStyleSource, workspaceStylePresetLimit } from '../lib/workspace-style';
   import type { ThemePreferences } from '../lib/theme';
   import StyleOptions from './StyleOptions.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -9,6 +9,7 @@
   let name = $state('');
   let status = $state('');
   const preset = $derived(theme.workspaceStylePresets.find(({ id }) => id === selected));
+  const source = $derived(workspaceStyleSource());
 
   function save() {
     const title = name.trim();
@@ -63,7 +64,7 @@
   {#if status}<p role="status" class="muted">{status}</p>{/if}
 </fieldset>
 
-<StyleOptions source={workspaceStyle} mode={theme.mode} values={theme.workspaceStyle} shared
+<StyleOptions {source} mode={theme.mode} values={theme.workspaceStyle} shared
   onchange={(workspaceStyle) => { status = ''; onchange({ ...theme, workspaceStyle }); }} />
 
 <style>

@@ -270,6 +270,7 @@ pub async fn clone_git_project(
     name: String,
     branch: String,
     source: Option<String>,
+    dialog_title: Option<String>,
 ) -> Result<Option<String>, String> {
     check_remote(&remote)?;
     if !crate::project_archive::portable_name(&name) || name.eq_ignore_ascii_case(".git") {
@@ -283,7 +284,7 @@ pub async fn clone_git_project(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Choose where to create the project")
+            .set_title(dialog_title.unwrap_or_else(|| "Choose where to create the project".into()))
             .blocking_pick_folder()
         else {
             return Ok(None);

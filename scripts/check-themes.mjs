@@ -3,11 +3,17 @@ import { test } from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createServer } from 'vite';
 import { buildTheme } from './pack-theme.mjs';
 import { validateThemeCss } from '../src/lib/theme-css.ts';
 
-const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false, watch: null } });
+const server = await createServer({
+  configFile: false,
+  plugins: [svelte()],
+  optimizeDeps: { noDiscovery: true, include: [] },
+  server: { middlewareMode: true, ws: false, watch: null },
+});
 test.after(() => server.close());
 const { decodeStylePackage, installStyle, emptyLibrary } = await server.ssrLoadModule('/src/lib/style-library.ts');
 const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography, migrateBundledThemes } = await server.ssrLoadModule('/src/lib/theme.ts');

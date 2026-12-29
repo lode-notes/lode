@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte';
+
 interface NoteUpdate { path: string; previous: string; markdown: string }
 interface NoteContent { path: string; markdown: string }
 
@@ -31,7 +33,7 @@ export async function writeNoteComposition(vault: CompositionWriter, changes: Co
       applied.push(update);
     }
     for (const { path, markdown } of changes.destinations) {
-      if (await vault.readNote(path) !== markdown) throw new Error('The destination note changed outside Lode.');
+      if (await vault.readNote(path) !== markdown) throw new Error(t('The destination note changed outside Lode.'));
     }
   } catch (error) {
     const unrestored: string[] = [];
@@ -48,7 +50,9 @@ export async function writeNoteComposition(vault: CompositionWriter, changes: Co
       }
     }
     const detail = error instanceof Error ? error.message : String(error);
-    if (remaining.length) throw new Error(`Could not finish the operation. Check ${remaining.join(', ')}. Original versions are in File Recovery. ${detail}`);
-    throw new Error(`Could not finish the operation. Original versions are in File Recovery. ${detail}`);
+    if (remaining.length) throw new Error(t('Could not finish the operation. Check {files}. Original versions are in File Recovery. {reason}', {
+      files: remaining.join(', '), reason: detail,
+    }));
+    throw new Error(t('Could not finish the operation. Original versions are in File Recovery. {reason}', { reason: detail }));
   }
 }

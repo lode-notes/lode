@@ -35,7 +35,7 @@ export function bookmarkId(target: BookmarkTarget | BookmarkGroup) {
 
 export function bookmarkLabel(bookmark: BookmarkTarget) {
   if (bookmark.kind === 'search') return { title: bookmark.name || bookmark.query,
-    detail: bookmark.name ? bookmark.query : bookmark.mode === 'vault' ? 'Project search' : 'Saved search' };
+    detail: bookmark.name ? bookmark.query : bookmark.mode === 'vault' ? t('Project search') : t('Saved search') };
   if (bookmark.kind === 'heading' || bookmark.kind === 'block') return { title: bookmark.title, detail: bookmark.path };
   if (bookmark.kind === 'local-graph') {
     return { title: t('Local graph: {note}', { note: noteTitle(bookmark.path) }), detail: bookmark.path };
@@ -46,7 +46,7 @@ export function bookmarkLabel(bookmark: BookmarkTarget) {
   }
   return {
     title: bookmark.kind === 'file' && isMarkdown(bookmark.path) ? noteTitle(bookmark.path) : fileName(bookmark.path),
-    detail: parentPath(bookmark.path) || 'Project root',
+    detail: parentPath(bookmark.path) || t('Project root'),
   };
 }
 
@@ -134,8 +134,8 @@ export function saveBookmarks(bookmarks: BookmarkEntry[]) {
 export function importObsidianBookmarks(text: string, vault: string, existing: BookmarkEntry[]) {
   let file: { items?: unknown };
   try { file = JSON.parse(text); }
-  catch { throw new Error('Choose a valid Obsidian bookmarks.json file.'); }
-  if (!Array.isArray(file?.items)) throw new Error('Choose an Obsidian bookmarks.json file with a list of bookmarks.');
+  catch { throw new Error(t('Choose a valid Obsidian bookmarks.json file.')); }
+  if (!Array.isArray(file?.items)) throw new Error(t('Choose an Obsidian bookmarks.json file with a list of bookmarks.'));
 
   const entries = [...existing];
   const ids = new Set(existing.filter((entry) => entry.vault === vault).map(bookmarkId));
