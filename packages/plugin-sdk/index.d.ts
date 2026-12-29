@@ -1129,6 +1129,8 @@ export interface TrustedPluginDesktop extends TrustedPluginWindow {
     /** Display a plain-text badge on a tab in a specific pane. Dispose it when it no longer applies. */
     registerTabBadge?(paneId: string, path: string, badge: PluginFileTreeBadge): PluginCleanup;
     registerFileViewer(extension: string, mount: PluginMount, options?: PluginFileViewerOptions): PluginCleanup;
+    /** Index attachment passages and mount only for a Project Search hit. Requires attachments:read. */
+    registerAttachmentSearch?(extension: string, mount: PluginMount, searchText: NonNullable<PluginFileViewerOptions['searchText']>): PluginCleanup;
     registerWidget(location: 'workspace' | 'note' | 'status', mount: PluginMount): PluginCleanup;
     splitPane(pane: number, direction: 'horizontal' | 'vertical', ratio?: number): Promise<number | null>;
     /** Merge the closing pane's tabs into its neighbor, preserving open files. */

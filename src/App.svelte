@@ -871,8 +871,10 @@
     const entries = model.entries;
     const ocr = pdfOcr;
     const viewers = trustedPlugins.fileViewers;
-    const providers = viewers.flatMap((viewer, index) =>
-      viewer.search && viewers.findIndex(({ extension }) => extension === viewer.extension) === index ? [viewer.search] : []);
+    const providers = viewers.flatMap((viewer, index) => {
+      const regular = viewers.findIndex(({ extension, searchOnly }) => !searchOnly && extension === viewer.extension);
+      return viewer.search && (viewer.searchOnly || regular === index) ? [viewer.search] : [];
+    }).filter((provider, index, all) => all.findIndex(({ extension }) => extension === provider.extension) === index);
     const controller = new AbortController();
     attachmentIndexing = untrack(() => model.indexSearchAttachments(vault, entries, ocr, controller.signal, providers));
     return () => controller.abort();
@@ -4902,6 +4904,12 @@
       return false;
     }
     if (opened.length === panes.length && opened.every((current, position) => position === index || current === panes[position])) {
+      const ui = paneUI[index];
+      const location = ui?.attachmentMatch?.location;
+      if (panes[index]?.active === path && location?.kind === 'plugin' && trustedFileViewer(path, location.owner)?.searchOnly) {
+        ui.attachmentMatch = undefined;
+        ui.pluginDestination = undefined;
+      }
       return activateTabs(opened[index], index, focus);
     }
     return changePanes(opened, focus);
@@ -5590,7 +5598,7 @@
     const note = model.documents.get(path);
     if (!note) {
       const location = match?.location;
-      paneUI[index].pluginDestination = location?.kind === 'plugin' && trustedFileViewer(path)?.owner === location.owner
+      paneUI[index].pluginDestination = location?.kind === 'plugin' && trustedFileViewer(path, location.owner)
         ? { locator: location.locator, from: location.from, to: location.to } : undefined;
       paneUI[index].attachmentMatch = match?.location ? { ...match } : undefined;
       paneUI[index].pdfLink = undefined;
@@ -7813,10 +7821,11 @@
     } finally { clearTimeout(timer); abort.abort(); }
   }
 
-  function trustedFileViewer(path: string) {
+  function trustedFileViewer(path: string, searchOwner?: string) {
     if (!model.vault || path.startsWith(pluginTabPrefix)) return;
     const lower = path.toLowerCase();
-    return trustedPlugins.fileViewers.find(({ extension }) => lower.endsWith('.' + extension));
+    return trustedPlugins.fileViewers.find(({ extension, owner, searchOnly, search }) =>
+      lower.endsWith('.' + extension) && (searchOwner ? owner === searchOwner && search : !searchOnly));
   }
 
   function attachmentPluginPanel(path: string) {
@@ -10220,7 +10229,9 @@
         {@const pluginTab = communityTabs.get(current.active)}
         {@const searchTab = current.active.startsWith(searchTabPrefix) ? searchTabs[current.active] : undefined}
         {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
-         {@const viewer = trustedFileViewer(current.active)}
+         {@const searchLocation = ui.attachmentMatch?.location}
+         {@const viewer = (searchLocation?.kind === 'plugin' && trustedFileViewer(current.active, searchLocation.owner))
+           || trustedFileViewer(current.active)}
         {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
         {@const mode = current.view ?? layout.view}
         {@const colors = theme.headings[JSON.stringify([theme.mode, vaultKey, current.active])]}

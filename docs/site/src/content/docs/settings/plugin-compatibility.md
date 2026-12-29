@@ -35,7 +35,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Shared CodeMirror extension objects on Android and iPhone | mobile platform opt-in and `app:trusted` |
 | Trusted project file scans, bounded reads, document conversion, and conflict-checked note merges on desktop and mobile | `app:trusted` and applicable project grants |
 | Trusted link and embed resolution in supplied Markdown on compatible API 15 builds | `app:trusted`, `vault:read` |
-| Searchable passages from trusted file viewers and navigation to a matching passage | Compatible desktop API v15 build, `app:trusted`, and `attachments:read` |
+| Searchable passages from trusted file viewers and navigation to a matching passage | Compatible desktop API v15 build, `app:trusted`, and `attachments:read`. Feature-detect `workspace.registerAttachmentSearch` to show a dedicated view only for search hits. |
 | Conflict-checked attachment replacement through `projectFiles.replace` | `app:trusted`, `attachments:read`, and `attachments:write` |
 | Live Bases layouts with saved view settings in files and embeds, plus custom formula functions | `app:trusted` |
 | Graph Explorer node colors and selectable layouts for project and local maps | `app:trusted` and the Visual Workspace official plugin |

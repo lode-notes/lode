@@ -11,6 +11,12 @@ For a single note, choose **Find in note** on the top bar or press **Ctrl+F** (*
 
 Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a bookmarked Project Search or note search. The [command palette](../settings/keyboard-shortcuts.md) also finds files, folders, and tags by name and previews supported files as you browse.
 
+## Search inside Word, Excel, and PowerPoint
+
+On a compatible desktop build, enable the [Document Preview official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-document-preview#search-word-excel-and-powerpoint) and grant attachment read access for your local project. Project Search can then find Word paragraphs (`.docx`), Excel cell values (`.xlsx`), and PowerPoint slide text (`.pptx`) offline. Click an excerpt to open and highlight it in a read-only text view. For example, try `ext:xlsx "quarterly budget"` to search only Excel workbooks.
+
+In the plugin’s settings, choose which formats to index and how much surrounding text to show. Files larger than 32 MiB, password-protected files, and legacy Office formats are skipped.
+
 ## Read notes as a feed
 
 In Project Search, select **Open as note feed**. The same action is available in the context menu for folders in Files, tags in Tags, and saved searches in Bookmarks. The feed renders matching Markdown notes in one scrollable, read-only view. A folder feed includes notes directly in that folder. Select a note title to open it for editing.

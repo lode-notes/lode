@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -10,6 +12,11 @@ const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 const packages = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const drawing = 'http://schemas.openxmlformats.org/drawingml/2006';
+const packagePath = process.env.LODE_TEST_DOCUMENT_PREVIEW_PACKAGE;
+const packageBytes = packagePath && await readFile(packagePath);
+const documentPlugin = packageBytes && {
+  ...JSON.parse(packageBytes), sha256: createHash('sha256').update(packageBytes).digest('hex'),
+};
 
 function documentZip(text) {
   const zip = new JSZip();
@@ -38,7 +45,27 @@ function documentZip(text) {
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-test('Word preview is lazy, read-only, and works for project and loose files', { timeout: 120_000 }, async () => {
+async function officeSearchFiles() {
+  const { utils, write } = await import('xlsx');
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['Budget fixture']]), 'Costs');
+  const slides = new JSZip();
+  const presentation = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+  slides.file('ppt/presentation.xml', `<p:presentation xmlns:p="${presentation}" xmlns:r="${office}">
+    <p:sldIdLst><p:sldId id="256" r:id="slide"/></p:sldIdLst></p:presentation>`);
+  slides.file('ppt/_rels/presentation.xml.rels', `<Relationships xmlns="${packages}">
+    <Relationship Id="slide" Type="${office}/slide" Target="slides/slide1.xml"/></Relationships>`);
+  slides.file('ppt/slides/slide1.xml', `<p:sld xmlns:p="${presentation}" xmlns:a="${drawing}/main">
+    <p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Presentation fixture</a:t></a:r></a:p>
+    </p:txBody></p:sp></p:spTree></p:cSld></p:sld>`);
+  return {
+    'Budget.xlsx': write(workbook, { type: 'buffer', bookType: 'xlsx' }).toString('base64'),
+    'Slides.pptx': await slides.generateAsync({ type: 'base64', compression: 'DEFLATE' }),
+  };
+}
+
+test(documentPlugin ? 'Office Project Search jumps to passages without replacing normal Word preview'
+  : 'Word preview is lazy, read-only, and works for project and loose files', { timeout: 120_000 }, async () => {
   const [report, loose] = await Promise.all([documentZip('Project report'), documentZip('Loose report')]);
   const invalidSize = Buffer.from(report);
   let entry = invalidSize.readUInt32LE(invalidSize.length - 6);
@@ -49,6 +76,7 @@ test('Word preview is lazy, read-only, and works for project and loose files', {
   invalidSize.writeUInt32LE(1, entry + 24);
   const files = {
     'Report.DOCX': report.toString('base64'), 'Broken.docx': 'UEsDBA==', 'Invalid size.docx': invalidSize.toString('base64'),
+    ...(documentPlugin ? await officeSearchFiles() : {}),
   };
   const headers = { 'Content-Security-Policy': "frame-src 'none'" };
   const outDir = process.env.LODE_TEST_DOCX_DIST;
@@ -68,10 +96,18 @@ test('Word preview is lazy, read-only, and works for project and loose files', {
     const requests = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => requests.push(request.url()));
-    await page.addInitScript(({ files, loose }) => {
+    await page.addInitScript(({ files, loose, documentPlugin }) => {
       if (window !== window.top) return;
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Word preview';
+      const installed = documentPlugin && {
+        manifest: documentPlugin.manifest, sha256: documentPlugin.sha256, official: true, blocked: false, settings: {},
+      };
+      if (installed) {
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          project: root, id: installed.manifest.id, fingerprint: installed.sha256, permissions: installed.manifest.permissions,
+        }]));
+      }
       const decode = (data) => Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0));
       const paths = new Map(Object.entries(files).map(([name, data]) => [`${root}/${name}`, decode(data)]));
       const callbacks = new Map();
@@ -119,12 +155,19 @@ test('Word preview is lazy, read-only, and works for project and loose files', {
               new DataView(response.buffer).setBigUint64(chunk.length, BigInt(chunk.length));
               return [...response];
             }
-            case 'community_plugins': return [];
+            case 'community_settings': return { enabled: true, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
+            case 'community_plugins': return installed ? [installed] : [];
+            case 'community_activate_webview': {
+              if (args.id !== installed?.manifest.id) throw new Error('Unexpected trusted plugin');
+              const detail = new Function(documentPlugin.webview + '\nreturn LodeWebviewPlugin;');
+              window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
+              return;
+            }
             default: return null;
           }
         },
       };
-    }, { files, loose: loose.toString('base64') });
+    }, { files, loose: loose.toString('base64'), documentPlugin });
 
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
     await page.getByRole('button', { name: 'Open project', exact: true }).click({ timeout: 60_000 });
@@ -144,6 +187,32 @@ test('Word preview is lazy, read-only, and works for project and loose files', {
     assert.equal(await reportFrame.locator('a', { hasText: 'External link' }).getAttribute('href'), null);
     assert.equal(await reportFrame.locator('iframe').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Edit source' }).count(), 0);
+
+    if (documentPlugin) {
+      await page.getByRole('tab', { name: 'Search', exact: true }).click();
+      const query = page.getByRole('textbox', { name: 'Search project', exact: true });
+      const results = page.getByRole('list', { name: 'Search results' });
+      for (const [ext, phrase, location] of [
+        ['docx', 'Table cell', 'Paragraph 3'],
+        ['xlsx', 'Budget fixture', 'Costs!A1'],
+        ['pptx', 'Presentation fixture', 'Slide 1'],
+      ]) {
+        await query.fill(`ext:${ext} "${phrase}"`);
+        await results.getByRole('button', { name: new RegExp(phrase, 'i') }).click();
+        const match = page.locator('.lode-office-match-current');
+        await match.getByRole('heading', { name: location, exact: true }).waitFor();
+        assert.equal(await match.locator('mark').textContent(), phrase);
+        if (ext === 'docx') {
+          await page.getByRole('tab', { name: 'Files', exact: true }).click();
+          await file('Report.DOCX').click();
+          await reportFrame.getByText('Project report', { exact: true }).waitFor();
+          await page.getByRole('tab', { name: 'Search', exact: true }).click();
+        }
+      }
+      await page.getByRole('tab', { name: 'Files', exact: true }).click();
+      await file('Report.DOCX').click();
+      await reportFrame.getByText('Project report', { exact: true }).waitFor();
+    }
 
     for (const name of ['Broken.docx', 'Invalid size.docx']) {
       await file(name).click();

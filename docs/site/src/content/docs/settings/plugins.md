@@ -53,7 +53,7 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Project Review](#review-a-project-offline) | Find broken links, overdue tasks, and suggestions for new note links. | Compatible desktop build |
 | [Meeting Notes](#create-notes-from-calendar-exports) | Create or reopen notes for events in a local `.ics` file. | Desktop |
 | [Ebook Reader](../notes/attachments.md#read-epub-books) | Read EPUBs and import project copies from Calibre. | Compatible desktop build for Calibre and passage search |
-| [Document Preview](../notes/attachments.md#preview-word-documents-and-edit-text-files) | Preview formatted RTF attachments offline. | Desktop |
+| [Document Preview](../notes/search.md#search-inside-word-excel-and-powerpoint) | Preview formatted RTF attachments and search text inside Word, Excel, and PowerPoint offline. | Compatible desktop build for Office search |
 | [Project Terminal](#project-terminal) | Open a shell in the project or in a folder. | Compatible desktop build |
 
 ## Use Lode AI

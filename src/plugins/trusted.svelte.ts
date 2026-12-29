@@ -4,7 +4,7 @@ import { untrack } from 'svelte';
 import type { Extension } from '@codemirror/state';
 import type { PluginCleanup, PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem, PluginMarkdownExtensions,
   PluginMarkdownRenderContext, PluginMarkdownSurface, PluginTaskEdit,
-  PluginBasesExtensions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginDesktop,
+  PluginBasesExtensions, PluginFileViewerOptions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginDesktop,
   TrustedPluginContextV15, TrustedPluginModuleV15, PluginPermission,
   PluginActionContext, PluginContextMenuSurface, PluginCustomView, PluginDynamicCommand, PluginMenuItem,
   PluginCustomModal, PluginJson, PluginPaneState, PluginSettings, PluginSettingValue, PluginViewWorkspace } from '@lode/plugin-sdk';
@@ -59,7 +59,7 @@ type Menu = { id: string; surface: PluginContextMenuSurface; items(context: Plug
 type Widget = Mounted & { location: 'workspace' | 'note' | 'status'; key: number };
 type Markdown = Mounted & { surface: PluginMarkdownSurface };
 type MarkdownHook = { surface: PluginMarkdownSurface; mount(root: HTMLElement, context: PluginMarkdownRenderContext): void };
-type FileViewer = Mounted & { extension: string; search?: import('../lib/search-attachments').AttachmentSearchProvider };
+type FileViewer = Mounted & { extension: string; searchOnly: boolean; search?: import('../lib/search-attachments').AttachmentSearchProvider };
 type FileTreeBadge = PluginFileTreeBadge & { path: string };
 type TabBadge = FileTreeBadge & { paneId: string };
 type BaseFormula = { id: string; calculate: BaseFunction };
@@ -341,6 +341,29 @@ export class TrustedPlugins {
           });
         },
       };
+      const registerFileViewer = (extension: string, mount: PluginMount, searchText?: PluginFileViewerOptions['searchText'], searchOnly = false) => {
+        const normalized = extension.toLowerCase().replace(/^\./, '');
+        if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
+        if (searchOnly && !grants.includes('attachments:read')) return pass;
+        const search = searchText && grants.includes('attachments:read') ? {
+          extension: normalized,
+          cacheKey: `${owner}@${plugin.sha256}`,
+          async extract(path: string, job: AbortSignal) {
+            check();
+            const combined = AbortSignal.any([signal, job]);
+            combined.throwIfAborted();
+            const passages = await measure('Attachment search', () => searchText(path, combined), true);
+            combined.throwIfAborted();
+            let total = 0;
+            return { passages: passages.flatMap(({ text, label, locator }) => {
+              total += text.length;
+              if (total > 8_000_000 || !locator || locator.length > 4_096 || !text.trim()) return [];
+              return [{ text, location: { kind: 'plugin' as const, owner, label: label.slice(0, 200), locator } }];
+            }) };
+          },
+        } : undefined;
+        return add('fileViewers', { owner, extension: normalized, mount: wrap(mount), search, searchOnly });
+      };
       const registration = (id: string, callback: unknown, exists: boolean) => {
         check();
         if (!validId.test(id) || typeof callback !== 'function' || exists) throw new Error('Use a unique contribution ID and a callback.');
@@ -429,29 +452,8 @@ export class TrustedPlugins {
             if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
             return host.workspace.openView(path, pane);
           },
-          registerFileViewer: (extension, mount, options) => {
-            const normalized = extension.toLowerCase().replace(/^\./, '');
-            if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
-            const searchText = options?.searchText;
-            const search = searchText && grants.includes('attachments:read') ? {
-              extension: normalized,
-              cacheKey: `${owner}@${plugin.sha256}`,
-              async extract(path: string, job: AbortSignal) {
-                check();
-                const combined = AbortSignal.any([signal, job]);
-                combined.throwIfAborted();
-                const passages = await measure('Attachment search', () => searchText(path, combined), true);
-                combined.throwIfAborted();
-                let total = 0;
-                return { passages: passages.flatMap(({ text, label, locator }) => {
-                  total += text.length;
-                  if (total > 8_000_000 || !locator || locator.length > 4_096 || !text.trim()) return [];
-                  return [{ text, location: { kind: 'plugin' as const, owner, label: label.slice(0, 200), locator } }];
-                }) };
-              },
-            } : undefined;
-            return add('fileViewers', { owner, extension: normalized, mount: wrap(mount), search });
-          },
+          registerFileViewer: (extension, mount, options) => registerFileViewer(extension, mount, options?.searchText),
+          registerAttachmentSearch: (extension, mount, searchText) => registerFileViewer(extension, mount, searchText, true),
           registerWidget: (location, mount) => add('widgets', { owner, location, mount: wrap(mount), key: this.nextWidget++ }),
         },
         registerMarkdownHook: (surface, mount) => add('markdown', { owner, surface, mount: wrap(mount) }),
