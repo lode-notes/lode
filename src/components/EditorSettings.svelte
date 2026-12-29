@@ -9,7 +9,7 @@
   let {
     rememberFoldedSections, onrememberfoldedsections,
     showPasteOptions, autoCloseMarkdown, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint, imageAlignment, onimagealignment,
-    onpasteoptions, namePastedImages, onnamepastedimages, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
+    onpasteoptions, previewTablePastes, onpreviewtablepastes, namePastedImages, onnamepastedimages, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
   }: {
     showPasteOptions: boolean;
     autoCloseMarkdown: boolean;
@@ -22,6 +22,8 @@
     imageAlignment: ImageAlignment;
     onimagealignment: (alignment: ImageAlignment) => void;
     onpasteoptions: (checked: boolean) => void;
+    previewTablePastes: boolean;
+    onpreviewtablepastes: (checked: boolean) => void;
     namePastedImages: boolean;
     onnamepastedimages: (checked: boolean) => void;
     onautoclosemarkdown: (checked: boolean) => void;
@@ -49,6 +51,11 @@
     id: 'paste-options-setting', label: t('Show paste options'), checked: showPasteOptions,
     descriptionId: 'paste-options-description', description: t('Offer alternate formats next to what you just pasted.'),
     onchange: onpasteoptions,
+  })}
+  {@render settingsSwitch({
+    id: 'preview-table-pastes', label: t('Preview table pastes'), checked: previewTablePastes,
+    description: t('Review changes before pasting a grid into a Markdown table.'),
+    onchange: onpreviewtablepastes,
   })}
   {@render settingsSwitch({
     id: 'name-pasted-images', label: t('Name pasted images before saving'), checked: namePastedImages,

@@ -1070,6 +1070,17 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
       clipboardData.setData('text/plain', data);
       element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     }, text);
+    const editorSettings = page.getByRole('dialog', { name: 'Editor', exact: true });
+    const previewSetting = editorSettings.getByRole('switch', { name: 'Preview table pastes' });
+    const openEditorSettings = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    };
+    const closeEditorSettings = () => editorSettings.getByRole('button', { name: 'Close dialog' }).click();
+    await openEditorSettings();
+    assert.equal(await previewSetting.isChecked(), false);
+    await previewSetting.check();
+    await closeEditorSettings();
     for (const action of ['Cancel', 'Apply paste']) {
       await table.getByRole('cell', { name: 'Last cell', exact: true }).click();
       await pasteGrid(last, 'Edited\tExtra\nNext\tTail');
@@ -1087,10 +1098,18 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     assert.equal(await table.getByRole('columnheader').count(), 2);
     assert.equal(await table.getByRole('row').count(), 2);
 
+    await openEditorSettings();
+    await previewSetting.uncheck();
+    await closeEditorSettings();
     await command('Switch to Source');
     await lines.filter({ hasText: '**Name** \\| label' }).waitFor();
     await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).click();
     await page.keyboard.press('End');
+    await pasteGrid(editor, 'Edited\tExtra\nNext\tTail');
+    await lines.filter({ hasText: /\| Next\s+\| Tail\s+\|/ }).waitFor();
+    assert.equal(await pastePreview.isVisible(), false);
+    await page.keyboard.press('ControlOrMeta+z');
+    await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).waitFor();
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
       configurable: true, value: { readText: async () => 'CSV value,Extra\nNext,Tail' },
     }));
@@ -1244,10 +1263,10 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await page.evaluate(() => navigator.clipboard.writeText('One\tTwo\tThree'));
     await page.keyboard.press('ControlOrMeta+v');
     const preview = page.getByRole('dialog', { name: 'Paste into table', exact: true });
-    await preview.getByText(/1 new column/).waitFor();
-    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Replacement', 'Last']);
-    await preview.getByRole('button', { name: 'Cancel', exact: true }).click();
-    assert.equal(await table.getByRole('columnheader').count(), 5);
+    await target.getByText('Three', { exact: true }).waitFor();
+    assert.equal(await preview.isVisible(), false);
+    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'One', 'Two', 'Three']);
+    assert.equal(await table.getByRole('columnheader').count(), 6);
   } finally {
     await browser?.close();
     await server.close();

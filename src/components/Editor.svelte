@@ -125,7 +125,7 @@
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     rememberFoldedSections,
-    markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
+    markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, previewTablePastes = false, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, imagePasteFolder, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
     newFootnotePlacement = 'document', showFootnotePrompt = true,
@@ -159,6 +159,7 @@
     pdfOcr?: PdfOcrOptions;
     markdownLint?: boolean;
     showPasteOptions?: boolean;
+    previewTablePastes?: boolean;
     autoCloseMarkdown?: boolean;
     rememberFoldedSections?: boolean;
     onpasteoptionschange: (enabled: boolean) => void;
@@ -971,8 +972,9 @@
     }
     event.preventDefault();
     const plan = planTablePaste(view.state, table, grid, row, column);
-    if (range && row + grid.length - 1 <= range.bottom && column + grid[0].length - 1 <= range.right &&
-        !plan.addedRows && !plan.addedColumns) {
+    const fitsSelection = range && row + grid.length - 1 <= range.bottom && column + grid[0].length - 1 <= range.right &&
+      !plan.addedRows && !plan.addedColumns;
+    if (!previewTablePastes || fitsSelection) {
       view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
     } else previewTablePaste(view, plan);
   }
@@ -1011,7 +1013,7 @@
     const { view, doc, plan } = target;
     if (!canPaste(view) || target.path !== path || view.state.doc !== doc) {
       tablePasteDialog.close();
-      oncommanderror(new Error('The note changed. Paste again to preview the current table.'));
+      oncommanderror(new Error(t('The note changed. Paste again into the current table.')));
       return;
     }
     view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
@@ -1148,8 +1150,10 @@
       if (table) {
         const grid = clipboardTableGrid(clipboard, mode === 'table');
         if (grid) {
-          if (doc !== view.state.doc) throw new Error('The note changed. Paste again to preview the current table.');
-          previewTablePaste(view, planTablePaste(view.state, table, grid));
+          if (doc !== view.state.doc) throw new Error(t('The note changed. Paste again into the current table.'));
+          const plan = planTablePaste(view.state, table, grid);
+          if (mode === 'table' || previewTablePastes) previewTablePaste(view, plan);
+          else view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
           return;
         }
         if (mode === 'table') throw new Error('No rectangular table on the clipboard.');

@@ -38,6 +38,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'editor-settings', label: t('New footnote placement'), target: 'new-footnote-placement' },
     { page: 'editor-settings', label: t('Show footnote editing prompt'), target: 'footnote-prompt' },
     { page: 'editor-settings', label: t('Show paste options'), target: 'paste-options-setting' },
+    { page: 'editor-settings', label: t('Preview table pastes'), target: 'preview-table-pastes' },
     { page: 'editor-settings', label: t('Name pasted images before saving'), target: 'name-pasted-images', description: t('Preview a pasted screenshot before saving it as an attachment.') },
     { page: 'editor-settings', label: t('Auto-close Markdown pairs'), target: 'auto-close-markdown' },
     { page: 'editor-settings', label: t('Remember folded sections'), target: 'remember-folded-sections' },

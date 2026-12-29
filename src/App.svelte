@@ -173,7 +173,7 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, namePastedImagesKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, namePastedImagesKey, pasteOptionsStorageKey, previewTablePastesKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import FolderPreviews from './components/FolderPreviews.svelte';
@@ -865,6 +865,7 @@
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
   let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey, true));
   let namePastedImages = $state(loadEnabledPreference(namePastedImagesKey));
+  let previewTablePastes = $state(loadEnabledPreference(previewTablePastesKey));
   let autoCloseMarkdown = $state(loadEnabledPreference(autoCloseMarkdownKey, true));
   let newFootnotePlacement = $state(loadNewFootnotePlacement());
   let showFootnotePrompt = $state(loadEnabledPreference(footnotePromptKey, true));
@@ -2324,7 +2325,7 @@
       interfaceLanguage: language.preference,
       appearance: activeProjectSettings ? loadTheme() : theme, layout, caret, keyboard, links, newNoteFrontmatter,
       orderedLists, imageAlignment, autoCloseMarkdown, showPasteOptions, newFootnotePlacement, showFootnotePrompt, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, minimizeToTray, namePastedImages, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, minimizeToTray, previewTablePastes, namePastedImages, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey && !activeProjectSettings ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -2350,6 +2351,7 @@
     showPasteOptions = settings.showPasteOptions;
     autoCloseMarkdown = settings.autoCloseMarkdown;
     namePastedImages = settings.namePastedImages;
+    previewTablePastes = settings.previewTablePastes;
     newFootnotePlacement = settings.newFootnotePlacement;
     showFootnotePrompt = settings.showFootnotePrompt;
     model.updateBackupSettings(settings.backups, false);
@@ -9790,6 +9792,7 @@
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
     if (event.key === rememberFoldedSectionsKey || event.key === null) rememberFoldedSections = loadEnabledPreference(rememberFoldedSectionsKey, true);
     if (event.key === namePastedImagesKey || event.key === null) namePastedImages = loadEnabledPreference(namePastedImagesKey);
+    if (event.key === previewTablePastesKey || event.key === null) previewTablePastes = loadEnabledPreference(previewTablePastesKey);
     if (!activeProjectSettings) {
       if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
       if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
@@ -10382,7 +10385,7 @@
                           typewriter={layout.typewriter} distractionFree={distractionFree && index === focusedPane}
                           writingContext={layout.writingContext} writingFocus={layout.writingFocus}
                              {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
-                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} {autoCloseMarkdown} taskEdit={trustedPlugins.editTask}
+                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} {previewTablePastes} {autoCloseMarkdown} taskEdit={trustedPlugins.editTask}
                              onpasteoptionschange={setShowPasteOptions}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
@@ -11343,7 +11346,11 @@
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'editor-settings'}
     <div class="layout-settings">
-       <EditorSettings {showPasteOptions} {namePastedImages} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint} {imageAlignment}
+       <EditorSettings {showPasteOptions} {previewTablePastes} {namePastedImages} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint} {imageAlignment}
+         onpreviewtablepastes={(checked) => {
+           previewTablePastes = checked;
+           saveEnabledPreference(previewTablePastesKey, checked);
+         }}
         {rememberFoldedSections}
         onrememberfoldedsections={(checked) => {
           rememberFoldedSections = checked;
@@ -11581,7 +11588,7 @@
       }}>
         <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} initialHistoryItem={model.entries.find(({ path }) => path === syncHistoryPath)?.syncItem} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
-          {showPasteOptions} {namePastedImages} onpasteoptionschange={setShowPasteOptions}
+           {showPasteOptions} {previewTablePastes} {namePastedImages} onpasteoptionschange={setShowPasteOptions}
           onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
             await switchVault(undefined, undefined, root);
             if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';

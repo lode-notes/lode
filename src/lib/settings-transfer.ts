@@ -41,6 +41,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
   minimizeToTray: boolean;
   showPasteOptions: boolean;
+  previewTablePastes: boolean;
   namePastedImages: boolean;
   autoCloseMarkdown: boolean;
   newFootnotePlacement: NewFootnotePlacement;
@@ -64,6 +65,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 export const closeToTrayStorageKey = 'lode.close-to-tray.v1';
 export const minimizeToTrayStorageKey = 'lode.minimize-to-tray.v1';
 export const pasteOptionsStorageKey = 'lode.paste-options.v1';
+export const previewTablePastesKey = 'lode.preview-table-pastes.v1';
 export const namePastedImagesKey = 'lode.name-pasted-images.v1';
 export const autoCloseMarkdownKey = 'lode.auto-close-markdown.v1';
 
@@ -150,6 +152,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
     showPasteOptions: payload.showPasteOptions !== false,
+    previewTablePastes: payload.previewTablePastes === true,
     namePastedImages: payload.namePastedImages === true,
     autoCloseMarkdown: payload.autoCloseMarkdown !== false,
     newFootnotePlacement: normalizeNewFootnotePlacement(payload.newFootnotePlacement),
@@ -180,6 +183,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
+  writes.set(previewTablePastesKey, String(settings.previewTablePastes));
   writes.set(namePastedImagesKey, String(settings.namePastedImages));
   writes.set(autoCloseMarkdownKey, String(settings.autoCloseMarkdown));
   writes.set(newFootnotePlacementKey, settings.newFootnotePlacement);
