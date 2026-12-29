@@ -21,6 +21,8 @@ In **Settings → General → Interface language**, choose a language or select 
 
 Available languages include Arabic, Bengali, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Simplified Chinese, Spanish, Thai, Traditional Chinese, Ukrainian, and Vietnamese. Arabic uses a right-to-left interface. Note text follows its own direction.
 
+Windows setup can set the initial language for a fresh profile. The portable build offers a first-launch picker. See the [unreleased translation changes](../start/whats-new.md#unreleased-interface-translations) for expanded coverage after v1.6.0.
+
 ## Offline mode and remote media
 
 In **Settings → General → Network**, turn on **Offline mode** to pause Lode’s network activity, including Sync transfers, update checks, catalog refreshes, and plugin requests handled by Lode. The setting applies across app windows and persists across restarts. Local editing, search, and attachment previews remain available. Turn it off when you want to use network features again.
@@ -62,7 +64,7 @@ Use **Settings → Backups → Settings backup** to export or import supported p
 | --- | --- |
 | [Editor](#editor-and-menus) | Paste, Markdown linting, numbered lists, footnotes, date and time formats, and caret behavior |
 | [Project files](#links-and-project-files) | New note defaults, links, folder notes, and attachments |
-| [Backups](../notes/file-recovery.md#set-an-automatic-backup-schedule) | Automatic note copies and settings import or export |
+| [Backups](../notes/file-recovery.md#back-up-a-project-as-dated-zips) | Project ZIP backups and restore, automatic note snapshots, and settings import or export |
 | [Appearance and Layout](appearance-and-layout.md) | Themes, CSS snippets, typography, editor panes, toolbars, sidebars, and writing statistics |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Command bindings, contextual keys, tab switching, and Vim-style editing |
 | [Lode Sync](sync.md) | Account, project links, and upload controls in supported builds |

@@ -1,11 +1,13 @@
 ---
 title: Open, move, and back up projects
-description: Where Lode stores Markdown notes, attachments, and settings, and what to copy when moving or backing up a project.
+description: Open or move a folder of Markdown notes and attachments, save portable project settings, and back up or restore a Lode project as a ZIP.
 sidebar:
   label: Projects and local files
 ---
 
 A project is a local folder. Lode stores notes as `.md` files and keeps attachments in the same folder tree.
+
+To move or protect the whole folder, see [export, schedule, and restore project ZIPs](../notes/file-recovery.md#back-up-a-project-as-dated-zips).
 
 ## Open or switch projects
 
@@ -179,10 +181,10 @@ Check transfer status and errors in Syncthing. If both desktops edit the same no
 
 | Data | Backup |
 | --- | --- |
-| Markdown notes, templates, attachments, and `.lode` project settings | **Export project archive** or a copy of the whole project folder |
+| Markdown notes, templates, attachments, and `.lode` project settings | **Export project archive**, [schedule full project ZIPs](../notes/file-recovery.md#schedule-zip-backups-on-desktop), or copy the whole folder |
 | App profile preferences, project paths, bookmarks, and saved workspaces | **Export settings** |
 | Previous versions and drafts | Recover a copy in [File Recovery](../notes/file-recovery.md) |
 
-A settings export backs up the app profile. Use a project archive to back up notes, attachments, and `.lode` together.
+A settings export backs up the app profile. Use a full project ZIP to save notes, attachments, and `.lode` together. To recover a project, [restore its ZIP to a new folder](../notes/file-recovery.md#restore-a-project-from-zip).
 
 To keep a copy off this computer, see [Copy project backups off-device with rclone](../notes/file-recovery.md#copy-project-backups-off-device-with-rclone).

@@ -5,11 +5,11 @@ sidebar:
   label: Plugin updates
 ---
 
-These changes are in the official plugin source. New official releases require [Lode 1.6.0 or later](install.md#update-lode). Once you upgrade, **Settings → Official plugins** automatically uses the new catalog. Older builds keep their compatible listings. Versions below refer to the plugin, not the app.
+These updates require [Lode 1.6.0 or later](install.md#update-lode). After upgrading, open **Settings → Official plugins** to install or update packages from the compatible catalog. Older builds keep their existing listings. See [official plugin releases](https://github.com/lode-notes/official-plugins/releases) for package versions and supported platforms.
 
 ## Updates that replace standalone plugins
 
-| In development | What to do after updating |
+| Plugin update | What to do after updating |
 | --- | --- |
 | [Lode Writing Tools](../settings/plugins.md#use-lode-writing-tools) replaces **Spell Check** and includes **Writing Completions**. | Update Spell Check in place to keep its spelling preferences and word list. Copy completion settings into Writing Tools, then disable standalone Writing Completions. |
 | [Import & Capture](../workflows/import-inbox.md) combines **Import Inbox**, **Project Importer**, and **Loose Files**. | Update Import Inbox in place to keep its rules and history. Disable the standalone tools if installed. Reapprove external folders and pin them again as needed. |

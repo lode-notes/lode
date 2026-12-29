@@ -1,11 +1,11 @@
 ---
-title: File Recovery and backups
-description: Restore a Markdown draft or deleted note, resolve conflicting edits, or undo changes across a project.
+title: Back up and restore Markdown notes and projects
+description: Export or schedule Markdown project ZIP backups with attachments, restore a ZIP to a new folder, or recover a draft or deleted note in Lode.
 sidebar:
   label: File Recovery and backups
 ---
 
-Run **File Recovery** to preview and restore a local copy. Recover it as a new note if you want to keep the current version. Lode checkpoints unsaved drafts after ten seconds of editing.
+To save or recover a whole project, use [project ZIP backups](#back-up-a-project-as-dated-zips). To recover one note, run **File Recovery** to preview and restore a local copy. Recover it as a new note if you want to keep the current version. Lode checkpoints unsaved drafts after ten seconds of editing.
 
 Run **File Recovery for current note** to see only versions of the note in the focused pane. Choose **Show all project versions** to clear the filter.
 
@@ -39,15 +39,32 @@ Under **Settings → Backups → Keep snapshots for (days)**, you can also set a
 
 ## Back up a project as dated ZIPs
 
-On desktop, open the project and go to **Settings → Backups → Project ZIP backups → Choose backup folder**. Pick a folder on a separate drive or a mounted network share on another machine to protect against disk loss. The first backup starts immediately. By default, Lode makes a ZIP daily and keeps the last seven verified copies at that destination. Changing destinations leaves copies at the old destination in place.
+Project ZIP backups work offline without an account or plugin. They copy saved files on this device. Use [settings export](../start/projects.md#back-up-notes-and-preferences-separately) to back up your app profile separately.
 
-ZIPs contain saved notes and attachments on this device, including files Git has never committed. They exclude Git history and some system and temporary files. For attachments only stored in Lode Sync, use **Download the current cloud copy**. Project ZIPs are ordinary, unencrypted ZIPs. The archive limits are 1 GiB unpacked and 20,000 files and folders.
+### Export a ZIP once
 
-Turn off **Include attachments** to save only Markdown notes (`.md` files) in future ZIPs, including when using **Back up now**. Notes-only and full ZIPs share the same copy limit. Notes-only backups leave out linked images, PDFs, and other non-Markdown files.
+Open the project and let Lode finish saving. On desktop, press **Ctrl+K** (**⌘K** on macOS), run **Export project archive**, and save the `.zip` outside the project. On Android or iPhone, choose **Settings → Backups → Export project ZIP**.
+
+### Schedule ZIP backups on desktop
+
+1. Open the project in Lode 1.6.0 or later and go to **Settings → Backups → Project ZIP backups**.
+2. Leave **Include attachments** checked for a backup of the project’s saved files, or uncheck it for Markdown only. Select **Choose backup folder…** and pick a folder on a separate drive or mounted network share to protect against disk loss. The first backup starts immediately.
+3. Set **Back up** to **Daily** or **Weekly** and choose how many verified copies to keep (2–99). The defaults are daily and seven copies. Use **Back up now** to make an extra ZIP or **Pause schedule** to stop automatic runs. Changing destinations leaves copies at the old destination in place.
 
 Lode runs backups while the desktop app is running, including in the tray. After a missed schedule it makes one catch-up ZIP with the current date and time. The Backups page shows the last verified copy, missed runs, and destination errors. A failed run keeps the previous copies; reconnect the destination and let Lode retry, or choose **Back up now**.
 
-To recover, choose **Restore from ZIP** in Backups, or preview a ZIP from **Browse verified ZIPs**. Review its paths and choose **Restore to a new folder**. You can do this on a fresh installation without opening the original project. On Android and iPhone, use **Projects** to export a ZIP manually or choose **Import ZIP** to preview and restore one into a new local project. Mobile imports accept ZIP files up to 512 MiB before unpacking.
+### Restore a project from ZIP
+
+1. On desktop, open **Settings → Backups → Restore from ZIP…** and pick the archive. For a scheduled backup, you can also choose **Browse verified ZIPs → Preview ZIP**. You can restore on a fresh installation without opening the original project.
+2. Review the paths, enter a new folder name, choose **Restore to a new folder…**, and pick its parent folder. Then choose **Open restored folder** and check a note and an attachment.
+
+On Android or iPhone, use **Projects → Import ZIP** instead. Select the archive, review the preview, enter a new folder name, and choose **Restore to a new folder**. Mobile imports accept ZIP files up to 512 MiB before unpacking.
+
+### What the ZIP contains
+
+Full ZIPs contain saved notes, local attachments, and any `.lode` project settings, including files Git has never committed. They exclude Git history and some system and temporary files. Use **Download the current cloud copy** in Lode Sync for attachments stored only in the cloud. Project ZIPs are ordinary, unencrypted ZIPs. The archive limits are 1 GiB unpacked and 20,000 files and folders.
+
+Markdown-only backups contain `.md` files and leave out linked images, PDFs, `.lode`, and other non-Markdown files. Changing **Include attachments** applies to future ZIPs, including **Back up now**. Both kinds share the same copy limit.
 
 ## Copy project backups off-device with rclone
 

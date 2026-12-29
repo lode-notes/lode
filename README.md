@@ -2,7 +2,7 @@
 
 Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and iPhone. It uses Tauri 2 and Rust for native integration, with Svelte 5, TypeScript, and CodeMirror 6 for the interface and editor. A project is a folder of UTF-8 Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode](https://lodenotes.com/download/)** · [Documentation](https://docs.lodenotes.com/) · [Plugins](#plugins) · [Features](#features) · [Get help](#get-help)
+**[Download Lode](https://lodenotes.com/download/)** · [ZIP backup and restore](#back-up-your-markdown-project-as-a-zip) · [Documentation](https://docs.lodenotes.com/) · [Plugins](#plugins) · [Features](#features) · [Get help](#get-help)
 
 ![Lode in Graphite Dark showing a Live Preview note with colored text, a table, a small-caps citation in a footnote, and a nested heading outline](docs/readme/workspace.webp)
 
@@ -14,6 +14,14 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and
 
 [Write your first note](docs/site/src/content/docs/start/quick-start.md) · [Open an Obsidian vault](docs/site/src/content/docs/start/obsidian.md)
 
+## Back up your Markdown project as a ZIP
+
+- **Export once:** Open your project. On desktop, press **Ctrl+K** (**⌘K** on Mac), run **Export project archive**, and save the `.zip` outside the project folder. On Android or iPhone, use **Settings → Backups → Export project ZIP**.
+- **Schedule backups on desktop (Lode 1.6+):** Open **Settings → Backups → Project ZIP backups → Choose backup folder…**. The first ZIP starts immediately. By default, Lode backs up daily while it’s running and keeps seven verified copies. Leave **Include attachments** on to keep local images, PDFs, and other files, or turn it off for Markdown-only backups.
+- **Restore a ZIP:** On desktop, choose **Settings → Backups → Restore from ZIP…**. Preview the contents and choose **Restore to a new folder…**. On mobile, open **Projects → Import ZIP**.
+
+ZIP backups are free and work offline without an account. Use **Export settings** separately to save your app profile. [Backup and restore guide](docs/site/src/content/docs/notes/file-recovery.md#back-up-a-project-as-dated-zips)
+
 ## Get help
 
 For common questions about using Lode, try Copilot Chat from this repository on GitHub. Sign in and open the Copilot icon at the top of the repository page. 
@@ -22,7 +30,7 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 You can also browse the [Lode documentation](https://docs.lodenotes.com/).
 
-## In development since v1.5.1
+## New in Lode v1.6.0
 
 - **Markdown editing.** Edit highlighted code and preview TeX equations in Live Preview, export Mermaid diagrams, use formatting shortcuts, and copy or paste Markdown table ranges.
 - **Search and navigation.** Search across local projects on desktop, keep live searches in tabs, reuse named queries, and review find-and-replace with regex and path filters.
@@ -30,7 +38,9 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/).
 - **Files and attachments.** Preview Word, PDF, and text files outside a project, organize folders with manual sorting and `lode.ignore`, and find large files in Attachment Gallery.
 - **Local backups.** Schedule desktop project ZIPs, restore to a new folder, and keep selected preferences in a portable `.lode` file.
 
-[All core changes since v1.5.1](docs/site/src/content/docs/start/in-development.md) · [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md) · [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md)
+[v1.6.0 downloads](https://github.com/lode-notes/lode/releases/tag/v1.6.0) · [All v1.6.0 core changes](docs/site/src/content/docs/start/in-development.md) · [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md)
+
+**Unreleased:** More of Lode appears in your chosen interface language, including project ZIP backups, editor and file controls, and messages from search, mobile ZIP import, and Project Terminal. [Translation changes since v1.6.0](docs/site/src/content/docs/start/whats-new.md#unreleased-interface-translations)
 
 ## Plugins
 
@@ -48,7 +58,7 @@ Current packages declare Plugin API v15 and list their capabilities in `manifest
 - **Vim editing and community themes.** Use mode-specific mappings and optional system clipboard integration. Browse color themes and approve full-interface themes separately. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing) · [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md)
 - **Local MCP sharing.** Connect an approved desktop client to a selected folder through Lode AI. Start with read-only search and citations, then optionally review drafts and edits before they are applied. [Local MCP sharing](docs/site/src/content/docs/settings/plugins.md#connect-external-mcp-tools)
 
-See the [release notes](docs/site/src/content/docs/start/whats-new.md) for workspace changes and Linux packaging.
+See the [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md#lode-v151) for workspace changes and Linux packaging.
 
 ## Features
 
@@ -87,12 +97,13 @@ See the [release notes](docs/site/src/content/docs/start/whats-new.md) for works
 - **Files and media.** Drop or paste files into the project, embed images and supported audio or video, and record audio where the WebView supports it. Browse a note’s linked attachments and create files from `Templates/Attachments`. Preview saved values in Excel `.xlsx` worksheets offline. [Attachment handling](docs/site/src/content/docs/notes/attachments.md)
 - **PDF and OCR.** Read PDFs with bundled PDF.js, link to pages or highlighted text and regions, and convert PDFs to Markdown. Scanned documents can use downloadable Tesseract.js language packs or an installed Tesseract executable on desktop. [PDF import and OCR](docs/site/src/content/docs/import-export/pdf-and-ocr.md)
 - **Clipboard and browser capture.** Clean Paste converts rich text and spreadsheet cells to Markdown, with a preview in Paste Lab. The Firefox and Chrome extension clips articles, selections, links, and highlights into Markdown with configurable templates and optional images. [Paste guide](docs/site/src/content/docs/import-export/paste.md) · [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper)
-- **Native export.** Export rendered HTML, print or save to PDF where supported, or present a note as slides. Export the project as a ZIP and transfer app preferences separately as JSON. [Print and export](docs/site/src/content/docs/import-export/export.md) · [Project and settings backups](docs/site/src/content/docs/start/projects.md#back-up-notes-and-preferences-separately)
+- **Native export.** Export rendered HTML, print or save to PDF where supported, or present a note as slides. [Print and export](docs/site/src/content/docs/import-export/export.md)
 
 ### Workspace, recovery, and sync
 
 - **Workspaces.** Save open tabs, editor modes, pane layout, and per-pane Files and Outline sidebars. Customize themes, CSS snippets, typography, project icons, toolbars, keyboard shortcuts, and Vim-style editing. Bind named commands to saved searches, templates, workspaces, and plugin actions. [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md) · [Keyboard shortcuts](docs/site/src/content/docs/settings/keyboard-shortcuts.md)
 - **Local recovery.** Restore drafts, deleted files, and scheduled note snapshots. Compare notes and revisions side by side, review conflicts from external edits, and recover files from Lode Trash. [File Recovery](docs/site/src/content/docs/notes/file-recovery.md)
+- **Project ZIP backups.** Export a local project, schedule dated backups on desktop, or restore to a separate folder. [ZIP backup and restore](#back-up-your-markdown-project-as-a-zip)
 - **Lode Sync.** The optional paid service encrypts names, paths, and contents before upload. Windows and Linux sync selected notes and attachments two ways. Android queues offline Markdown creates, edits, renames, and deletions, preserves overlapping edits as recovered copies, and fetches attachments on demand. Version history, cloud ZIP export, and daily recovery copies are available. [Lode Sync guide](docs/site/src/content/docs/settings/sync.md)
 
 ### Downloadable official features
@@ -110,7 +121,7 @@ Install published packages in **Settings → Official plugins**. See the [plugin
 - **IronCalc Spreadsheets** edits XLSX, CSV, and TSV offline on desktop. **Excalidraw** creates and embeds drawings, opens Obsidian drawing notes, and exports PNGs. [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets) · [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw)
 - **Lode AI** previews note context, drafts Markdown, and lets you review proposed edits using a local Ollama or LM Studio server or a hosted provider. **Zotero Citations** autocompletes citation keys and exports Markdown or CSL JSON bibliographies. [Lode AI](docs/site/src/content/docs/settings/plugins.md#use-lode-ai) · [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero)
 - **Code Block Navigation** adds offline Vim motions, text objects, a code outline, and folding for supported Markdown code fences on compatible desktop development builds. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing)
-- **Linked Glossaries** looks up definitions from Markdown notes. The upcoming **Lode Writing Tools** update to Spell Check includes completions, snippets, and pronunciation. **Auto-scroll Reading** has a teleprompter mode, and **Recipe Cards** scales ingredients. [Writing Tools](docs/site/src/content/docs/settings/plugins.md#use-lode-writing-tools) · [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
+- **Linked Glossaries** looks up definitions from Markdown notes. **Lode Writing Tools** replaces Spell Check and includes completions, snippets, and pronunciation. **Auto-scroll Reading** has a teleprompter mode, and **Recipe Cards** scales ingredients. [Writing Tools](docs/site/src/content/docs/settings/plugins.md#use-lode-writing-tools) · [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
 - See the [full official plugin directory](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for Project Terminal, Meeting Notes, Runbooks, Project Review, Ebook Reader, Document Preview, and more.
 
 | Tasks and Planning | Flashcard Review |
@@ -122,8 +133,7 @@ Install published packages in **Settings → Official plugins**. See the [plugin
 | Platform | Availability |
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2. |
-| Linux x86-64 (beta) | AppImage, Debian/Ubuntu `.deb`, and Flatpak when listed. Fedora RPM and Nix packages are configured for upcoming builds. |
-| Linux ARM64 (beta) | Upcoming build targets include AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix. |
+| Linux x86-64 and ARM64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix flake. |
 | Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
 | macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
 | iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |
@@ -135,7 +145,7 @@ See the [install guide](https://docs.lodenotes.com/start/install/) for setup and
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.5.1 https://github.com/lode-notes/lode.git
+git clone --branch v1.6.0 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev

@@ -1,11 +1,11 @@
 ---
-title: What’s new in Lode since v1.5.1
-description: See what’s new in Lode’s offline Markdown editor since v1.5.1, including cross-project search, document previews, and scheduled ZIP backups.
+title: Lode v1.6.0 core changes
+description: See what Lode v1.6.0 adds to the offline Markdown editor, including cross-project search, document previews, and scheduled ZIP backups.
 sidebar:
-  label: In development
+  label: v1.6.0 core changes
 ---
 
-These changes landed after the v1.5.1 release. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for what’s in your download, read the [v1.5.1 release notes](whats-new.md), or see the [official plugin updates](plugin-updates.md).
+These changes shipped in [Lode v1.6.0](https://github.com/lode-notes/lode/releases/tag/v1.6.0). See the [release history and unreleased changes](whats-new.md) or the [official plugin updates](plugin-updates.md).
 
 ## Markdown editing and reading
 

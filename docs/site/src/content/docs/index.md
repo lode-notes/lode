@@ -1,6 +1,6 @@
 ---
 title: Lode Markdown editor documentation
-description: Help for Lode, an offline desktop Markdown editor. Link notes, search attachments, or open an existing Obsidian vault.
+description: Learn to use Lode’s offline Markdown editor. Open an Obsidian vault, search local notes and attachments, and back up projects as ZIP files.
 ---
 
 Lode opens folders of Markdown notes and attachments. Editing, linking, and search work offline without an account. These guides cover current development. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for features in your installed version.
@@ -10,8 +10,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 - [Install Lode](start/install.md)
 - [Write your first note in Lode](start/quick-start.md)
 - [Open an existing Obsidian vault](start/obsidian.md)
-- [What’s new in v1.5.1](start/whats-new.md)
-- [Changes since v1.5.1 in development](start/in-development.md)
+- [Lode release notes and unreleased changes](start/whats-new.md)
 
 ## Common tasks
 
@@ -25,6 +24,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Convert a document to Markdown | [PDF import](import-export/pdf-and-ocr.md) or [rich text paste](import-export/paste.md) |
 | Share a note or publish a site | [Print and export](import-export/export.md) or [Project Publish](import-export/publish.md) |
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |
+| Export, schedule, or restore a project ZIP | [Project ZIP backups](notes/file-recovery.md#back-up-a-project-as-dated-zips) |
 | Change the interface language or pause network activity | [Language and network controls](settings/general.md#interface-language) |
 | Find a setting or change a key binding | [General settings](settings/general.md) or [Keyboard shortcuts](settings/keyboard-shortcuts.md) |
 | Enable a bundled or downloadable plugin | [Official and community plugins](settings/plugins.md) |

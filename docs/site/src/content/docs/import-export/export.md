@@ -19,7 +19,7 @@ In the Files sidebar, turn on **Select files**, select Markdown notes, and choos
 
 On Android, PDF export opens the system print dialog. Select a printer or **Save as PDF**. On iPhone, use **Export note as HTML**.
 
-For a ZIP of the open project, run **Export project archive** in the installed app. [Back up projects and preferences](../start/projects.md#back-up-notes-and-preferences-separately)
+For a ZIP of the open project, run **Export project archive** on desktop. On mobile, use **Settings → Backups → Export project ZIP**. [Export, schedule, and restore project ZIPs](../notes/file-recovery.md#back-up-a-project-as-dated-zips)
 
 ## Save a Mermaid diagram
 
