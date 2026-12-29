@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-image-search"
+description = "Enables the community_image_search command without any pre-configured scope."
+commands.allow = ["community_image_search"]
+
+[[permission]]
+identifier = "deny-community-image-search"
+description = "Denies the community_image_search command without any pre-configured scope."
+commands.deny = ["community_image_search"]

@@ -198,6 +198,7 @@ export class TrustedPlugins {
     const officialProjectPublish = plugin.official && owner === 'lode-tools.project-publish';
     const officialVisualWorkspace = plugin.official && owner === 'lode-tools.visual-workspace';
     const officialEbookReader = plugin.official && owner === 'lode-tools.ebook-reader';
+    const officialImages = plugin.official && owner === 'lode-tools.image-grids';
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
     const dispose = (fn: PluginCleanup) => {
@@ -803,8 +804,19 @@ export class TrustedPlugins {
           return new Uint8Array(bytes);
         },
       } : undefined;
-      const api: TrustedPluginContextV15 & { mishkal?: typeof mishkal; espeak?: typeof espeak } = desktop
-        ? { ...shared, ...desktop, mishkal, espeak, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
+      const imageSearch = desktop && officialImages && grants.includes('attachments:read') ? {
+        t,
+        async recognize(image: string, prompt: string, job: AbortSignal) {
+          check();
+          job.throwIfAborted();
+          const result = await invoke<string>('community_image_search', { token, image, prompt });
+          check();
+          job.throwIfAborted();
+          return result;
+        },
+      } : undefined;
+      const api: TrustedPluginContextV15 & { mishkal?: typeof mishkal; espeak?: typeof espeak; imageSearch?: typeof imageSearch } = desktop
+        ? { ...shared, ...desktop, mishkal, espeak, imageSearch, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };
       Object.defineProperty(api, 'settings', { get: values, enumerable: true });
       const event = `lode:trusted-plugin:${token}`;
@@ -834,7 +846,7 @@ export class TrustedPlugins {
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
         project: desktop || platformGrants.length ? project : null, grants: platformGrants,
-        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialEbookReader || officialWritingTools) ? grants : undefined });
+        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialEbookReader || officialWritingTools || officialImages) ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {

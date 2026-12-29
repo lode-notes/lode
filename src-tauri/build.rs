@@ -122,6 +122,7 @@ fn main() {
                 "community_native_export",
                 "community_mishkal",
                 "community_espeak",
+                "community_image_search",
                 "community_calibre_books",
                 "community_calibre_epub",
                 "community_native_git",

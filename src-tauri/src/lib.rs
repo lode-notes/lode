@@ -401,6 +401,8 @@ pub fn run() {
             #[cfg(desktop)]
             community::espeak::community_espeak,
             #[cfg(desktop)]
+            community::image_search::community_image_search,
+            #[cfg(desktop)]
             community::calibre::community_calibre_books,
             #[cfg(desktop)]
             community::calibre::community_calibre_epub,

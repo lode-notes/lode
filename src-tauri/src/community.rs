@@ -9,6 +9,8 @@ mod dependencies;
 #[cfg(desktop)]
 pub(crate) mod espeak;
 #[cfg(desktop)]
+pub(crate) mod image_search;
+#[cfg(desktop)]
 pub(crate) mod mishkal;
 #[cfg(desktop)]
 pub(crate) mod mounts;

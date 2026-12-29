@@ -71,6 +71,7 @@
     "allow-community-native-export",
     "allow-community-mishkal",
     "allow-community-espeak",
+    "allow-community-image-search",
     "allow-community-calibre-books",
     "allow-community-calibre-epub",
     "allow-community-native-git",

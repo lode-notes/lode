@@ -482,7 +482,7 @@ fn answer(provider: Provider, response: &Value) -> Result<String> {
     }
 }
 
-fn client(local: bool, timeout: Duration) -> Result<reqwest::Client> {
+pub(super) fn client(local: bool, timeout: Duration) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -532,7 +532,7 @@ async fn send(provider: Provider, url: Url, body: Value, key: Option<String>) ->
     answer(provider, &read_json(response).await?)
 }
 
-async fn read_json(response: reqwest::Response) -> Result<Value> {
+pub(super) async fn read_json(response: reqwest::Response) -> Result<Value> {
     read_json_with_limit(response, 512 * 1024, "The model response was too large.").await
 }
 
