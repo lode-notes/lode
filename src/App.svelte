@@ -9906,7 +9906,7 @@
     paneNumber={showPaneTabBars ? index + 1 : undefined}
     emptyLabel={showPaneTabBars ? t('No open tabs') : model.vault?.name ?? t('Workspace')}
     focused={showPaneTabBars && index === focusedPane}
-    onnew={!desktop || model.vault ? () => { focusedPane = index; void openPalette('new-tab'); } : undefined}
+    onpickfile={!desktop || model.vault ? () => { focusedPane = index; void openPalette('new-tab'); } : undefined}
     onopen={(path) => openFileTab(path, index)}
     onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
     oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}

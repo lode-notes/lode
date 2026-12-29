@@ -198,6 +198,12 @@ test('tab bar and empty pane actions open notes in their own pane', { timeout: 6
   const second = page.getByRole('region', { name: 'Note pane 2' });
   const input = page.getByRole('combobox', { name: 'Search the command palette' });
   const tab = (container, name) => container.getByRole('tab', { name, exact: true, selected: true });
+  const openFile = async (container) => {
+    const trigger = container.getByRole('button', { name: 'Open files and tab actions', exact: true });
+    await trigger.click();
+    await container.getByRole('group', { name: 'Tab actions', exact: true }).getByRole('button', { name: 'Open file', exact: true }).click();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  };
   const choose = async (title) => {
     await input.fill(title);
     await page.getByRole('option').filter({ hasText: title }).first().click();
@@ -206,7 +212,8 @@ test('tab bar and empty pane actions open notes in their own pane', { timeout: 6
   await tab(header, 'Start here').waitFor();
   const initialTab = await tab(header, 'Start here').boundingBox();
   assert.ok(initialTab.width >= 140 && initialTab.height >= 36, JSON.stringify(initialTab));
-  await header.getByRole('button', { name: 'New tab', exact: true }).click();
+  assert.equal(await header.getByRole('button', { name: 'New tab', exact: true }).count(), 0);
+  await openFile(header);
   await choose('Wiki links');
   await tab(header, 'Wiki links').waitFor();
 
@@ -226,7 +233,7 @@ test('tab bar and empty pane actions open notes in their own pane', { timeout: 6
   await choose('Daily notes');
   await tab(second, 'Daily notes').waitFor();
 
-  await first.getByRole('button', { name: 'New tab', exact: true }).click();
+  await openFile(first);
   await choose('Paste to Markdown');
   await tab(first, 'Paste to Markdown').waitFor();
   await tab(second, 'Daily notes').waitFor();
