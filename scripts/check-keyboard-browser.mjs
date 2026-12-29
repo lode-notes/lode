@@ -452,11 +452,23 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     assert.equal(await content(), 'Before `` `name` ``');
 
     await reset('Before ');
-    await paste({ 'text/plain': 'Name,Count\nExample,4' });
+    const tableMarkdown = '| Name | Count |\n| --- | --- |\n| Example | 4 |';
+    assert.equal(await paste({ 'text/plain': 'Name,Count\nExample,4' }), `Before \n\n${tableMarkdown}\n`);
     await option('Markdown table').waitFor();
     await editor.press('Escape');
     await menu.waitFor({ state: 'hidden' });
-    assert.equal(await content(), 'Before Name,Count\nExample,4');
+
+    for (const formats of [
+      { 'text/plain': 'Name\tCount\r\nExample\t4', 'text/html': '<pre>Name\tCount\nExample\t4</pre>' },
+      { 'text/plain': tableMarkdown },
+      { 'text/html': '<table><tr><th>Name</th><th>Count</th></tr><tr><td>Example</td><td>4</td></tr></table>' },
+    ]) {
+      await reset('Before ');
+      assert.equal(await paste(formats), `Before \n\n${tableMarkdown}\n`);
+    }
+    await reset('Before ');
+    const prose = 'Yes, that works.\nNo, thank you.';
+    assert.equal(await paste({ 'text/plain': prose }), `Before ${prose}`);
 
     await paste({ 'text/plain': 'Words' });
     await option('Quote').waitFor();
@@ -1274,6 +1286,16 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     assert.equal(await preview.isVisible(), false);
     assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'One', 'Two', 'Three']);
     assert.equal(await table.getByRole('columnheader').count(), 6);
+
+    await source.nth(3).click();
+    await source.nth(0).click({ modifiers: ['Shift'] });
+    assert.equal(await selected.count(), 4);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.locator('.cm-content').getByText('After the table', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ControlOrMeta+v');
+    await table.nth(1).locator('strong').getByText('Alpha', { exact: true }).waitFor();
+    assert.deepEqual(await cellText(table.nth(1).getByRole('columnheader')), ['Alpha | tag', '', '"quoted"', 'Omega']);
   } finally {
     await browser?.close();
     await server.close();

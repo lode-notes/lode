@@ -61,9 +61,13 @@ function tableCell(text: string) {
     .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }
 
-export function markdownClipboardRows([header, ...body]: string[][]) {
+export function markdownClipboardRows(rows: string[][]) {
+  return markdownTableFromCells(rows.map((row) => row.map(tableCell)));
+}
+
+export function markdownTableFromCells([header, ...body]: string[][]) {
   const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
-  return [line(header.map(tableCell)), line(header.map(() => '---')), ...body.map((row) => line(row.map(tableCell)))].join('\n');
+  return [line(header), line(header.map(() => '---')), ...body.map(line)].join('\n');
 }
 
 function tableWidth(rows: string[][] | undefined) {
@@ -73,14 +77,14 @@ function tableWidth(rows: string[][] | undefined) {
 
 export function clipboardTextTable(input: string, explicit = false) {
   const hasTabs = input.includes('\t');
-  if (!explicit && !hasTabs) return;
   const text = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if ((!text.trim() && !hasTabs) || (!explicit && !text.includes('\n'))) return;
-  let rows = delimitedRows(text, '\t');
+  let rows = delimitedRows(text, hasTabs || explicit ? '\t' : ',');
   if (!explicit) {
-    // One line, tab indentation, and Markdown source are too ambiguous to reinterpret.
-    if (!rows || rows.length < 2 || rows[0].length < 2 || !rows[0][0].trim() ||
+    // Leave single lines, indented text, Markdown source, and comma-separated prose alone.
+    if (!rows || rows.length < 2 || tableWidth(rows) < 2 || !rows[0][0].trim() ||
         rows.some(([first]) => /^(?:[ \t]|(?:[-*+]|\d+[.)]|#{1,6})[ \t]|>|`{3,}|~{3,})/.test(first)) ||
+        (!hasTabs && rows.some((row) => row.some((cell) => /^[ \t]/.test(cell)))) ||
         !rows.some((row) => row.at(-1)?.trim())) return;
   } else if (tableWidth(rows) < 2) {
     const csv = delimitedRows(text, ',');

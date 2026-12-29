@@ -63,7 +63,7 @@
   import type { AttachmentInput } from '../lib/attachments';
   import { characterCount } from '../lib/backup-settings';
   import type { PaletteEntry } from '../lib/commands';
-  import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, readTableCells, transferClipboard } from '../lib/paste';
+  import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
   import type { ClipboardChoice, ClipboardContent, ClipboardFormats, PasteMode } from '../lib/paste';
   import { preferredPasteFormat } from '../lib/paste-formats';
   import { pasteOptionsMenu } from '../lib/paste-options';
@@ -964,7 +964,7 @@
   function pasteLiveTable(view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number, range?: TableCellRange) {
     if (event.defaultPrevented || !canPaste(view) || !event.clipboardData) return;
     const contents = transferClipboard(event.clipboardData);
-    const grid = readTableCells(event.clipboardData) ?? clipboardTableGrid(contents) ??
+    const grid = clipboardTableGrid(contents) ??
       (range && readClipboardTableRow(contents.text));
     if (!grid) {
       if (!range || !contents.text) return;
@@ -1891,7 +1891,7 @@
             if (readonly || fileChangePending) return true;
             if (!clipboard) return false;
             const contents = transferClipboard(clipboard);
-            if (!contents.html && !contents.text && !contents.files.length) return false;
+            if (!contents.html && !contents.text && !contents.files.length && !contents.cells) return false;
             event.preventDefault();
             void paste(view, 'smart', contents).catch(oncommanderror);
             return true;

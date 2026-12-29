@@ -7,7 +7,7 @@ import { attachmentInput, attachmentMediaType, transferAttachments } from './att
 import type { AttachmentInput } from './attachments';
 import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
 import { escapeTablePipes, readClipboardGrid } from './markdown-tables';
-import { clipboardTextTable, clipboardUrl, fencedClipboardText, pasteLink, quotedClipboardText } from './paste-text';
+import { clipboardTextTable, clipboardUrl, fencedClipboardText, markdownTableFromCells, pasteLink, quotedClipboardText } from './paste-text';
 import { clipboardJson, clipboardLink, textPasteChoices, urlPasteChoices } from './paste-formats';
 import type { PasteKind } from './paste-formats';
 import type { MarkdownFormatOptions } from './markdown-format-options';
@@ -17,6 +17,7 @@ export interface ClipboardContent {
   html: string;
   text: string;
   files: AttachmentInput[];
+  cells?: string[][];
 }
 
 export type ClipboardChoice = { id: string; label: string; advanced?: boolean } & (
@@ -57,7 +58,7 @@ export function transferClipboard(clipboard: DataTransfer): ClipboardContent {
       .filter((line) => line && !line.startsWith('#'));
     if (urls.length === 1) text = clipboardUrl(urls[0]) ?? '';
   }
-  return { html: clipboard.getData('text/html'), text, files: transferAttachments(clipboard, true) };
+  return { html: clipboard.getData('text/html'), text, files: transferAttachments(clipboard, true), cells: readTableCells(clipboard) };
 }
 
 export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> {
@@ -132,7 +133,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
   }
 }
 
-export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, text }: ClipboardContent, selection: string): PreparedPaste | undefined {
+export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, text, cells }: ClipboardContent, selection: string): PreparedPaste | undefined {
   if (mode === 'plain') return { data: { source: 'text', markdown: text } };
   if (mode === 'html') {
     const choice = htmlPasteChoice(html || clipboardHtmlSource(text));
@@ -144,6 +145,9 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
     const markdown = (mode === 'code-block' ? fencedClipboardText : quotedClipboardText)(text);
     return { data: { source: 'text', markdown }, block: true };
   }
+  if (cells && (mode === 'table' || cells.length > 1 || cells[0].length > 1)) {
+    return { data: { source: 'text', markdown: markdownTableFromCells(cells) }, block: true, preferText: true };
+  }
   if (mode === 'table') {
     const table = convertClipboard(html || clipboardHtmlSource(text), '', true);
     if (table.markdown) return { data: table, block: true };
@@ -152,22 +156,25 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
     return;
   }
 
-  const data = convertClipboard(html || clipboardHtmlSource(text), text);
+  const markup = html || clipboardHtmlSource(text);
+  const hasHtmlTable = /<table\b/i.test(markup);
+  if (!hasHtmlTable) {
+    const markdown = readClipboardGrid(text) ? text.trim() : clipboardTextTable(text);
+    if (markdown) return { data: { source: 'text', markdown }, block: true, preferText: true };
+  }
+  const data = convertClipboard(markup, text);
   const url = clipboardUrl(text);
-  if (url && !/<table\b/i.test(html) && !(data.source === 'html' && isStandaloneImage(data.markdown))) {
+  if (url && !hasHtmlTable && !(data.source === 'html' && isStandaloneImage(data.markdown))) {
     return { data: { source: 'text', markdown: selection.trim() ? pasteLink(url, selection) : text }, preferText: true };
   }
-  if (data.source === 'text') {
-    const markdown = clipboardTextTable(text);
-    if (markdown) return { data: { source: 'text', markdown }, block: true, preferText: true };
-    if (clipboardJson(text)) {
-      return { data: { source: 'text', markdown: fencedClipboardText(text.trim(), 'json') }, block: true, preferText: true };
-    }
+  if (data.source === 'text' && clipboardJson(text)) {
+    return { data: { source: 'text', markdown: fencedClipboardText(text.trim(), 'json') }, block: true, preferText: true };
   }
   return { data };
 }
 
-export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = false) {
+export function clipboardTableGrid({ html, text, cells }: ClipboardContent, explicit = false) {
+  if (cells) return cells;
   html ||= clipboardHtmlSource(text);
   if (/<table\b/i.test(html)) {
     const grid = readClipboardGrid(convertClipboard(html, '', true).markdown);
@@ -175,8 +182,7 @@ export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = 
   }
   const markdown = readClipboardGrid(text);
   if (markdown) return markdown;
-  if (!explicit && !text.includes('\t')) return;
-  const delimited = clipboardTextTable(text, true);
+  const delimited = clipboardTextTable(text, explicit || text.includes('\t'));
   return delimited ? readClipboardGrid(delimited) : undefined;
 }
 
@@ -190,7 +196,7 @@ export function writeTableCells(clipboard: DataTransfer, cells: string[][]) {
   clipboard.setData(tableCellsType, JSON.stringify(cells));
 }
 
-export function readTableCells(clipboard: DataTransfer): string[][] | undefined {
+function readTableCells(clipboard: DataTransfer): string[][] | undefined {
   const data = clipboard.getData(tableCellsType);
   if (!data) return;
   try {
@@ -275,7 +281,8 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
   const htmlTable = /<table\b/i.test(markup);
   const table = !htmlTable && /[\r\n]/.test(text) && /[,\t|]/.test(text) ? clipboardTableGrid({ ...clipboard, text }, true) : undefined;
   let kind: PasteKind = url ? 'URL' : json ? 'JSON' : markup.trim() ? 'rich text' : 'text';
-  if (htmlTable || (table && table.length > 1 && table[0].length > 1)) {
+  const cells = clipboard.cells;
+  if (htmlTable || (cells && (cells.length > 1 || cells[0].length > 1)) || (table && table.length > 1 && table[0].length > 1)) {
     const result = preparePaste('table', { ...clipboard, text }, '');
     if (result?.data.markdown) {
       kind = 'tables';
