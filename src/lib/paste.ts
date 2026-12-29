@@ -29,6 +29,14 @@ type PreparedPaste = { data: PasteContext; block?: boolean; preferText?: boolean
 const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
 converter.use(gfm);
 converter.remove(['style', 'script', 'iframe', 'object', 'embed', 'head']);
+converter.addRule('clipboardHeadings', {
+  filter: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+  replacement: (content, node) => {
+    const marker = '#'.repeat(Number(node.nodeName[1]));
+    // Turndown escapes leading list markers, but the heading prefix already disambiguates them.
+    return `\n\n${marker} ${content.replace(/^(\d+)\\\.(?= )/, '$1.')}\n\n`;
+  },
+});
 converter.addRule('clipboardComplexTables', {
   filter: (node) => node.nodeName === 'TABLE' && !simpleClipboardTable(node as HTMLTableElement),
   replacement: (_, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,

@@ -427,6 +427,13 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     await menu.waitFor({ state: 'hidden' });
     assert.equal(await content(), 'Before Rich text\nSecond line');
 
+    await reset('');
+    assert.equal(await paste({
+      'text/html': '<h1>15. Behavioral Interview Questions</h1><p>15. This is a paragraph.</p>',
+      'text/plain': '15. Behavioral Interview Questions\n15. This is a paragraph.',
+    }), '# 15. Behavioral Interview Questions\n\n15\\. This is a paragraph.\n');
+    await editor.press('Escape');
+
     await reset('Before ');
     await paste({ 'text/html': '<em style="font-size: 50px">Rich version</em>', 'text/plain': 'Plain version' });
     await option('Markdown from HTML').waitFor();
@@ -1881,11 +1888,13 @@ test('formatting shortcuts toggle selected Markdown without wrapping edge whites
     if ('listen' in server) await server.listen();
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const appUrl = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === appUrl.origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Word \nNext line');
     });
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(appUrl.href);
     const choose = async (name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
