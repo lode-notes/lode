@@ -2,7 +2,19 @@
 
 Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and iPhone. It uses Tauri 2 and Rust for native integration, with Svelte 5, TypeScript, and CodeMirror 6 for the interface and editor. A project is a folder of UTF-8 Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode](https://lodenotes.com/download/)** · [ZIP backup and restore](#back-up-your-markdown-project-as-a-zip) · [Documentation](https://docs.lodenotes.com/) · [Plugins](#plugins) · [Features](#features) · [Get help](#get-help)
+**[Download Lode](https://lodenotes.com/download/)** · **[Documentation](https://docs.lodenotes.com/)** · [Ask AI](#get-help) · [Features](#features) · [Plugins](#plugins) · [Release notes](https://github.com/lode-notes/lode/releases)
+
+## Get help
+
+**Browse the docs:** [Quick start](https://docs.lodenotes.com/start/quick-start/) · [Open an Obsidian vault](https://docs.lodenotes.com/start/obsidian/) · [More guides and search](https://docs.lodenotes.com/)
+
+**Ask an AI assistant:** Replace the bracketed text and paste this into your assistant. If it already has access to this repository, you can point it to the [Markdown docs](docs/site/src/content/docs/) instead.
+
+```text
+Use the official Lode documentation at https://docs.lodenotes.com/ to answer:
+[Your question, plus your platform and Lode version if relevant]
+Link to the pages you used. If the docs don't answer the question, say so.
+```
 
 ![Lode in Graphite Dark showing a Live Preview note with colored text, a table, a small-caps citation in a footnote, and a nested heading outline](docs/readme/workspace.webp)
 
@@ -12,36 +24,6 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and
 2. Create a note in **Files**. Type `[[Another note]]` to link to an existing note or create it.
 3. Open **Project Search** to find text across notes and attachments.
 
-[Write your first note](docs/site/src/content/docs/start/quick-start.md) · [Open an Obsidian vault](docs/site/src/content/docs/start/obsidian.md)
-
-## Back up your Markdown project as a ZIP
-
-- **Export once:** Open your project. On desktop, press **Ctrl+K** (**⌘K** on Mac), run **Export project archive**, and save the `.zip` outside the project folder. On Android or iPhone, use **Settings → Backups → Export project ZIP**.
-- **Schedule backups on desktop (Lode 1.6+):** Open **Settings → Backups → Project ZIP backups → Choose backup folder…**. The first ZIP starts immediately. By default, Lode backs up daily while it’s running and keeps seven verified copies. Leave **Include attachments** on to keep local images, PDFs, and other files, or turn it off for Markdown-only backups.
-- **Restore a ZIP:** On desktop, choose **Settings → Backups → Restore from ZIP…**. Preview the contents and choose **Restore to a new folder…**. On mobile, open **Projects → Import ZIP**.
-
-ZIP backups are free and work offline without an account. Use **Export settings** separately to save your app profile. [Backup and restore guide](docs/site/src/content/docs/notes/file-recovery.md#back-up-a-project-as-dated-zips)
-
-## Get help
-
-For common questions about using Lode, try Copilot Chat from this repository on GitHub. Sign in and open the Copilot icon at the top of the repository page. 
-
-> How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
-
-You can also browse the [Lode documentation](https://docs.lodenotes.com/).
-
-## New in Lode v1.6.0
-
-- **Markdown editing.** Edit highlighted code and preview TeX equations in Live Preview, export Mermaid diagrams, use formatting shortcuts, and copy or paste Markdown table ranges.
-- **Search and navigation.** Search across local projects on desktop, keep live searches in tabs, reuse named queries, and review find-and-replace with regex and path filters.
-- **Writing and capture.** Remember folds, focus on a sentence or paragraph, read notes in sliding panels or feeds, and pin Quick Capture above other apps on desktop.
-- **Files and attachments.** Preview Word, PDF, and text files outside a project, organize folders with manual sorting and `lode.ignore`, and find large files in Attachment Gallery.
-- **Local backups.** Schedule desktop project ZIPs, restore to a new folder, and keep selected preferences in a portable `.lode` file.
-
-[v1.6.0 downloads](https://github.com/lode-notes/lode/releases/tag/v1.6.0) · [All v1.6.0 core changes](docs/site/src/content/docs/start/in-development.md) · [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md)
-
-**Unreleased:** More of Lode appears in your chosen interface language, including project ZIP backups, editor and file controls, and messages from search, mobile ZIP import, and Project Terminal. [Translation changes since v1.6.0](docs/site/src/content/docs/start/whats-new.md#unreleased-interface-translations)
-
 ## Plugins
 
 - [Official plugins repository](https://github.com/lode-notes/official-plugins) contains the source and release catalogs for Lode-maintained packages. Install them from **Settings → Official plugins**. New official releases appear in the Lode 1.6.0+ catalog; older builds keep their compatible listings.
@@ -49,16 +31,6 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/).
 - [Build a plugin](https://docs.lodenotes.com/settings/build-a-plugin/) walks through creating, testing, packaging, and publishing a plugin with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platform requirements or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
 
 Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Enable plugins per project and approve the grants they use. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Mobile packages must explicitly opt in to mobile support.
-
-## New in v1.5.1
-
-- **Offline mode and remote media controls.** Pause Lode’s network activity while continuing to edit and search local Markdown. External media embeds are opt-in. [Network settings](docs/site/src/content/docs/settings/general.md#offline-mode-and-remote-media)
-- **Multilingual interface.** Choose from English, Arabic with a right-to-left layout, and 18 other interface languages. Windows setup can set the initial language for a fresh profile. [Interface language](docs/site/src/content/docs/settings/general.md#interface-language)
-- **Markdown note creation.** New folders can start with a matching folder note. Set default YAML properties, add frontmatter to a blank note, or save a new template from the note picker. [Templates and journals](docs/site/src/content/docs/notes/templates-and-journal.md)
-- **Vim editing and community themes.** Use mode-specific mappings and optional system clipboard integration. Browse color themes and approve full-interface themes separately. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing) · [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md)
-- **Local MCP sharing.** Connect an approved desktop client to a selected folder through Lode AI. Start with read-only search and citations, then optionally review drafts and edits before they are applied. [Local MCP sharing](docs/site/src/content/docs/settings/plugins.md#connect-external-mcp-tools)
-
-See the [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md#lode-v151) for workspace changes and Linux packaging.
 
 ## Features
 
@@ -102,8 +74,7 @@ See the [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md#lod
 ### Workspace, recovery, and sync
 
 - **Workspaces.** Save open tabs, editor modes, pane layout, and per-pane Files and Outline sidebars. Customize themes, CSS snippets, typography, project icons, toolbars, keyboard shortcuts, and Vim-style editing. Bind named commands to saved searches, templates, workspaces, and plugin actions. [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md) · [Keyboard shortcuts](docs/site/src/content/docs/settings/keyboard-shortcuts.md)
-- **Local recovery.** Restore drafts, deleted files, and scheduled note snapshots. Compare notes and revisions side by side, review conflicts from external edits, and recover files from Lode Trash. [File Recovery](docs/site/src/content/docs/notes/file-recovery.md)
-- **Project ZIP backups.** Export a local project, schedule dated backups on desktop, or restore to a separate folder. [ZIP backup and restore](#back-up-your-markdown-project-as-a-zip)
+- **Local recovery.** Restore drafts, deleted files, and scheduled note snapshots. Compare notes and revisions side by side, review conflicts from external edits, and recover files from Lode Trash. [File Recovery](docs/site/src/content/docs/notes/file-recovery.md) · [Project ZIP backups](docs/site/src/content/docs/notes/file-recovery.md#back-up-a-project-as-dated-zips)
 - **Lode Sync.** The optional paid service encrypts names, paths, and contents before upload. Windows and Linux sync selected notes and attachments two ways. Android queues offline Markdown creates, edits, renames, and deletions, preserves overlapping edits as recovered copies, and fetches attachments on demand. Version history, cloud ZIP export, and daily recovery copies are available. [Lode Sync guide](docs/site/src/content/docs/settings/sync.md)
 
 ### Downloadable official features
