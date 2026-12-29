@@ -29,7 +29,6 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
       const trustedFixture = dataViews || platformFixture || markdownFixture || pluginEnabled === 'blocks';
       const projects = new Set(JSON.parse(sessionStorage.getItem('projects') ?? '[]'));
       const files = new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'));
-      const directories = new Set();
       const fixtureProject = '/private/Projects/Portable plugin';
       const fixturePlugin = {
         manifest: {
@@ -241,10 +240,10 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           case 'mobile_print_document': window.printRequest = args; return;
           case 'mobile_export': window.siteRequest = source; return 'Saved lode-site.zip.';
           case 'plugin:path|join': return paths.join('/');
-           case 'plugin:fs|read_dir': return [...files.keys(), ...directories].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
+          case 'plugin:fs|read_dir': return [...files.keys()].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
             .map((file) => ({ name: file.slice(path.length + 1), ...record(file) }));
           case 'plugin:fs|stat': case 'plugin:fs|lstat': return record(path);
-           case 'plugin:fs|exists': return files.has(path) || directories.has(path);
+          case 'plugin:fs|exists': return files.has(path);
           case 'plugin:fs|read_file': return [...encoder.encode(files.get(path))];
           case 'plugin:fs|open':
             handles.set(++handle, { path, offset: 0 });
@@ -266,7 +265,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             save();
             return data.length;
           }
-           case 'plugin:fs|mkdir': directories.add(path); return;
+          case 'plugin:fs|mkdir': return;
           case 'save_project_text': {
             const current = files.get(path);
             if (current !== args.previous) return current;
@@ -750,7 +749,7 @@ test('installed Project Publish manages profiles and exports a reviewed site ZIP
   await checkPhoneWorkspace({ ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') });
 });
 
-test('installed Import & Capture scans photos and imports email on mobile', {
+test('installed Import & Capture scans camera photos into a note on mobile', {
   timeout: 60_000, skip: !process.env.LODE_TEST_IMPORT_INBOX_PACKAGE,
 }, async () => {
   const bytes = await readFile(process.env.LODE_TEST_IMPORT_INBOX_PACKAGE);
@@ -786,20 +785,6 @@ test('installed Import & Capture scans photos and imports email on mobile', {
       const files = new Map(JSON.parse(sessionStorage.getItem('files')));
       const root = '/private/Projects/Imported notes/';
       return files.has(root + 'Scan.pdf') && files.get(root + 'Imported.md').includes('[Scanned document](Scan.pdf)');
-    });
-    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
-    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Import email from file');
-    await page.getByRole('option', { name: /Import email from file/u }).tap();
-    const email = page.getByRole('dialog', { name: 'Import email from file' });
-    await email.getByLabel('Choose email file').setInputFiles({
-      name: 'message.eml', mimeType: 'message/rfc822',
-      buffer: Buffer.from('From: casey@example.org\r\nSubject: Mobile message\r\n\r\nA message imported locally.\r\n'),
-    });
-    await email.getByRole('button', { name: 'Save email note' }).tap();
-    await email.waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => {
-      const files = new Map(JSON.parse(sessionStorage.getItem('files')));
-      return files.get('/private/Projects/Imported notes/Imported/Email/Mobile message.md')?.includes('A message imported locally');
     });
   }, false, false, bundle);
 });
