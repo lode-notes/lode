@@ -36,6 +36,8 @@ If the browser downloads the note without opening a save dialog, as on Safari or
 
 ## Save and search video captions
 
+Caption capture was added after Web Clipper v0.1.2. Use a newer build that includes **Captions**. Opening timestamped matches from Project Search also requires a Lode build with [the search changes after v1.5.1](../start/in-development.md#search-links-and-journals).
+
 Open the clipper on a video page. If it finds captions, choose **Captions** and select a video or track if prompted. On YouTube, try opening **Show transcript** on the video page first if **Captions** is missing. The clipper saves one Markdown note with the video title, a source link, and linked timestamps.
 
 Search for a phrase in **Project Search** and click its timestamped match to open the video in your browser. YouTube watch links and direct video files can seek to the timestamp; some other players open only the source page. Caption text stays searchable offline.

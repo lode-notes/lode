@@ -34,7 +34,7 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/).
 
 ## Plugins
 
-- [Official plugins repository](https://github.com/lode-notes/official-plugins) contains the source and release catalog for Lode-maintained packages. Install them from **Settings → Official plugins**.
+- [Official plugins repository](https://github.com/lode-notes/official-plugins) contains the source and release catalogs for Lode-maintained packages. Install them from **Settings → Official plugins**. New official releases appear in the Lode 1.6.0+ catalog; older builds keep their compatible listings.
 - [Community plugins repository](https://github.com/lode-notes/community-plugins) indexes third-party releases published in their authors’ repositories. Use **Settings → Community plugins** to browse the catalog or install a `.lode-plugin` file directly.
 - [Build a plugin](https://docs.lodenotes.com/settings/build-a-plugin/) walks through creating, testing, packaging, and publishing a plugin with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platform requirements or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
 

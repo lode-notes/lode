@@ -12,7 +12,7 @@ For editor and vault port examples, see the [Case Formatter and Title Sync sourc
 
 Use the [API v15 development guide](../templates/github-plugin/DEVELOPMENT.md) for capability requirements and examples.
 
-The official repository publishes each new manifest version merged to `main` and updates the catalog after verifying the release assets. Each plugin has its own directory and versioned tag (`<plugin>-v<version>`). See the [official release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
+The official repository publishes each new manifest version merged to `main` and updates `catalog-v1.6.json` after verifying the release assets. Lode 1.6.0 and later use that catalog; `catalog.json` preserves the listings for older builds. Each plugin has its own directory and versioned tag (`<plugin>-v<version>`). See the [official release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
 
 Community authors can [enable automatic publishing in the plugin starter](../templates/github-plugin/README.md#publish-a-plugin) and [submit the published entry for catalog review](https://github.com/lode-notes/community-plugins#submit-a-plugin). Both catalogs use the [static GitHub format](../templates/github-catalog/README.md).
 
