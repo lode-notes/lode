@@ -40,7 +40,7 @@
       <div>
         <label for="setting-animations">{t('Interface animations')}</label>
         <p id="performance-animations" class="muted setting-description">
-          {t('Animate sidebars and allow the editor caret to blink. System follows your device’s reduced-motion preference.')}
+          {t('Add subtle motion to dialogs, menus, tabs, and sidebars, and allow the editor caret to blink. System follows your device’s reduced-motion preference.')}
         </p>
       </div>
       <select id="setting-animations" value={String(settings.animations)} aria-describedby="performance-animations"

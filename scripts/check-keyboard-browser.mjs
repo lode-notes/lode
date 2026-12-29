@@ -1355,7 +1355,7 @@ test('settings expose editor preferences, built-in commands, and contextual keys
   } finally { await browser?.close(); await server.close(); }
 });
 
-test('explicit motion settings work with system reduced motion enabled', { timeout: 90000 }, async () => {
+test('interface motion defaults to On and respects saved System and Off choices', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -1368,6 +1368,8 @@ test('explicit motion settings work with system reduced motion enabled', { timeo
     const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
     const animations = page.getByRole('combobox', { name: 'Interface animations' });
     const smoothScrolling = page.getByRole('switch', { name: 'Smooth navigation scrolling' });
+    const settingsDialog = page.locator('dialog.settings-dialog[open]');
+    const noteTab = page.locator('.note-tab').first();
     const sidebar = page.getByRole('button', { name: 'Toggle project sidebar' });
     const drawer = page.locator('#dock-explorer.drawer');
     const expectDrawer = (name) => page.waitForFunction((name) => {
@@ -1375,20 +1377,38 @@ test('explicit motion settings work with system reduced motion enabled', { timeo
       return drawer && getComputedStyle(drawer).animationName === name;
     }, name);
     const scrollBehavior = () => drawer.locator('.vault-tree').evaluate((tree) => getComputedStyle(tree).scrollBehavior);
+    const animationName = (element) => element.evaluate((el) => getComputedStyle(el).animationName);
+    const tabTransition = () => noteTab.evaluate((el) => getComputedStyle(el).transitionDuration);
+    const expectContextMenu = async (name) => {
+      await noteTab.click({ button: 'right' });
+      assert.equal(await animationName(page.locator('.context-menu')), name);
+      await page.keyboard.press('Escape');
+    };
 
+    await openSettings();
+    assert.equal(await animations.inputValue(), 'true');
+    assert.equal(await animationName(settingsDialog), 'lode-surface-enter');
+    await animations.selectOption({ label: 'System' });
+    await page.reload();
+
+    await openSettings();
+    assert.equal(await animations.inputValue(), 'system');
+    assert.equal(await animationName(settingsDialog), 'none');
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+    assert.equal(await tabTransition(), '0s');
+    await expectContextMenu('none');
     await sidebar.click();
     await expectDrawer('none');
-    assert.equal(await scrollBehavior(), 'auto');
+    assert.equal(await scrollBehavior(), 'smooth');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expectDrawer('lode-drawer-enter');
+    await expectDrawer('lode-sidebar-enter');
+    assert.equal(await tabTransition(), '0.14s');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expectDrawer('none');
     await sidebar.click();
 
     await openSettings();
-    assert.equal(await animations.inputValue(), 'system');
     await animations.selectOption({ label: 'On' });
-    await smoothScrolling.check();
     await page.reload();
     await page.getByRole('textbox', { name: 'Markdown editor', exact: true }).focus();
     await page.waitForFunction(() => {
@@ -1396,15 +1416,20 @@ test('explicit motion settings work with system reduced motion enabled', { timeo
       return cursor && getComputedStyle(cursor).animationName !== 'none';
     });
     await sidebar.click();
-    await expectDrawer('lode-drawer-enter');
+    await expectDrawer('lode-sidebar-enter');
     assert.equal(await scrollBehavior(), 'smooth');
     await sidebar.click();
+    await expectContextMenu('lode-surface-enter');
 
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openSettings();
     assert.equal(await animations.locator('option:checked').textContent(), 'On');
     await animations.selectOption({ label: 'Off' });
     await smoothScrolling.uncheck();
+    await page.reload();
+    await openSettings();
+    assert.equal(await animations.inputValue(), 'false');
+    assert.equal(await animationName(settingsDialog), 'none');
     await page.getByRole('button', { name: 'Close dialog' }).click();
     await sidebar.click();
     await expectDrawer('none');

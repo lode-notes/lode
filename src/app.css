@@ -1129,13 +1129,31 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .layout-controls label span { display: flex; justify-content: space-between; gap: 4px; }
 .layout-controls output { color: var(--muted); font: .75rem/1.2 var(--mono); }
 
-:root:not([data-no-animations]) .dock-panel:not(.auto-hide) {
-  animation: lode-sidebar-enter var(--lode-drawer-duration, 120ms) ease-out;
-  --sidebar-enter-offset: -12px;
+:root:not([data-no-animations]) {
+  --lode-motion-ease: cubic-bezier(.2, .65, .3, 1);
 }
-:root:not([data-no-animations]) .dock-panel.dock-right { --sidebar-enter-offset: 12px; }
+:root:not([data-no-animations]) dialog[open][data-dialog] {
+  animation: lode-surface-enter 170ms var(--lode-motion-ease);
+}
+:root:not([data-no-animations]) :is(.context-menu, .note-tabs-menu) {
+  animation: lode-surface-enter 125ms var(--lode-motion-ease);
+}
+:root:not([data-no-animations]) .note-tab-item {
+  transition: background-color 140ms var(--lode-motion-ease);
+}
+:root:not([data-no-animations]) .note-tab {
+  transition: color 140ms var(--lode-motion-ease);
+}
+:root:not([data-no-animations]) .dock-panel:not(.auto-hide) {
+  animation: lode-sidebar-enter var(--lode-drawer-duration, 140ms) var(--lode-motion-ease);
+  --sidebar-enter-offset: -6px;
+}
+:root:not([data-no-animations]) .dock-panel.dock-right { --sidebar-enter-offset: 6px; }
 :root:not([data-no-animations]) .dock-panel.auto-hide {
-  transition: clip-path var(--lode-drawer-duration, 120ms) ease-out;
+  transition: clip-path var(--lode-drawer-duration, 140ms) var(--lode-motion-ease);
+}
+@keyframes lode-surface-enter {
+  from { opacity: .78; }
 }
 @keyframes lode-sidebar-enter {
   from { transform: translateX(var(--sidebar-enter-offset)); opacity: var(--lode-drawer-opacity, .82); }

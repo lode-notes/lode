@@ -20,7 +20,7 @@ export const performanceStorageKeys: Record<PerformanceSetting, string> = {
 
 export function normalizePerformanceSettings(settings: Partial<Record<PerformanceSetting, unknown>>): PerformanceSettings {
   return {
-    animations: typeof settings.animations === 'boolean' ? settings.animations : 'system',
+    animations: settings.animations === 'system' ? 'system' : settings.animations !== false,
     popupBlur: settings.popupBlur !== false,
     hoverPreviews: settings.hoverPreviews !== false,
     smoothScrolling: settings.smoothScrolling !== false,
@@ -32,6 +32,7 @@ export function normalizePerformanceSettings(settings: Partial<Record<Performanc
 export function loadPerformanceSettings(): PerformanceSettings {
   function read(setting: PerformanceSetting) {
     const value = localStorage.getItem(performanceStorageKeys[setting]);
+    if (setting === 'animations' && value === 'system') return value;
     return value === 'true' ? true : value === 'false' ? false : undefined;
   }
   try {
