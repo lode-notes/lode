@@ -13,7 +13,7 @@ const config = {
       pubkey,
       requireSignedVersion: true,
       endpoints: ['https://github.com/lode-notes/lode/releases/latest/download/latest.json'],
-      windows: { installMode: 'passive' },
+      windows: { installMode: 'quiet' },
     },
   },
 };
