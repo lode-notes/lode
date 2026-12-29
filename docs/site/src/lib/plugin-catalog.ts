@@ -1,6 +1,6 @@
 export const catalogSources = [
-  { id: 'official', name: 'Official', repo: 'lode-notes/official-plugins' },
-  { id: 'community', name: 'Community', repo: 'lode-notes/community-plugins' },
+  { id: 'official', name: 'Official', repo: 'lode-notes/official-plugins', file: 'catalog-v1.6.json' },
+  { id: 'community', name: 'Community', repo: 'lode-notes/community-plugins', file: 'catalog.json' },
 ] as const;
 
 type Plugin = {

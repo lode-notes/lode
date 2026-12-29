@@ -5,7 +5,7 @@ sidebar:
   label: Plugin updates
 ---
 
-These changes are in the official plugin source. For released packages, check **Settings → Official plugins → Refresh catalog** or the [plugin catalog](../plugins.mdx). A newer package may also need a newer Lode build. Versions below refer to the plugin, not the app.
+These changes are in the official plugin source. New official releases require [Lode 1.6.0 or later](install.md#update-lode). Once you upgrade, **Settings → Official plugins** automatically uses the new catalog. Older builds keep their compatible listings. Versions below refer to the plugin, not the app.
 
 ## Updates that replace standalone plugins
 

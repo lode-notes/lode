@@ -338,6 +338,9 @@ for (const mobile of [false, true]) {
                 return;
               }
               case 'community_catalog': {
+                if (args.repositoryName === 'lode-notes/official-plugins') {
+                  return { plugins: [], stale: false, officialUpdatesRequireLode: '1.6.0' };
+                }
                 if (args.repositoryName !== 'example/catalog') return { plugins: [], stale: false };
                 if (fixture.catalogOffline) throw new Error('Catalog is offline');
                 return { plugins: [
@@ -467,6 +470,8 @@ for (const mobile of [false, true]) {
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Official plugins', exact: true }).click();
         const official = page.getByRole('dialog', { name: 'Official plugins' });
+        await official.getByText('Newer official plugins require Lode 1.6.0 or later.').waitFor();
+        await official.getByRole('button', { name: 'Get the latest Lode' }).waitFor();
         await official.getByRole('button', { name: /^Installed/ }).click();
         await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
         await official.getByRole('button', { name: 'Settings for Lode AI' }).click();

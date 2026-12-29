@@ -546,6 +546,13 @@
     {/if}
   {/snippet}
 
+  {#if official && catalog?.officialUpdatesRequireLode}
+    <p class="setting-description">
+      {t('Newer official plugins require Lode {version} or later.', { version: catalog.officialUpdatesRequireLode })}
+      <button class="secondary" onclick={() => act(() => openUrl('https://lodenotes.com/download/'))}>{t('Get the latest Lode')}</button>
+    </p>
+  {/if}
+
   {#if selected}
     <SettingsBackButton label={backLabel} disabled={busy} onclick={backToPlugins} />
     {#key selected.id}

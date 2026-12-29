@@ -22,7 +22,7 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 ## Downloadable official plugins
 
-Open **Settings → Official plugins** and select **Refresh catalog** to see releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). These packages use Plugin API v15. Some downloads also need the app integration noted below. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
+Open **Settings → Official plugins** and select **Refresh catalog** to see releases compatible with your Lode version. For the latest official plugin updates, [upgrade to Lode 1.6.0 or later](../start/install.md#update-lode). Lode then uses the new catalog automatically. Older builds keep their compatible listings. These packages use Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project.
 
 The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Some features also need a newer Lode build or plugin package. See [official plugin updates](../start/plugin-updates.md) for changes and mergers that may not be in the catalog yet.
 

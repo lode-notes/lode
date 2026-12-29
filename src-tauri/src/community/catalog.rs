@@ -6,6 +6,9 @@ pub(crate) mod themes;
 
 const MAX_CATALOG: usize = 1024 * 1024;
 const MAX_IMAGE: usize = 1024 * 1024;
+const LEGACY_CATALOG: &str = "catalog.json";
+const UPDATED_OFFICIAL_CATALOG: &str = "catalog-v1.6.json";
+const OFFICIAL_CATALOG_MIN_LODE: &str = "1.6.0";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,6 +46,26 @@ struct Cache {
 pub struct View {
     plugins: Vec<Entry>,
     stale: bool,
+    #[serde(
+        rename = "officialUpdatesRequireLode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    official_updates_require_lode: Option<&'static str>,
+}
+
+fn official_updates_require_lode(repo: &str, app_version: &str) -> Option<&'static str> {
+    let version = app_version.split(['-', '+']).next().unwrap_or_default();
+    (repo == OFFICIAL_REPOSITORY
+        && version_parts(version) < version_parts(OFFICIAL_CATALOG_MIN_LODE))
+        .then_some(OFFICIAL_CATALOG_MIN_LODE)
+}
+
+fn catalog_filename(repo: &str, app_version: &str) -> &'static str {
+    if repo == OFFICIAL_REPOSITORY && official_updates_require_lode(repo, app_version).is_none() {
+        UPDATED_OFFICIAL_CATALOG
+    } else {
+        LEGACY_CATALOG
+    }
 }
 
 fn belongs_in_catalog(repo: &str, item: &Entry) -> bool {
@@ -126,15 +149,35 @@ impl Catalog {
 }
 
 fn cache_path(root: &Path, repo: &str) -> PathBuf {
-    root.join("catalogs")
-        .join(format!("{}.json", digest(repo.as_bytes())))
+    catalog_cache_path(root, repo, catalog_filename(repo, env!("CARGO_PKG_VERSION")))
 }
 
-fn cached(root: &Path, repo: &str) -> Option<Cache> {
-    let bytes = read_limited(File::open(cache_path(root, repo)).ok()?, MAX_CATALOG + 4096).ok()?;
+fn catalog_cache_path(root: &Path, repo: &str, filename: &str) -> PathBuf {
+    let key = if filename == LEGACY_CATALOG {
+        repo.to_owned()
+    } else {
+        format!("{repo}/{filename}")
+    };
+    root.join("catalogs")
+        .join(format!("{}.json", digest(key.as_bytes())))
+}
+
+fn read_cache(path: PathBuf) -> Option<Cache> {
+    let bytes = read_limited(File::open(path).ok()?, MAX_CATALOG + 4096).ok()?;
     let mut entry: Cache = serde_json::from_slice(&bytes).ok()?;
     entry.catalog.validate().ok()?;
     Some(entry)
+}
+
+fn cached(root: &Path, repo: &str) -> Option<Cache> {
+    read_cache(cache_path(root, repo)).or_else(|| {
+        if catalog_filename(repo, env!("CARGO_PKG_VERSION")) == LEGACY_CATALOG {
+            return None;
+        }
+        let mut cache = read_cache(catalog_cache_path(root, repo, LEGACY_CATALOG))?;
+        cache.etag = None;
+        Some(cache)
+    })
 }
 
 fn client() -> Result<Client> {
@@ -186,13 +229,21 @@ async fn body(mut response: Response, limit: usize) -> Result<Vec<u8>> {
 
 async fn refresh(root: &Path, repo: &str, previous: Option<&Cache>) -> Result<Option<Cache>> {
     let client = client()?;
-    let mut request = client.get(format!(
-        "https://raw.githubusercontent.com/{repo}/refs/heads/main/catalog.json"
-    ));
+    let base = format!("https://raw.githubusercontent.com/{repo}/refs/heads/main");
+    let filename = catalog_filename(repo, env!("CARGO_PKG_VERSION"));
+    let mut request = client.get(format!("{base}/{filename}"));
     if let Some(etag) = previous.and_then(|cache| cache.etag.as_deref()) {
         request = request.header(header::IF_NONE_MATCH, etag);
     }
-    let response = request.send().await.map_err(error)?;
+    let mut response = request.send().await.map_err(error)?;
+    let fell_back = filename != LEGACY_CATALOG && response.status() == StatusCode::NOT_FOUND;
+    if fell_back {
+        response = client
+            .get(format!("{base}/{LEGACY_CATALOG}"))
+            .send()
+            .await
+            .map_err(error)?;
+    }
     if response.status() == StatusCode::NOT_MODIFIED && previous.is_some() {
         return Ok(None);
     }
@@ -201,7 +252,7 @@ async fn refresh(root: &Path, repo: &str, previous: Option<&Cache>) -> Result<Op
         .headers()
         .get(header::ETAG)
         .and_then(|value| value.to_str().ok())
-        .filter(|value| value.len() <= 256)
+        .filter(|value| !fell_back && value.len() <= 256)
         .map(str::to_owned);
     let bytes = body(response, MAX_CATALOG).await?;
     let mut catalog: Catalog = serde_json::from_slice(&bytes).map_err(error)?;
@@ -236,6 +287,7 @@ pub async fn community_catalog(app: AppHandle, repository_name: String) -> Resul
         plugins, blocked, ..
     } = cache.catalog;
     Ok(View {
+        official_updates_require_lode: official_updates_require_lode(&repo, env!("CARGO_PKG_VERSION")),
         plugins: {
             let mut items = plugins
                 .into_iter()
@@ -352,6 +404,30 @@ async fn download_package(item: &Entry) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn official_catalog_switches_at_lode_1_6_without_changing_community_catalogs() {
+        assert_eq!(
+            catalog_filename(OFFICIAL_REPOSITORY, "1.5.1"),
+            LEGACY_CATALOG
+        );
+        assert_eq!(
+            official_updates_require_lode(OFFICIAL_REPOSITORY, "1.5.1"),
+            Some("1.6.0")
+        );
+        for version in ["1.6.0", "1.6.0-beta.1", "1.10.0", "2.0.0"] {
+            assert_eq!(
+                catalog_filename(OFFICIAL_REPOSITORY, version),
+                UPDATED_OFFICIAL_CATALOG
+            );
+            assert_eq!(official_updates_require_lode(OFFICIAL_REPOSITORY, version), None);
+            assert_eq!(catalog_filename("maker/catalog", version), LEGACY_CATALOG);
+        }
+        assert_ne!(
+            catalog_cache_path(Path::new("profile"), OFFICIAL_REPOSITORY, LEGACY_CATALOG),
+            catalog_cache_path(Path::new("profile"), OFFICIAL_REPOSITORY, UPDATED_OFFICIAL_CATALOG),
+        );
+    }
 
     #[test]
     fn catalog_pins_a_github_asset_and_can_block_a_cached_release() {

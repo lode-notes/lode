@@ -28,8 +28,8 @@ const builtIn = [
     <p data-no-match role="status" hidden>No plugins match your search.</p>
   </section>
 
-  {catalogSources.map(({ id, name, repo }) => (
-    <section data-group data-catalog={repo} aria-labelledby={`${id}-plugins`}>
+  {catalogSources.map(({ id, name, repo, file }) => (
+    <section data-group data-catalog={repo} data-catalog-file={file} aria-labelledby={`${id}-plugins`}>
       <h2 id={`${id}-plugins`}>{name} plugins</h2>
       <p class="catalog-source">
         <a href={`https://github.com/${repo}`}>{name} plugins on GitHub</a>
@@ -78,8 +78,13 @@ const builtIn = [
     status.textContent = 'Loading releases…';
 
     try {
-      const url = `https://raw.githubusercontent.com/${group.dataset.catalog}/refs/heads/main/catalog.json`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const base = `https://raw.githubusercontent.com/${group.dataset.catalog}/refs/heads/main`;
+      const file = group.dataset.catalogFile;
+      const signal = AbortSignal.timeout(8000);
+      let response = await fetch(`${base}/${file}`, { signal });
+      if (response.status === 404 && file !== 'catalog.json') {
+        response = await fetch(`${base}/catalog.json`, { signal });
+      }
       if (!response.ok) throw new Error('Could not load catalog');
       const plugins = latestPlugins(await response.json());
       if (!plugins.length) {

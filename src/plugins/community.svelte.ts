@@ -43,7 +43,7 @@ export interface CatalogPlugin {
 }
 
 interface Settings { enabled: boolean; safeMode: boolean; defaultRepository: string | null; officialRepository: string }
-interface Catalog { plugins: CatalogPlugin[]; stale: boolean }
+interface Catalog { plugins: CatalogPlugin[]; stale: boolean; officialUpdatesRequireLode?: string }
 type HostArgs<T> = T extends (...args: infer Args) => unknown ? Args : never;
 type ExtensionGroup = 'files' | 'transfers' | 'process' | 'network' | 'workspace' | 'plugins' | 'bases' | 'graph' | 'jobs';
 type ExtensionRequest = {
