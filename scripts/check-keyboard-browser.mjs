@@ -466,6 +466,21 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
       await reset('Before ');
       assert.equal(await paste(formats), `Before \n\n${tableMarkdown}\n`);
     }
+
+    const linkedRow = `| See [Guide \\| FAQ](${url}) | File\\_name |`;
+    for (const formats of [
+      { 'text/plain': `Name\tDetail\nSee [Guide | FAQ](${url})\tFile_name` },
+      { 'text/plain': `| Name | Detail |\n| --- | --- |\n${linkedRow}` },
+    ]) {
+      await reset('Before ');
+      assert.equal(await paste(formats), `Before \n\n| Name | Detail |\n| --- | --- |\n${linkedRow}\n`);
+    }
+    await reset('Before ');
+    assert.equal(await paste({
+      'text/plain': 'Name\tDetail\nSee Guide | FAQ\tFile name',
+      'text/html': `<table><tr><th>Name</th><th>Detail</th></tr><tr><td>See <a href="${url}">Guide | FAQ</a></td><td>File name</td></tr></table>`,
+    }), `Before \n\n| Name | Detail |\n| --- | --- |\n| See [Guide \\| FAQ](${url}) | File name |\n`);
+
     await reset('Before ');
     const prose = 'Yes, that works.\nNo, thank you.';
     assert.equal(await paste({ 'text/plain': prose }), `Before ${prose}`);

@@ -1,3 +1,6 @@
+import { Lexer } from 'marked';
+import { escapeTablePipes } from './markdown-tables';
+
 export function clipboardUrl(text: string) {
   const url = text.trim();
   if (!/^https?:\/\/[^\s<>\u0000-\u001f\u007f\\]+$/i.test(url)) return;
@@ -56,13 +59,23 @@ export function delimitedRows(text: string, delimiter: string) {
   return rows;
 }
 
-function tableCell(text: string) {
-  return text.trim().replace(/[&<>\\]/g, (character) => `&#${character.charCodeAt(0)};`)
+function escapeCellText(text: string) {
+  return text.replace(/[&<>\\]/g, (character) => `&#${character.charCodeAt(0)};`)
     .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }
 
 export function markdownClipboardRows(rows: string[][]) {
-  return markdownTableFromCells(rows.map((row) => row.map(tableCell)));
+  return markdownTableFromCells(rows.map((row) => row.map((cell) => escapeCellText(cell.trim()))));
+}
+
+function delimitedTableCell(text: string) {
+  const cell = text.trim();
+  if (!cell.includes('](')) return escapeCellText(cell);
+  // Preserve explicit web links; keep the rest of the delimited cell literal.
+  return Lexer.lexInline(cell).map((token) =>
+    token.type === 'link' && token.raw.startsWith('[') && !token.raw.includes('\n') && clipboardUrl(token.href)
+      ? escapeTablePipes(token.raw)
+      : escapeCellText(token.raw)).join('');
 }
 
 export function markdownTableFromCells([header, ...body]: string[][]) {
@@ -92,5 +105,5 @@ export function clipboardTextTable(input: string, explicit = false) {
     else if (!rows && !text.includes('\t')) rows = text.replace(/\n$/, '').split('\n').map((line) => [line]);
   }
   if (!rows || !tableWidth(rows)) return;
-  return markdownClipboardRows(rows);
+  return markdownTableFromCells(rows.map((row) => row.map(delimitedTableCell)));
 }
