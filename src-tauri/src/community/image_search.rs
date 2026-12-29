@@ -60,12 +60,38 @@ pub async fn community_image_search(
         return Err("server-rejected".into());
     }
     official_session(&window, &token, PLUGIN)?;
+    let regions = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "text": { "type": "string" },
+                "bbox_2d": { "anyOf": [
+                    { "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 },
+                    { "type": "null" }
+                ] }
+            },
+            "required": ["text", "bbox_2d"],
+            "additionalProperties": false
+        }
+    });
     let request = json!({
         "model": MODEL,
         "stream": false,
         "temperature": 0,
         "max_tokens": 4096,
-        "response_format": { "type": "json_object" },
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "image_regions",
+                "schema": {
+                    "type": "object",
+                    "properties": { "regions": regions },
+                    "required": ["regions"],
+                    "additionalProperties": false
+                }
+            }
+        },
         "messages": [{ "role": "user", "content": [
             { "type": "image_url", "image_url": { "url": image } },
             { "type": "text", "text": prompt }
