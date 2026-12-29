@@ -942,6 +942,18 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 
 dialog:where(:not(.guided-tour)) { width: min(535px, calc(100vw - 36px)); max-height: 80vh; padding: 0 0 14px; margin: max(38px, 12vh) auto auto; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-menu-radius); overflow: auto; box-shadow: var(--lode-menu-shadow); }
 dialog:where(:not(.guided-tour))::backdrop { background: var(--popup-scrim); backdrop-filter: var(--popup-blur); }
+@media screen {
+  /* Preserve the modal placement and scrim while the print surface needs to be accessible. */
+  dialog[data-dialog='export'] { position: fixed; inset: 0; z-index: 101; }
+  #app:has(> dialog[data-dialog='export'][open]:not(:modal))::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: var(--popup-scrim);
+    backdrop-filter: var(--popup-blur);
+  }
+}
 dialog.confirmation-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog.confirmation-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 dialog.recovery-dialog { width: min(820px, calc(100vw - 36px)); }

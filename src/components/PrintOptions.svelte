@@ -14,7 +14,7 @@
     separate: boolean;
   } = $props();
 
-  let showingPreview = $state(false);
+  let showingPreview = $state(true);
   let preview = $state.raw<{ markup: string; stylesheet: string }>();
   let previewHost = $state<HTMLDivElement>();
   let previewError = $state('');
@@ -97,14 +97,16 @@
   onclick={() => showingPreview = !showingPreview}>{showingPreview ? t('Hide preview') : t('Preview document')}</button>
 {#if showingPreview}
   {#if separate}<p class="muted">{t('Previewing {title}, the first PDF in the batch.', { title: sources[0].title })}</p>{/if}
-  {#if preview}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (make the scrollable preview keyboard accessible) -->
-    <div class="print-preview" role="region" aria-label={t('Document preview · {title}', { title })} tabindex="0" bind:this={previewHost}></div>
-  {:else if previewError}
-    <p class="modal-error" role="alert">{previewError}</p>
-  {:else}
-    <p class="muted" role="status">{t('Preparing preview…')}</p>
-  {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (make the scrollable preview keyboard accessible) -->
+  <div class="print-preview" role="region" aria-label={t('Document preview · {title}', { title })} tabindex="0">
+    {#if preview}
+      <div bind:this={previewHost}></div>
+    {:else if previewError}
+      <p class="modal-error preview-message" role="alert">{previewError}</p>
+    {:else}
+      <p class="muted preview-message" role="status">{t('Preparing preview…')}</p>
+    {/if}
+  </div>
 {/if}
 
 <style>
@@ -114,5 +116,7 @@
   .print-fields { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .print-fields label { display: grid; gap: 4px; }
   .margins { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .print-preview { max-height: min(45vh, 380px); overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: #edf1ed; }
+  .print-preview { height: min(40vh, 380px); min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
+  .print-preview:has(> div) { background: #edf1ed; }
+  .preview-message { padding: 12px; }
 </style>

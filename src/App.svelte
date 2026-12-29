@@ -3409,6 +3409,7 @@
     const settings = directSource ? undefined : { ...printSettings };
     const layout = directSource ? 'note' : exportLayout;
     if (settings && layout === 'note' && (action === 'print' || action === 'pdf') && printSettingsError(settings)) return;
+    const focused = document.activeElement;
     exportBusy = true;
     modalError = '';
     exportStatus = '';
@@ -3447,14 +3448,21 @@
         await Promise.all([...printSurface?.querySelectorAll('img') ?? []].map((image) => image.decode().catch(() => undefined)));
         // A modal dialog makes the print surface inert, which removes its headings from the tagged PDF.
         if (currentModal === 'export' && dialog.matches(':modal')) {
-          const focused = document.activeElement;
+          const scrollTop = dialog.scrollTop;
           dialog.close();
           dialog.show();
+          dialog.scrollTop = scrollTop;
           restorePrintDialog = () => {
             if (currentModal !== 'export' || !dialog.open) return;
+            const scrollTop = dialog.scrollTop;
             dialog.close();
             dialog.showModal();
-            if (focused instanceof HTMLElement && dialog.contains(focused)) focused.focus();
+            dialog.scrollTop = scrollTop;
+            void tick().then(() => {
+              if (!exportBusy && dialog.matches(':modal') && focused instanceof HTMLElement && dialog.contains(focused)) {
+                focused.focus({ preventScroll: true });
+              }
+            });
           };
         }
         if (!nativePdf) { window.print(); break; }
@@ -8937,7 +8945,7 @@
         run: () => exportCurrentNote('html'), keywords: 'save standalone web page' },
       { id: 'export-pdf', title: t("Export note as PDF"), detail: activePath || t('Export'), category: t("Export"), icon: Printer,
         unavailable: mobileApp && !mobilePrintAvailable ? 'PDF printing is unavailable on this device.' : undefined,
-        run: () => exportCurrentNote('pdf'), keywords: 'save print document' },
+        run: () => mobileApp ? exportCurrentNote('pdf') : openExport(), keywords: 'save print document' },
     );
     addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
       id: 'word-lookup', title: t("Open lookup panel"), detail: t("Dictionary & Thesaurus"), category: t("Official plugins"), icon: BookOpen,
@@ -11232,7 +11240,7 @@
           {#if !exportGroup || !exportSeparately}
             <button class="primary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('print')}><Printer size={15} /> {t("Print")}</button>
           {/if}
-          <button class="secondary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('pdf')}>{windowsDesktop ? exportGroup && exportSeparately ? 'Save PDFs to folder…' : 'Save as PDF' : 'Print to PDF'}</button>
+          <button class="secondary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('pdf')}>{windowsDesktop ? exportGroup && exportSeparately ? t('Save PDFs to folder…') : t('Save as PDF') : t('Print to PDF')}</button>
         {/if}
         {#if !exportGroup}<button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>{t("Export HTML")}</button>{/if}
       </div>

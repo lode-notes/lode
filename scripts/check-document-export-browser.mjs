@@ -23,9 +23,10 @@ test('print settings affect the PDF and combined notes preserve links and bookma
     });
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Command palette', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Print and export');
-    await page.getByRole('option', { name: /Print and export/ }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Export note as PDF');
+    await page.getByRole('option', { name: /Export note as PDF/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Print and export' });
+    await dialog.getByRole('region', { name: /Document preview/ }).getByRole('heading', { name: 'Export preview test' }).waitFor();
     await dialog.getByText('Page settings', { exact: true }).click();
     await dialog.getByLabel('Paper size').selectOption('custom');
     await dialog.getByLabel('Width (mm)').fill('40');
@@ -36,10 +37,16 @@ test('print settings affect the PDF and combined notes preserve links and bookma
     await dialog.getByLabel('Orientation').selectOption({ label: 'Landscape' });
     await dialog.getByLabel('Top (mm)').fill('20');
     await dialog.getByLabel('Page numbers').check();
-    await dialog.getByRole('button', { name: 'Preview document' }).click();
-    await dialog.getByRole('region', { name: /Document preview/ }).getByRole('heading', { name: 'Export preview test' }).waitFor();
-    await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+    const pdfButton = dialog.getByRole('button', { name: 'Print to PDF' });
+    await pdfButton.scrollIntoViewIfNeeded();
+    const beforePrint = await dialog.evaluate((element) => ({
+      top: element.getBoundingClientRect().top, left: element.getBoundingClientRect().left, scrollTop: element.scrollTop,
+    }));
+    await pdfButton.click();
     await page.waitForFunction(() => window.lodePrintCalled);
+    assert.deepEqual(await dialog.evaluate((element) => ({
+      top: element.getBoundingClientRect().top, left: element.getBoundingClientRect().left, scrollTop: element.scrollTop,
+    })), beforePrint, 'printing preserves the export dialog position and scroll');
     const singleTask = getDocument({ data: new Uint8Array(await page.pdf({ preferCSSPageSize: true, outline: true, tagged: true })) });
     try {
       const single = await singleTask.promise;
@@ -54,8 +61,12 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       assert.deepEqual((await single.getOutline())?.map((item) => item.title), ['Export preview test']);
     } finally { await singleTask.destroy(); }
 
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await page.waitForFunction(() => document.activeElement?.matches('dialog[data-dialog="export"]:modal button:focus')
+      && document.activeElement.textContent.trim() === 'Print to PDF');
+    assert.equal(await dialog.evaluate((element) => element.scrollTop), beforePrint.scrollTop);
+
     const inline = await page.evaluate(async () => {
-      window.dispatchEvent(new Event('afterprint'));
       document.querySelector('dialog[open]')?.close();
       const { preparePrintExport } = await import('/src/lib/document-export.ts');
       const { renderMarkdownInline } = await import('/src/lib/markdown.ts');
