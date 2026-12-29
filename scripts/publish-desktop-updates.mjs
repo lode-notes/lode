@@ -5,19 +5,25 @@ import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 const { GITHUB_REPOSITORY: repo, RELEASE_TAG: tag, LODE_UPDATER_PUBLIC_KEY: pubkey } = process.env;
-const [linux, windows, portable, mac] = process.argv.slice(2);
-if (repo !== 'lode-notes/lode' || !/^v\d+\.\d+\.\d+$/.test(tag ?? '') || !pubkey || !linux || !windows || !portable || !mac) {
-  throw new Error('Expected a stable Lode release tag, the updater public key, and the four desktop artifact directories.');
+const stagingDraft = process.env.STAGE_UPDATER === 'true';
+const [linuxX64, linuxArm64, windows, portable, mac] = process.argv.slice(2);
+if (repo !== 'lode-notes/lode' || !/^v\d+\.\d+\.\d+$/.test(tag ?? '') || !pubkey ||
+    !linuxX64 || !linuxArm64 || !windows || !portable || (!stagingDraft && !mac)) {
+  throw new Error('Expected a stable Lode release tag, the updater public key, and the desktop artifact directories.');
 }
+const publicKey = Buffer.from(pubkey.trim(), 'base64').toString('utf8').trim().split(/\r?\n/)[1];
+if (!publicKey) throw new Error('Invalid LODE_UPDATER_PUBLIC_KEY.');
 const version = tag.slice(1);
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
-if (gh('api', `repos/${repo}/commits/${tag}`, '--jq', '.sha') !== head) {
+if (gh('api', `repos/${repo}/commits/refs/tags/${tag}`, '--jq', '.sha') !== head) {
   throw new Error(`The release tag ${tag} changed during the build.`);
 }
 
 const release = JSON.parse(gh('release', 'view', tag, '--repo', repo, '--json', 'assets,isDraft,isPrerelease'));
-if (release.isDraft || release.isPrerelease) throw new Error('The updater feed requires a published stable release.');
+if (release.isPrerelease || release.isDraft !== stagingDraft) {
+  throw new Error(stagingDraft ? 'Expected a stable draft release.' : 'Expected a published stable release.');
+}
 const published = new Map(release.assets.map((asset) => [asset.name, asset.digest]));
 
 async function publish(paths, requirePublished = false) {
@@ -33,15 +39,11 @@ async function publish(paths, requirePublished = false) {
   if (missing.length) gh('release', 'upload', tag, ...missing, '--repo', repo);
 }
 
-const appImage = join(linux, `Lode_${version}_amd64.AppImage`);
+const appImageX64 = join(linuxX64, `Lode_${version}_amd64.AppImage`);
+const appImageArm64 = join(linuxArm64, `Lode_${version}_aarch64.AppImage`);
 const installer = join(windows, `Lode_${version}_x64-setup.exe`);
-const macArchive = join(mac, 'Lode.app.tar.gz');
-const linuxFiles = [appImage, appImage + '.sig'];
-const desktopFiles = [
-  installer, installer + '.sig', join(portable, 'Lode-portable.exe'),
-  join(mac, `Lode_${version}_universal.dmg`), macArchive, macArchive + '.sig',
-  join(mac, 'SHA256SUMS-macos.txt'),
-];
+const linuxFiles = [appImageX64, appImageArm64].flatMap((path) => [path, path + '.sig', path + '.zsync']);
+const desktopFiles = [installer, installer + '.sig', join(portable, 'Lode-portable.exe')];
 
 async function platform(path) {
   const signature = (await readFile(path + '.sig', 'utf8')).trim();
@@ -50,8 +52,6 @@ async function platform(path) {
   if (!trustedComment?.startsWith('trusted comment: ') || !trustedComment.split('\t').includes(`version:${version}`)) {
     throw new Error(`Missing signed version ${version} for ${basename(path)}.`);
   }
-  const publicKey = Buffer.from(pubkey.trim(), 'base64').toString('utf8').trim().split(/\r?\n/)[1];
-  if (!publicKey) throw new Error('Invalid LODE_UPDATER_PUBLIC_KEY.');
   const minisig = path + '.minisig';
   await writeFile(minisig, decoded, { flag: 'wx' });
   try {
@@ -64,17 +64,23 @@ async function platform(path) {
     signature,
   };
 }
-const macUpdate = await platform(macArchive);
-const manifest = {
-  version,
-  platforms: {
-    'linux-x86_64': await platform(appImage),
-    'windows-x86_64': await platform(installer),
-    'darwin-aarch64': macUpdate,
-    'darwin-x86_64': macUpdate,
-  },
+const platforms = {
+  'linux-x86_64': await platform(appImageX64),
+  'linux-aarch64': await platform(appImageArm64),
+  'windows-x86_64': await platform(installer),
 };
-await publish(linuxFiles, true);
-await publish(desktopFiles);
-await writeFile('latest.json', JSON.stringify(manifest, null, 2) + '\n');
+if (mac) {
+  const archive = join(mac, 'Lode.app.tar.gz');
+  const macUpdate = await platform(archive);
+  platforms['darwin-aarch64'] = macUpdate;
+  platforms['darwin-x86_64'] = macUpdate;
+  desktopFiles.push(join(mac, `Lode_${version}_universal.dmg`), archive, archive + '.sig', join(mac, 'SHA256SUMS-macos.txt'));
+}
+await writeFile('latest.json', JSON.stringify({ version, platforms }, null, 2) + '\n');
+if (stagingDraft) {
+  await publish([...linuxFiles, ...desktopFiles]);
+} else {
+  await publish(linuxFiles, true);
+  await publish(desktopFiles);
+}
 await publish(['latest.json']);

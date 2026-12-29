@@ -16,6 +16,9 @@ on:
       tag:
         required: true
         type: string
+      commit:
+        required: false
+        type: string
       updater:
         required: true
         type: boolean
@@ -50,7 +53,7 @@ jobs:
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ inputs.commit || format('refs/tags/{0}', inputs.tag) }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
