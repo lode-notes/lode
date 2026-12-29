@@ -1,6 +1,6 @@
 ---
 title: Save web pages with Lode Web Clipper
-description: Install the Lode Web Clipper browser extension and save articles, selections, links, and highlights as Markdown notes in a Lode project.
+description: Save web pages and selected passages as Markdown notes, and keep PDFs and marked-up screenshots as Lode project attachments.
 sidebar:
   label: Lode Web Clipper
 ---
@@ -34,6 +34,19 @@ For a manual installation, download the ZIP for your browser from [GitHub Releas
 
 If the browser downloads the note without opening a save dialog, as on Safari or Firefox for Android, move the `.md` file into the project folder yourself. **Download .md** also lets you keep a standalone copy.
 
+## Capture full pages and multiple sections
+
+- **Full page** converts the page’s loaded content to Markdown. To omit site headers, navigation, and footers outside the main content, open **Settings → Capture and attachments** in the clipper.
+- **Pick sections** opens a toolbar on the page. Select a passage and choose **Add selection** for each part you want to keep. Choose **Done**, reopen the clipper, and choose **Clip sections** to create a draft with the passages in the order you picked them.
+- **Suggested folders** and **Suggested tags** appear in drafts as you save or export clips. Choose a suggestion to apply it. The clipper favors previous saves from the same site. You can turn suggestions off or clear their local history in **Settings → Capture and attachments**.
+
+## Save PDFs and marked-up screenshots
+
+- Open a PDF in the browser and choose **Save PDF → Load PDF from browser tab**. Allow site access when prompted. For a local file or a PDF that requires sign-in, download it in the browser first and use **Choose a PDF file**.
+- Choose **Markup screenshot** to capture the visible part of the active tab. Use the pen to mark up the screenshot, then save it as a PNG. You can change the pen color and width or undo strokes before saving.
+
+Choose an attachment folder inside your Lode project in the browser’s save dialog. Set a suggested attachment subfolder and default pen color in **Settings → Capture and attachments**. If the browser downloads the file directly, move it into your project afterward.
+
 ## Save and search video captions
 
 Caption capture was added after Web Clipper v0.1.2. Use a newer build that includes **Captions**. Opening timestamped matches from Project Search requires [Lode 1.6.0 or later](../start/in-development.md#search-links-and-journals).
@@ -48,4 +61,4 @@ Search for a phrase in **Project Search** and click its timestamped match to ope
 - **Templates:** Open **Settings → Clip templates** in the extension to customize the filename, suggested folder, YAML frontmatter, and Markdown. Use **Capture options** to override the template for a page.
 - **Highlights:** Choose **Highlight selection** to keep a quote on the current page. Use **Manage highlights** to remove or restore quotes, or allow automatic restoration on that site.
 
-Page extraction happens in the browser. Drafts, highlights, and clipper settings stay in local browser storage. See the [clipper privacy policy](https://lodenotes.com/privacy/#lode-web-clipper) for details.
+Page extraction and screenshot editing happen in the browser. Drafts, highlights, clip history, and clipper settings stay in local browser storage. See the [clipper privacy policy](https://lodenotes.com/privacy/#lode-web-clipper) for details.
