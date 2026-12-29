@@ -344,12 +344,12 @@
   const appUpdateCheckInterval = 24 * 60 * 60 * 1000;
   let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey, true));
   let autoInstallAppUpdates = $state(loadEnabledPreference(autoInstallAppUpdatesKey));
-  type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean };
+  type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean; manual: boolean };
   let appUpdaterAvailable = $state<boolean | undefined>(undefined);
   let lastAppUpdateCheck = 0;
   let checkingAppUpdates = $state(false);
   let downloadingAppUpdate = $state(false);
-  let appUpdateResult = $state<{ tag: string | null; downloaded?: boolean }>();
+  let appUpdateResult = $state<{ tag: string | null; downloaded?: boolean; manual?: boolean }>();
   let appUpdateError = $state('');
   let autoInstallFailed = false;
   const markdownLintKey = 'lode.markdown-lint.v1';
@@ -2941,7 +2941,7 @@
       appUpdateResult = appUpdaterAvailable
         ? await invoke<AppUpdateStatus>('app_update', { action: 'check' })
         : { tag: await invoke<string | null>('check_app_update') };
-      if (appUpdateResult.tag && appUpdaterAvailable && autoInstallAppUpdates) {
+      if (appUpdateResult.tag && !appUpdateResult.manual && appUpdaterAvailable && autoInstallAppUpdates) {
         checkingAppUpdates = false;
         await downloadAppUpdate(false);
       } else if (automatic && appUpdateResult.tag && autoCheckAppUpdates) {

@@ -68,6 +68,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/package-portable.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run tauri '--' signer sign --app-version $version src-tauri/target/release/Lode-portable.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path -LiteralPath "src-tauri/target/release/bundle/nsis/Lode_${version}_x64-setup.exe.sig")) {
             throw 'Missing the NSIS updater signature.'
           }
@@ -81,5 +83,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-windows-portable
-          path: src-tauri/target/release/Lode-portable.exe
+          path: |
+            src-tauri/target/release/Lode-portable.exe
+            src-tauri/target/release/Lode-portable.exe.sig
           if-no-files-found: error

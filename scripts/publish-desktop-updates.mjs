@@ -43,7 +43,8 @@ const appImageX64 = join(linuxX64, `Lode_${version}_amd64.AppImage`);
 const appImageArm64 = join(linuxArm64, `Lode_${version}_aarch64.AppImage`);
 const installer = join(windows, `Lode_${version}_x64-setup.exe`);
 const linuxFiles = [appImageX64, appImageArm64].flatMap((path) => [path, path + '.sig', path + '.zsync']);
-const desktopFiles = [installer, installer + '.sig', join(portable, 'Lode-portable.exe')];
+const portableExe = join(portable, 'Lode-portable.exe');
+const desktopFiles = [installer, installer + '.sig', portableExe, portableExe + '.sig'];
 
 async function platform(path) {
   const signature = (await readFile(path + '.sig', 'utf8')).trim();
@@ -51,6 +52,9 @@ async function platform(path) {
   const trustedComment = decoded.split(/\r?\n/)[2];
   if (!trustedComment?.startsWith('trusted comment: ') || !trustedComment.split('\t').includes(`version:${version}`)) {
     throw new Error(`Missing signed version ${version} for ${basename(path)}.`);
+  }
+  if (path === portableExe && !trustedComment.split('\t').includes('file:Lode-portable.exe')) {
+    throw new Error('The portable update signature must identify Lode-portable.exe.');
   }
   const minisig = path + '.minisig';
   await writeFile(minisig, decoded, { flag: 'wx' });
@@ -68,6 +72,7 @@ const platforms = {
   'linux-x86_64': await platform(appImageX64),
   'linux-aarch64': await platform(appImageArm64),
   'windows-x86_64': await platform(installer),
+  'windows-x86_64-portable': await platform(portableExe),
 };
 if (mac) {
   const archive = join(mac, 'Lode.app.tar.gz');

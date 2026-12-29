@@ -9,7 +9,7 @@ Open **Settings** from the tool rail or run **Open settings** from the command p
 
 Use **Search settings** at the top of the window to find a control by name. Select a result to open its page and go to the matching setting.
 
-In **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
+In **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer and standalone portable, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
 
 **Automatically check for updates** is on by default. Lode checks once a day and notifies you when an update is available. To also download updates in the background and install them quietly when you quit Lode, turn on **Automatically install updates**. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
 

@@ -10,7 +10,7 @@
     checkingAppUpdates: boolean;
     downloadingAppUpdate: boolean;
     appUpdateError: string;
-    appUpdateResult: { tag: string | null; downloaded?: boolean } | undefined;
+    appUpdateResult: { tag: string | null; downloaded?: boolean; manual?: boolean } | undefined;
     appUpdaterAvailable: boolean;
     autoInstallAppUpdates: boolean;
     autoCheckAppUpdates: boolean;
@@ -41,7 +41,7 @@
   </div>
   {#if !checkingAppUpdates && appUpdateResult?.tag}
     {@const tag = appUpdateResult.tag}
-    {#if appUpdaterAvailable}
+    {#if appUpdaterAvailable && !appUpdateResult.manual}
       <button class="primary" disabled={downloadingAppUpdate || (offline && !appUpdateResult.downloaded)} onclick={oninstall}>
         {appUpdateResult.downloaded ? t('Restart and update') : t('Download and update')}
       </button>
