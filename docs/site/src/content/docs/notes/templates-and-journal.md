@@ -95,7 +95,7 @@ To prefill new notes in `Projects/Client`, add `Templates/_defaults/Projects/Cli
 - **Open this week’s note** opens or creates the current ISO week’s note.
 - **Open journal note by date** accepts `YYYY-MM-DD`, `today`, `yesterday`, `tomorrow`, `last week`, `next week`, and inputs such as `3 days ago`, `in 2 weeks`, or `+3d`. Choose which type of journal note to open.
 - **Previous daily note**, **Next daily note**, **Previous weekly note**, and **Next weekly note** step from the journal note in the focused pane.
-- **Open journal calendar** opens daily or weekly notes by date. **Open task calendar** displays scheduled tasks and journal notes together. [Tasks and Planning](../workflows/tasks.md)
+- **Open journal calendar** opens daily or weekly notes by date. Run **Show journal calendar in sidebar** to keep it beside the active note. **Open task calendar** displays scheduled tasks and journal notes together. [Tasks and Planning](../workflows/tasks.md)
 - **Open daily note feed** reads existing notes that match your Daily Notes folder and filename pattern. It starts on the newest entry; scroll up to load older entries. Select a note title to open it for editing.
 - Weekly notes use `Weekly/YYYY-Www.md` and `Templates/Weekly.md`. In journal templates, `{{date}}` is the selected day or the Monday of the selected week. [Customize paths, filenames, and templates](../settings/plugins.md#built-in-settings)
 
@@ -119,6 +119,8 @@ Run **Append to today’s note**, **Append to this week’s note**, **Append to 
 On desktop, choose **Open in separate window** from an empty Quick Capture dialog, or run **Open Quick Capture window** from the command palette. Turn on **Always on top** to keep the capture window visible over other apps. The pin starts off each time you open a new capture window. The window shows which project will receive your capture and stays open after saving.
 
 On Android, add the **Lode Capture** home-screen widget to open Quick Capture or today’s note. On Android and iPhone, `lode://today` or `lode://daily` opens today’s journal note. Use `lode://capture?text=Call%20Sam` to prefill a draft or add `&path=Inbox%2FCalls.md` to propose a destination inside the project. In iOS Shortcuts, enable **Show in Share Sheet** for text, apply **URL Encode** to **Shortcut Input**, then pass the resulting link to **Open URLs**. Review or edit the draft in Lode, then tap **Save capture**.
+
+On Android, choose **Share → Lode** in another app to open shared text or a URL as a Quick Capture draft. Review the draft and destination before saving.
 
 To customize a Windows shortcut, append `"--to=Inbox/Meeting Notes.md" "--text=Follow up on the budget"` after `--capture` in its **Target** field. Use a project-relative Markdown path with `/` between folders. Lode creates the note and any missing folders when you save. You can edit the destination and text in the dialog before saving.
 

@@ -20,7 +20,17 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
-You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.5.1](docs/site/src/content/docs/start/whats-new.md).
+You can also browse the [Lode documentation](https://docs.lodenotes.com/).
+
+## In development since v1.5.1
+
+- **Markdown editing.** Edit highlighted code and preview TeX equations in Live Preview, export Mermaid diagrams, use formatting shortcuts, and copy or paste Markdown table ranges.
+- **Search and navigation.** Search across local projects on desktop, keep live searches in tabs, reuse named queries, and review find-and-replace with regex and path filters.
+- **Writing and capture.** Remember folds, focus on a sentence or paragraph, read notes in sliding panels or feeds, and pin Quick Capture above other apps on desktop.
+- **Files and attachments.** Preview Word, PDF, and text files outside a project, organize folders with manual sorting and `lode.ignore`, and find large files in Attachment Gallery.
+- **Local backups.** Schedule desktop project ZIPs, restore to a new folder, and keep selected preferences in a portable `.lode` file.
+
+[All core changes since v1.5.1](docs/site/src/content/docs/start/in-development.md) · [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md)
 
 ## Plugins
 
@@ -46,7 +56,7 @@ See the [release notes](docs/site/src/content/docs/start/whats-new.md) for works
 
 - **Editor views.** Switch between CodeMirror Source, Live Preview, side-by-side or stacked Split, and Reading view. Editing views autosave to the same `.md` file. Use typewriter scrolling, desktop distraction-free mode, or adjustable reading width. [Editing guide](docs/site/src/content/docs/notes/editing.md)
 - **Formatting and structure.** Use a formatting toolbar, slash commands, emoji insertion, collapsible callouts, fenced code blocks, inline and named footnotes, and a refreshable table of contents. Reorder heading sections from the outline and move, nest, or fold list branches with their children. [Markdown syntax and commands](docs/site/src/content/docs/notes/editing.md)
-- **Tables, math, and diagrams.** Edit Markdown table cells in Live Preview, preview spreadsheet pastes, sort or transpose tables, repair malformed rows, and recalculate saved `TBLFM` formulas. Render TeX math offline and Mermaid diagrams after a one-time renderer download. [Editing tables](docs/site/src/content/docs/notes/editing.md#reorder-headings-and-edit-tables) · [On-demand engines](docs/on-demand-features.md)
+- **Tables, math, and diagrams.** Edit Markdown table cells in Live Preview, sort or transpose tables, repair malformed rows, and recalculate saved `TBLFM` formulas. Render TeX math offline and Mermaid diagrams after a one-time renderer download. [Editing tables](docs/site/src/content/docs/notes/editing.md#reorder-headings-and-edit-tables) · [On-demand engines](docs/on-demand-features.md)
 - **Templates and journaling.** Set per-folder Markdown templates with fields, reuse supported Templater commands, and configure daily, weekly, monthly, and yearly notes. Quick Capture can append to a note or journal. Android also offers a home-screen widget. [Templates and Quick Capture](docs/site/src/content/docs/notes/templates-and-journal.md) · [Mobile shortcuts](docs/mobile.md#quick-capture-shortcuts)
 - **Writing tools.** Lint and format Markdown with a review step for project-wide changes. Use text transforms, line sorting and deduplication, configurable timestamps, writing statistics, and the offline WordNet dictionary and thesaurus. [Editor commands](docs/site/src/content/docs/notes/editing.md#edit-text-headings-and-tasks-from-the-palette) · [Word lookup](docs/site/src/content/docs/settings/plugins.md#look-up-definitions-and-synonyms)
 

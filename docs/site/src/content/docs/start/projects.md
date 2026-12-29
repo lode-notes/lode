@@ -27,13 +27,13 @@ Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or select
 
 ## Open a file outside a project
 
-In Lode Desktop, choose **Open file** on the toolbar or in the command palette. You can open a file without opening its folder as a project. Lode previews Markdown and common UTF-8 text formats up to 2 MiB, and JPEG, PNG, WebP, and GIF images up to 16 MiB. Choose **Open in default app** for files that Lode cannot preview. Markdown previews show the text and formatting without loading linked files or remote media.
+Choose **Open file** from the command palette to open a file without opening its folder as a project. Lode previews Markdown and common UTF-8 text formats up to 2 MiB, JPEG, PNG, WebP, and GIF images up to 16 MiB, PDF up to 100 MiB, and Word `.docx` up to 25 MiB. Standalone Markdown previews don’t load linked files or remote media.
 
-You can also use your file manager’s **Open with** for Markdown if it lists Lode, or pass a supported text or image file path to the executable, including the portable build.
+On desktop, **Open project → Open files** lets you browse or reopen a recent file. Windows also supports dropping a file from File Explorer into the picker. Use your file manager’s **Open with** for Markdown if it lists Lode, or pass a file path to the executable, including the portable build. For other file types, choose **Open in default app** when offered.
 
 Markdown files opened this way go to their own window unless they belong to an open project, in which case Lode opens a project tab. Opening the same standalone file again brings its window forward.
 
-Loose files open read-only. For text files, use **Edit original** and confirm to unlock editing, then choose **Save original** to write changes. If another app has changed the file, Lode keeps your draft and refuses to overwrite the disk version. Copy your draft before choosing **Reload from disk**. You can skip the editing confirmation for future files and restore it with **Ask before editing again**.
+Loose files open read-only. On desktop, for Markdown and supported text files, use **Edit original** and confirm to unlock editing, then choose **Save original** to write changes. If another app has changed the file, Lode keeps your draft and refuses to overwrite the disk version. Copy your draft before choosing **Reload from disk**. You can skip the editing confirmation for future files and restore it with **Ask before editing again**. On Android and iPhone, loose files stay read-only.
 
 To copy a Markdown file, choose **Import into project**, select a folder in the open project, and choose **Import copy**. If no project is open, choose **Open a project to import** first. If the destination name is taken, Lode adds a number such as `README (2).md`. The copy uses the file’s last saved text; linked files are not copied.
 
@@ -41,7 +41,7 @@ To copy a Markdown file, choose **Import into project**, select a folder in the 
 
 Create a plain UTF-8 file named `lode.ignore` at the root of your local project. Add one [Git-style pattern](https://git-scm.com/docs/gitignore#_pattern_format) per line:
 
-```gitignore
+```text
 # Skip build folders anywhere in the project
 build/
 # Skip this folder only at the root
@@ -73,6 +73,14 @@ Folder notes appear on their folder rows in **Files**. To work with the Markdown
 
 Turn on **Folder previews** in the **Files** toolbar, or right-click a folder and choose **Preview notes in folder**. The list shows the notes directly in that folder, with a short excerpt and the last modified date when available. Click a note to open it. On narrow windows, previews appear below the file tree.
 
+## Jump to a project path
+
+In **Files**, click a folder name in the address bar to reveal it in the tree. Use **Go to project path** to type a path like `/Research/Field notes.md`. Choose a match to open a file or reveal a folder. Run **Jump to sibling folder** to search folders next to the current one.
+
+## Organize bookmarks
+
+Right-click a file or folder in **Files** and choose **Bookmark file** or **Bookmark folder**. Opening a folder bookmark reveals it in Files. In **Bookmarks**, choose **New group** to make a group, then drag entries into it or use **Move…** to nest and reorder them. Removing a group keeps its contents. Use **Import…** to [bring over Obsidian note bookmarks](obsidian.md).
+
 ## Sort files by folder
 
 The **Sort files and folders** button sets the project default. Open a folder’s menu and choose **Sort this folder** to give its immediate children a different order. For example, sort a journal by **Date created (newest)** and a reference folder by **Name A–Z**. Choose **Use project sort** to restore the default for that folder. The project root has its own **Sort project root** menu.
@@ -92,6 +100,8 @@ For a move, choose a destination folder. For a pattern rename, use `{name}` for 
 ## Split or merge notes
 
 Select Markdown and run **Extract selection to a new note**, or use the scissors button on an Outline heading to extract its whole section. Choose a name and folder. Lode leaves a link in the source, updates links to moved headings, and adjusts relative attachment paths.
+
+To create several notes, select complete items from one Markdown list and run **Turn list items into linked notes**. Each selected item becomes a note, including its nested content. The original list links to the new notes. Use **Undo last project change** to reverse the extraction.
 
 Run **Merge note into another note** from the palette or Files menu. Choose a destination, select **Append** or **Prepend**, and review the result. Lode updates links, adds suffixes to conflicting incoming headings, and moves the source to **Lode Trash**. [Undo a project-wide change](../notes/file-recovery.md#undo-a-project-wide-change)
 

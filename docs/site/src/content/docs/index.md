@@ -10,7 +10,8 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 - [Install Lode](start/install.md)
 - [Write your first note in Lode](start/quick-start.md)
 - [Open an existing Obsidian vault](start/obsidian.md)
-- [What’s new since v1.4.4](start/whats-new.md)
+- [What’s new in v1.5.1](start/whats-new.md)
+- [Changes since v1.5.1 in development](start/in-development.md)
 
 ## Common tasks
 

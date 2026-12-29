@@ -52,7 +52,7 @@ export default defineConfig({
       // Local builds and previews without a public origin should not be indexed.
       head: site ? [] : [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } }],
       sidebar: [
-        { label: 'Start here', items: ['start/quick-start', 'start/install', 'start/projects', 'start/obsidian', 'start/whats-new'] },
+        { label: 'Start here', items: ['start/quick-start', 'start/install', 'start/projects', 'start/obsidian', 'start/whats-new', 'start/in-development'] },
         { label: 'Write and organize', items: [
           'notes/editing', 'notes/links', 'notes/search', 'notes/templates-and-journal',
           'notes/properties-and-bases', 'notes/attachments', 'notes/file-recovery',

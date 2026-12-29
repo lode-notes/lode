@@ -7,6 +7,8 @@ sidebar:
 
 Get the [v1.5.1 downloads](https://github.com/lode-notes/lode/releases/tag/v1.5.1) or [compare the source with v1.4.4](https://github.com/lode-notes/lode/compare/v1.4.4...v1.5.1).
 
+See [what’s in development since v1.5.1](in-development.md) for changes after this release.
+
 ## Markdown notes and workspace
 
 - **Folder notes and new notes.** New folders get a matching Markdown note by default. New notes without a template start without an inserted H1. Set default YAML fields, use **Add YAML** on a blank note, or create a reusable template from the new-note picker. [Folder notes](projects.md#folder-notes) · [New note settings](../settings/general.md#links-and-project-files)

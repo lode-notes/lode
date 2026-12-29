@@ -11,7 +11,7 @@ Turn on **Settings → Editor → Name pasted images before saving** to preview 
 
 While editing, run **Attach local file** to copy one or more selected files into the configured attachment folder. Run **Insert existing attachment** to search files already in the project and insert a relative link. Images are embedded.
 
-Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, use **Open attachment in system viewer** to open a PDF in the default viewer.
+Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, choose **Open in default app** for supported files or **Copy absolute path** to copy the full path from the file menu. Windows also offers **Open with…** to pick an app.
 
 To show externally hosted images, audio, and video embedded in Markdown, enable **Allow remote media** in [Network settings](../settings/general.md#offline-mode-and-remote-media).
 
@@ -47,6 +47,10 @@ To create a file from a template, put a reusable file such as a blank workbook o
 ## Preview a spreadsheet
 
 Open an `.xlsx` file from **Files** or a note link to browse it in a read-only grid. Use **Sheet** to switch worksheets. The built-in viewer works offline, accepts unencrypted workbooks up to 32 MiB, and shows saved values. To edit `.xlsx`, `.csv`, or `.tsv` files on desktop, install and enable [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets). Use **Save a copy** if your build lacks in-place attachment saving or if the original has changed.
+
+## Preview Word documents and edit text files
+
+Open a Word `.docx` file up to 25 MiB from **Files** or a note link for a read-only preview. Lode also previews UTF-8 text, logs, and CSV or TSV files up to 2 MiB. CSV and TSV open in a grid. On desktop, choose **Edit source** on a supported local text attachment to edit the original text, including CSV and TSV. Lode keeps your draft if another app changes the file before you save.
 
 ## Embed a local image
 
@@ -95,3 +99,9 @@ Run **Attachment inspector → Check now** to find broken embeds, byte-identical
 Choose **Run project health check** from Ctrl+K to check local Markdown and Canvas links and find byte-identical or potentially unused attachments. Open files directly from the report. For eligible duplicates, choose **Review consolidation**. For a file with no references in the scan, check how it is used and choose **Preview archive** if you want to move it to **Archive**. The unused report excludes Canvas, Bases, CSV, transcripts, and recordings with paired transcripts. [Repair broken links](links.md#repair-broken-links)
 
 Run **Consolidate duplicate attachments** to keep one copy. Review affected files first. Lode updates references and moves duplicates to **Lode Trash**. Consolidation skips Canvas, Bases, CSV, and paired recordings and transcripts. An unlinked file can still be in use elsewhere.
+
+## Inspect attachment storage
+
+Run **Attachment Gallery** from the command palette for thumbnails, or **Largest Attachments** for a list. Both views let you switch between **Grid** and **Details**, sort by size or modified date, and filter by size or date range. Open **Largest Attachments** from a folder’s context menu to scan just that folder and its subfolders.
+
+Choose **File Info** from Files, a tab menu, or an attachment result to see its containing folder, exact size, dates, and read-only status. Choose **Calculate SHA-256** if you need to compare the file with a known checksum. **Review archive** shows where an attachment would move before you apply the change.

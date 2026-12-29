@@ -7,6 +7,8 @@ sidebar:
 
 Open **Settings** from the tool rail or run **Open settings** from the command palette. Use **General** for app preferences, **Editor** for writing controls, and **Project files** for note defaults, links, folders, and attachments.
 
+Use **Search settings** at the top of the window to find a control by name. Select a result to open its page and go to the matching setting.
+
 In **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
 
 **Automatically check for updates** is on by default. Lode checks once a day and notifies you when an update is available. To also download updates in the background and install them quietly when you quit Lode, turn on **Automatically install updates**. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
@@ -30,6 +32,7 @@ Turn on **Allow remote media** to load supported HTTPS images, audio, and video 
 Open **Settings → Editor** for writing and caret preferences.
 
 - Set **Editor → Numbered list style** to choose list markers in Live Preview and Read. [Edit nested lists](../notes/editing.md#edit-nested-lists)
+- **Auto-close Markdown pairs** is on by default. Turn it off if you prefer to type closing brackets, formatting markers, and fences yourself. **Preview table pastes** is off by default. [Paste into tables](../import-export/paste.md)
 - Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
 - Choose **Editor → Configure date and time formats** to set how Lode inserts the local date, time, and timestamp. Clear a field and save to restore its default. [Date and time tokens](../notes/editing.md#edit-text-headings-and-tasks-from-the-palette)
 - Under **Editor caret**, choose a bar, block, or underline for the insert caret. **Typing mode → Overwrite** uses a block caret and replaces characters as you type. The **Insert** key toggles modes by default. **Blink caret** requires **Interface animations** to be active.
@@ -47,7 +50,9 @@ Open **Settings → Project files** for these controls.
 
 ## Performance and preferences
 
-Under **Performance**, set **Interface animations** to **System** to follow your device’s reduced-motion preference, or choose **On** or **Off** to override it. **Smooth navigation scrolling** is on by default for navigation in Reading view and sidebars.
+Under **Performance**, **Interface animations** is **On** by default. Dialogs and menus fade in, tabs blend between colors, and sidebars ease into place. Choose **System** to follow your device’s reduced-motion preference or **Off** to turn these effects off. **Smooth navigation scrolling** is a separate setting and is on by default for navigation in Reading view and sidebars.
+
+On desktop, set **General → PDF viewer** to **Lode** to read PDFs in the app, or **System default** to open them in your usual PDF app.
 
 **Dialog blur** and **Hover previews** are on by default. You can also configure graph rendering and Canvas preview acceleration. Windows has a separate **Hardware acceleration** switch that takes effect after restart. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
 

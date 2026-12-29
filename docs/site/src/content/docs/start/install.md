@@ -87,3 +87,5 @@ See [plugin platform support](../settings/plugins.md#feature-and-plugin-platform
 ## Update Lode
 
 On desktop, open **Settings → General → Updates**. Updater-enabled Windows installers, Linux AppImages, and universal macOS apps can show **Download and update**. Install the first updater-enabled release manually. On Linux, keep the AppImage in a writable folder. On macOS, run Lode from **Applications**. For other packages, update through the channel you used to install Lode or download the newer package.
+
+Turn on **Automatically install updates** to download compatible updates in the background and apply them when you quit Lode. Linux AppImage releases include a `.zsync` file for update tools that support delta downloads.

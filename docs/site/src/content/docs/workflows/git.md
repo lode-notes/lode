@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
-Install **Project Git** from **Settings → Official plugins** on desktop and enable it for your project. Allow project changes to restore note revisions, stage files, commit, and sync.
+Lode Desktop can clone a repository from the project picker with Git installed. For the changes and history views, install **Project Git** from **Settings → Official plugins** and enable it for your project. Allow project changes to restore note revisions, stage files, commit, and sync.
 
 With Git on your `PATH`, open the repository root as a project and run **Open Project Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
 

@@ -157,9 +157,13 @@ To move the selection, run **Move selection to another note** from the command p
 - Click a cell in Live Preview to edit it, and click outside it to finish. **Tab** and **Shift+Tab** move between cells. **Enter** moves down a row and leaves the table from the last row. **Shift+Enter** leaves from any row. Click the **+** below the table to add a row or column, or choose how many to remove from the bottom or right. Right-click and choose **Table actions…** to align, sort, transpose, or copy as CSV.
 - Use **Table actions…** to insert, delete, and move rows or columns. In a blank cell, you can insert the sum or average of numeric cells above it.
 - Drag across cells or click one cell and **Shift+click** another to select a range. With the keyboard, press **Escape** to leave cell text editing, then use **Shift+arrow keys** to extend the selection or **Ctrl+A** (**Cmd+A** on Mac) to select the entire table. Copy or cut with **Ctrl+C** or **Ctrl+X** (**Cmd** on Mac). Cutting clears cell contents and keeps the rows and columns.
-- Select the destination cells and paste with **Ctrl+V** (**Cmd+V** on Mac). A range that fits pastes from the top-left of the selection. If the paste extends outside the selection, review the preview before choosing **Apply paste**. You can also paste a spreadsheet range into its first destination cell or run **Paste into table…** for CSV. Blank incoming cells clear their destinations, and one undo restores the previous values.
+- Select the destination cells and paste with **Ctrl+V** (**Cmd+V** on Mac). The paste starts at the top-left of the selection. It applies directly by default. Enable **Settings → Editor → Preview table pastes** to review a paste that extends outside the selection before applying it. You can also paste a spreadsheet range into its first destination cell or use **Paste into table…** to explicitly preview CSV or Markdown table text. Blank incoming cells clear their destinations, and one undo restores the previous values.
 - Run **Repair table** from the command palette to fill missing cells, keep extra cells, or rebuild a missing or mismatched divider in a pipe-led table. Undo restores the original Markdown.
 - Write `<!-- TBLFM: @2$3=@2$1*@2$2 -->` below a table and run **Recalculate table formulas** from a cell. This multiplies columns 1 and 2 in the first data row and writes to column 3. `@1` is the header, `@I` the first data row, and `@>` the last row. Use arithmetic or `sum`, `mean`, `min`, `max`, and `count` over a range. For example, `sum(@I..@-1)` sums the data above the destination in its column. Separate assignments with `::`.
+
+## Edit fenced code
+
+In **Live Preview**, type inside a fenced code block or change its **Code language**. Both changes update the Markdown in the note. Choose **Copy code** to copy the code without its fences. Reading view also highlights supported languages and offers **Copy code**.
 
 ## Lint and format Markdown
 
@@ -173,7 +177,7 @@ The formatter remembers your rules on this device. It can standardize bullets, t
 
 Use `$x^2$` for inline math or `$$\frac{a}{b}$$` for a display equation. Math works offline. For a `mermaid` block, select **Download Mermaid** once in Lode Desktop. Later renders use the local copy.
 
-Run **Insert math block** or **Insert Mermaid block** to add delimiters or wrap a selection. Set `layout: elk` under `config` in the diagram's frontmatter to choose ELK. [Export diagrams and equations](../import-export/export.md)
+Run **Insert math block** or **Insert Mermaid block** to add delimiters or wrap a selection. In Live Preview, choose **Edit equation** to change the TeX and preview the result before saving. Set `layout: elk` under `config` in the diagram's frontmatter to choose ELK. [Export diagrams and equations](../import-export/export.md#save-a-mermaid-diagram)
 
 ````markdown
 ```mermaid
