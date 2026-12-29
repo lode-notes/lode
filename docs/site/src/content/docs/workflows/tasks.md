@@ -24,11 +24,19 @@ With Tasks and Planning 0.3.0 or later, open **Card details** on a Kanban card t
 
 Drag a card above or below another card, or use the up and down buttons. Lane order is saved per project on this device and does not change the order of checkboxes in notes.
 
+In the calendar, drag a task's **Due**, **Scheduled**, or **Starts** label to another day to change that date on the original checkbox. Drag the full card when it has only one date. In **Planner settings**, set the initial date filters, whether completed tasks are shown, and how many days Agenda displays.
+
 ## Create an inline Kanban board
 
 With Tasks and Planning 0.5.0 or later, open a note in Live Preview and run **Insert Kanban board**. Add columns and cards, move cards by dragging on desktop or using the card’s **Actions** menu, and archive completed cards. Use **Filter cards** to match card text, tags, or dates. Reading view and embeds show the board without edit controls.
 
 If you used the standalone **Kanban Boards** plugin, update Lode and enable Tasks and Planning before disabling Kanban Boards. Your existing boards and archives stay in the same Markdown notes.
+
+## Build a contact or project timeline
+
+In a Base, choose **Add view → Contact and project timeline** and pick a record from the Base results. In a related note, add `timeline_for: ["[[Projects/Website]]"]` to link it to the record. Use `date` for timeline entries, `people` for linked contacts, and `awaiting_reply: true` to flag a follow-up.
+
+The timeline looks for related notes throughout the project; the Base filters only the record picker. **Needs attention** lists pending replies and due dates within seven days, due today, or overdue. [Full example](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning#contact-and-project-timelines-in-bases).
 
 ## Edit an existing Markdown board
 

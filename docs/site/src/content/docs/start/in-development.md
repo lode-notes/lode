@@ -5,7 +5,7 @@ sidebar:
   label: In development
 ---
 
-These changes are in Lode’s development branch. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for what’s in your download, or read the [v1.5.1 release notes](whats-new.md).
+These changes are in Lode’s development branch. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for what’s in your download, read the [v1.5.1 release notes](whats-new.md), or see the [official plugin updates](plugin-updates.md).
 
 ## Markdown editing and reading
 

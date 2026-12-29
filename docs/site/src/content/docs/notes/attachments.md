@@ -48,9 +48,13 @@ To create a file from a template, put a reusable file such as a blank workbook o
 
 Open an `.xlsx` file from **Files** or a note link to browse it in a read-only grid. Use **Sheet** to switch worksheets. The built-in viewer works offline, accepts unencrypted workbooks up to 32 MiB, and shows saved values. To edit `.xlsx`, `.csv`, or `.tsv` files on desktop, install and enable [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets). Use **Save a copy** if your build lacks in-place attachment saving or if the original has changed.
 
+In IronCalc settings, choose the grid page size and whether Enter stays on the current cell or moves down or right after applying an edit.
+
 ## Preview Word documents and edit text files
 
 Open a Word `.docx` file up to 25 MiB from **Files** or a note link for a read-only preview. Lode also previews UTF-8 text, logs, and CSV or TSV files up to 2 MiB. CSV and TSV open in a grid. On desktop, choose **Edit source** on a supported local text attachment to edit the original text, including CSV and TSV. Lode keeps your draft if another app changes the file before you save.
+
+For `.rtf` on desktop, enable [Document Preview](https://github.com/lode-notes/official-plugins/tree/main/lode-document-preview). Open an RTF attachment up to 4 MiB in **Files** to see formatted text and supported embedded images. Set default zoom and page width in the plugin settings. The preview does not open external links.
 
 ## Embed a local image
 
@@ -85,6 +89,8 @@ Use the desktop [Audio Transcription plugin](../workflows/audio-transcription.md
 ## Read EPUB books
 
 On desktop, use the [Ebook Reader official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-ebook-reader) to open DRM-free EPUB files from the project tree. Filter chapter titles in **Contents** or select text and choose **Copy passage link** to cite it in a note. The reader remembers your place on this device. On compatible Lode builds, [Project Search](search.md) opens and highlights matches in book text.
+
+On a compatible desktop build, run **Ebook Reader: Calibre Library**, choose **Connect Calibre library**, and select the folder containing `metadata.db`. Filter by title, author, series, or tag, then choose **Import and read** to copy a DRM-free EPUB to `Books/Calibre`. Lode reads the Calibre library without modifying it. Any saved reading position or passage link refers to the project copy.
 
 ## Choose where attachments are saved
 

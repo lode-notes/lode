@@ -23,6 +23,14 @@ With Visual Workspace 0.2.0 or later, run **New Canvas** from the command palett
 
 Use the toolbar to add text cards, file cards, web links, or groups. Drag a card by its header, resize it from its edge, and connect cards using the side handles. Select a card or connection to edit its properties. Changes save to the `.canvas` file automatically. If the file changes outside the editor, save your draft as a new Canvas to keep both versions.
 
+### Arrange, copy, and export cards
+
+On compatible builds, use **Box select** or Ctrl-click (⌘-click on macOS) card headers. Choose an alignment, spacing, row, or grid and select **Arrange**. **Group selection** puts a frame around the cards; set a **Background image** on the group if needed. **Copy selected cards** and **Paste cards** work across boards in the same project and keep connections between copied cards.
+
+Markdown cards can show a whole note or a heading or block. **Edit note → Save note** changes the original with note-edit access. **Convert to note** creates a Markdown file beside the board and keeps the card’s layout and connections. Undo restores the text card but leaves the created note. Media cards can play supported local audio and video.
+
+Choose **Export PNG** for the full board or current viewport. **Mask text and images** leaves the shapes and connections while hiding their contents and labels. On compatible desktop builds, choose a destination in the Save dialog. On mobile, the image saves beside the board with attachment write access.
+
 ## Explore connections with the graph
 
 Run **Open project graph** for the whole project or **Open local graph map** for the current note. Select a node to see its links. **Hops** sets the local graph's depth. **Color groups** takes [Project Search queries](../notes/search.md#search-syntax-by-example).
@@ -32,6 +40,10 @@ Enable **Attachments** to see Canvas boards and their links in the graph. A note
 Approved plugins can add node colors and layouts under **Graph layout**. Plugin node colors override color groups. See the [plugin compatibility matrix](../settings/plugin-compatibility.md).
 
 The graph toolbar shows **WebGL** when the accelerated renderer is active and **Canvas 2D** when using the fallback. Lode tries WebGL by default when the device and webview support it.
+
+Enable **Unresolved links** on compatible builds to show missing note targets. Open **Display and forces** to change node size, edge thickness, arrowheads, or the force-directed layout. Bookmark the project graph, local graph, or a saved view to reopen it later.
+
+On desktop, run **Open local graph beside** to pair the current editor with a graph tab. The graph follows the note in that editor; choosing a graph node opens it in the paired editor. Right-click a graph tab to change or remove the link.
 
 ## Retrace a session
 

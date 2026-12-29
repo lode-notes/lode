@@ -25,6 +25,10 @@ Check the Markdown, metadata, filename, and destination. After a failed or cance
 
 Import preserves the original and detects byte-identical copies after a rename. It normalizes line endings in Markdown and runs Clean Paste on other converted drafts. Unsaved review edits last only for the current project session.
 
+In **Import Inbox settings**, choose **Unfinished files** to hide items already saved as notes and their duplicates, or sort the queue by file modification time.
+
+When another tool delivers Markdown to the inbox, give each record a stable frontmatter value such as `import_record: "crm:ticket-42"`. Save the first delivery. Later files with the same ID offer **Open imported note** without overwriting your edits. Keep `lode_import_record` on the saved note after a rename. [Record ID format and delivery steps](https://github.com/lode-notes/official-plugins/tree/main/lode-import-inbox#retry-safe-markdown-imports).
+
 ## Migrate note exports
 
 Run **Open Project Importer** to preview a note export and import it in batches. See [Project Importer formats and limits](https://github.com/lode-notes/official-plugins/tree/main/lode-import-inbox#project-importer).
@@ -32,3 +36,5 @@ Run **Open Project Importer** to preview a note export and import it in batches.
 ## Browse external folders
 
 On desktop, run **Browse folder beside editor**, choose an external folder, and approve read access. Pin folders for quick access, preview text and common images, or use **Import a Copy** to copy an external file into the project. To convert files arriving in Downloads or a scanner folder instead, choose **Watch external folder** in Import Inbox.
+
+External watching reads files directly in the chosen folder and leaves originals untouched. **Stop watching external folder** clears the source. Remove the grant under **Project access → Saved external folders** if you also want to revoke access. Pick external folders again after a plugin update.

@@ -21,6 +21,8 @@ In Flashcard Review 0.3.0 and later, set **Daily time budget (minutes)** to limi
 
 If you choose the wrong rating, select **Undo last rating** before closing the review dialog. It restores the previous schedule and refunds that rating’s time and daily count.
 
+In Review settings, choose **Oldest due first**, **New cards first**, or **Note order**. Turn off **Show next-review intervals on rating buttons** to rate without scheduling hints.
+
 ## Where cards and review progress live
 
 Cards and their IDs live in Markdown. Review history stays in the local app profile per project. Renaming a note preserves its schedule.

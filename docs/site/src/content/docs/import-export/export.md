@@ -49,6 +49,8 @@ Separate slides with a top-level `---` and blank lines on both sides. Run **Pres
 
 The Pandoc panel remembers your checkbox choices for each format across sessions. Lode asks you to select any reference document, template, or bibliography when you export.
 
+On newer packages, set a default format in Pandoc Export settings. Turn on **Use saved options in quick export commands** to use that format’s saved checkboxes and file prompts from the command palette.
+
 When Lode detects Pandoc on desktop, you can run commands such as **Export note as Word** and **Export note as EPUB 3** directly from the palette. Assign a key in **Settings → Keyboard shortcuts** or from the command’s palette menu. Use **Print and export** to choose a reference document.
 
 Conversion runs locally. Check image links in the exported file. To share several linked notes as a site, use [Project Publish](publish.md).
@@ -83,3 +85,7 @@ Pandoc uses the top note’s `title`, `subtitle`, `author`, and `date` propertie
 Write citations such as `[@quinn2024]` or `[@quinn2024, p. 21]` using keys from your bibliography. In **Print and export → More formats with Pandoc**, select **Format citations from a bibliography**, then choose a BibTeX (`.bib` or `.bibtex`) or CSL JSON (`.json`) file when you export. Pandoc formats the citations and inserts a bibliography using its default citation style.
 
 Citation export reads the note’s Markdown source. Lode converts its inline styles for Pandoc, including small caps and underline. Colors, highlights, and font sizes depend on the output format. This mode skips Lode’s rendering of note embeds, project images, and plugin formatting. [Pandoc citation syntax](https://pandoc.org/MANUAL.html#citations)
+
+## Convert an existing ebook
+
+With Pandoc Export 0.2.0 and a compatible desktop build, run **Convert ebook with Pandoc**. Choose the output format and select **Choose ebook…** to convert a DRM-free EPUB or FictionBook `.fb2` using the readers available in your Pandoc installation. Save the result anywhere, including inside your project. Markdown output does not extract illustrations into separate files; choose Word to package them with the text.

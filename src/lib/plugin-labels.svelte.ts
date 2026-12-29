@@ -5,9 +5,9 @@ export function localizePluginLabel(source: string, translate = true): string {
   if (!translate) return source;
   switch (source) {
     case "Daily Notes": return t("Daily Notes");
-    case "Create daily, weekly, monthly, and yearly notes with custom folders, filenames, and templates.": return t("Create daily, weekly, monthly, and yearly notes with custom folders, filenames, and templates.");
+    case "Create journal notes from templates, browse them in the calendar, or read daily notes as a feed.": return t("Create journal notes from templates, browse them in the calendar, or read daily notes as a feed.");
     case "Note Relationships": return t("Note Relationships");
-    case "Connect notes with parent, child, previous, next, and peer relationships.": return t("Connect notes with parent, child, previous, next, and peer relationships.");
+    case "Navigate and edit parent, child, previous, next, and peer links in a note relationship graph.": return t("Navigate and edit parent, child, previous, next, and peer links in a note relationship graph.");
     case "Dictionary & Thesaurus": return t("Dictionary & Thesaurus");
     case "Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.": return t("Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.");
     case "Ask about an individual note, a Markdown selection, selected notes, or local project search results. Use a local model or bring your own API key.": return t("Ask about an individual note, a Markdown selection, selected notes, or local project search results. Use a local model or bring your own API key.");

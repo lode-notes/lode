@@ -30,7 +30,7 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/).
 - **Files and attachments.** Preview Word, PDF, and text files outside a project, organize folders with manual sorting and `lode.ignore`, and find large files in Attachment Gallery.
 - **Local backups.** Schedule desktop project ZIPs, restore to a new folder, and keep selected preferences in a portable `.lode` file.
 
-[All core changes since v1.5.1](docs/site/src/content/docs/start/in-development.md) · [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md)
+[All core changes since v1.5.1](docs/site/src/content/docs/start/in-development.md) · [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md) · [v1.5.1 release notes](docs/site/src/content/docs/start/whats-new.md)
 
 ## Plugins
 
@@ -97,20 +97,21 @@ See the [release notes](docs/site/src/content/docs/start/whats-new.md) for works
 
 ### Downloadable official features
 
-Install these packages in **Settings → Official plugins**. See the [plugin guide](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for platform and integration requirements.
+Install published packages in **Settings → Official plugins**. See the [plugin guide](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for requirements and [plugin updates](docs/site/src/content/docs/start/plugin-updates.md) for features that need a newer package or app build.
 
 - **Tasks and Planning** turns Markdown checkboxes into an agenda, calendar, and Kanban with dates, priorities, recurrence, dependencies, and live task dashboards. It also edits existing Markdown Kanban boards. [Tasks and Planning](docs/site/src/content/docs/workflows/tasks.md)
 - **Flashcard Review** schedules offline spaced repetition from Markdown cards, with tag filters, daily limits, and schedule presets. [Flashcards](docs/site/src/content/docs/workflows/flashcards.md)
 - **Visual Workspace** creates, edits, and embeds JSON Canvas `.canvas` files and offers project and local note graphs with query-based color groups, saved views, and YAML property boards. [Visual Workspace](docs/site/src/content/docs/workflows/visual-workspace.md)
 - **Offline Charts** renders bar, line, and scatter charts from Markdown tables and project CSV or TSV files. **Bases Map** plots notes using coordinate properties on an offline world map. [Offline Charts](docs/site/src/content/docs/workflows/charts.md) · [Bases Map](docs/site/src/content/docs/notes/properties-and-bases.md#plot-places-on-a-map)
 - **Audio Transcription** uses Whisper on your desktop to turn recordings into searchable, timestamped WebVTT files. After the one-time model and engine download, it runs offline without uploading audio or transcripts. [Setup and package availability](docs/site/src/content/docs/workflows/audio-transcription.md)
-- **Project Importer** previews Evernote, Google Keep, Markdown, HTML, and spreadsheet imports. **Import Inbox** watches a project folder and queues conversions for review. **Reading Highlight Sync** merges KOReader JSON highlights, comments, and locations into Markdown. [Import Inbox](docs/site/src/content/docs/workflows/import-inbox.md) · [Reading Highlight Sync](docs/site/src/content/docs/workflows/reading-highlights.md)
+- **Import Inbox** queues file conversions, and **Project Importer** previews note exports and spreadsheets before import. The newer **Import & Capture** package combines these tools with a desktop folder browser. **Reading Highlight Sync** merges KOReader exports into Markdown. [Import & Capture](docs/site/src/content/docs/workflows/import-inbox.md) · [Reading Highlight Sync](docs/site/src/content/docs/workflows/reading-highlights.md)
 - **Project Publish** exports a searchable static site with backlinks, reusable profiles, and frontmatter-based exclusions. Compatible desktop builds support live browser previews. **Pandoc Export** uses an installed desktop Pandoc to assemble notes and export Word, EPUB, PowerPoint, and other formats. [Project Publish](docs/site/src/content/docs/import-export/publish.md) · [Pandoc Export](docs/site/src/content/docs/import-export/export.md#export-to-word-and-other-formats-with-pandoc)
 - **Project Git** reviews diffs and history, stages and commits offline, and resolves Markdown conflicts on compatible desktop builds with Git installed. Free scheduled backups push committed changes to a remote you choose while the project is open. [Project Git](docs/site/src/content/docs/workflows/git.md)
 - **IronCalc Spreadsheets** edits XLSX, CSV, and TSV offline on desktop. **Excalidraw** creates and embeds drawings, opens Obsidian drawing notes, and exports PNGs. [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets) · [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw)
 - **Lode AI** previews note context, drafts Markdown, and lets you review proposed edits using a local Ollama or LM Studio server or a hosted provider. **Zotero Citations** autocompletes citation keys and exports Markdown or CSL JSON bibliographies. [Lode AI](docs/site/src/content/docs/settings/plugins.md#use-lode-ai) · [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero)
 - **Code Block Navigation** adds offline Vim motions, text objects, a code outline, and folding for supported Markdown code fences on compatible desktop development builds. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing)
-- **Linked Glossaries** renders definitions from linked Markdown notes. **Spell Check** uses offline dictionaries and a personal word list. **Auto-scroll Reading** adjusts scroll speed and mirrors text for teleprompter use. **Recipe Cards** renders recipes and scales ingredient quantities. [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
+- **Linked Glossaries** looks up definitions from Markdown notes. The upcoming **Lode Writing Tools** update to Spell Check includes completions, snippets, and pronunciation. **Auto-scroll Reading** has a teleprompter mode, and **Recipe Cards** scales ingredients. [Writing Tools](docs/site/src/content/docs/settings/plugins.md#use-lode-writing-tools) · [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
+- See the [full official plugin directory](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for Project Terminal, Meeting Notes, Runbooks, Project Review, Ebook Reader, Document Preview, and more.
 
 | Tasks and Planning | Flashcard Review |
 | --- | --- |

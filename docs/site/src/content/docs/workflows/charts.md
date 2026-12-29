@@ -21,3 +21,5 @@ Choose **Bar** or **Line**, set X to **Week** and Y to **Spending**, then click 
 For a file, choose **Local CSV or TSV** and enter a project path such as `Data/spending.tsv`. Use UTF-8 and a header row. Use commas in `.csv` files and tabs in `.tsv` files. The chart checks for file changes while visible.
 
 Settings live in a `lode-chart` block in the note. Lode displays the block as code when the plugin is disabled. Re-enable the plugin to see the chart again. If you move the source table, move its generated marker too.
+
+In Offline Charts settings, choose a default chart type or start chart setup with **Local CSV or TSV** selected. You can change either choice before inserting the chart.

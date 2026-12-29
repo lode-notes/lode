@@ -24,11 +24,11 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 Open **Settings → Official plugins** and select **Refresh catalog** to see releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). These packages use Plugin API v15. Some downloads also need the app integration noted below. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
 
-The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Features such as automatic Git sync, live browser publishing previews, and in-place attachment saving need builds with the corresponding host integration. See [what’s new since v1.4.4](../start/whats-new.md).
+The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Some features also need a newer Lode build or plugin package. See [official plugin updates](../start/plugin-updates.md) for changes and mergers that may not be in the catalog yet.
 
 | Plugin | Where to use it | Package requirements |
 | --- | --- | --- |
-| [Linked Glossaries](https://github.com/lode-notes/official-plugins/tree/main/lode-glossaries) | Click the information button beside a glossary term in Live Preview or Reading view on desktop. Definitions come from the linked Markdown note and work offline. | Desktop |
+| [Linked Glossaries](#link-glossary-terms-automatically) | Open definitions from linked Markdown notes or automatically link glossary terms in Reading view. | Desktop |
 | [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | Desktop |
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite. Compatible development builds also support [local MCP sharing](#connect-external-mcp-tools). | Desktop |
 | [Code Block Navigation](keyboard-shortcuts.md#enable-vim-style-editing) | Navigate functions, syntax blocks, and Markdown sections offline with Vim motions, an outline, and breadcrumbs. | Compatible desktop development build and plugin package |
@@ -42,13 +42,19 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | Desktop with Pandoc installed and [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export) |
 | [Import & Capture](../workflows/import-inbox.md) | Watch a folder for Markdown conversion, preview note exports before importing, or browse and copy external files on desktop. | Desktop and mobile |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | Desktop and mobile |
-| [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | Desktop |
+| [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | Set **Zotero library path** to insert citations or export a bibliography. Turn off **Suggest citations while typing** to request them only with Ctrl+Space. | Desktop |
 | [IronCalc Spreadsheets](../notes/attachments.md#preview-a-spreadsheet) | Edit `.xlsx`, `.csv`, and `.tsv` offline. | Desktop |
 | [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids) | Create and reorder Markdown image grids. Crop, rotate, resize, redact, convert, and compress image attachments offline. | Desktop with Plugin API 15 |
-| [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Create and embed drawings, open Obsidian drawing notes, and export regular or transparent PNGs. | Desktop |
-| [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Render recipes from Markdown and scale quantities in preview. | Desktop |
-| [Lode Writing Tools](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check spelling with offline dictionaries and a personal word list, complete words and project terms, and expand Markdown snippets. | Desktop |
-| [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll rendered notes at a chosen pace and mirror text for a teleprompter. | Desktop and mobile |
+| [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Edit `.excalidraw.md` in place, set an autosave delay, or export PNGs with editable drawing data. | Desktop; in-place note saving requires 0.3.0 and note-edit access |
+| [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Scale Markdown recipes. Choose how many servings each click adds and how quantities round. | Desktop |
+| [Lode Writing Tools](#use-lode-writing-tools) | Check spelling, complete project terms, expand Markdown snippets, or review pronunciation. | Desktop |
+| [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll or mirror a rendered note. Set whether sessions start paused and whether manual scrolling pauses them. | Desktop and mobile |
+| [Runbooks](#track-note-reviews-with-runbooks) | Run reusable Markdown checklists and see which notes need review. | Desktop |
+| [Project Review](#review-a-project-offline) | Find broken links, overdue tasks, and suggestions for new note links. | Compatible desktop build |
+| [Meeting Notes](#create-notes-from-calendar-exports) | Create or reopen notes for events in a local `.ics` file. | Desktop |
+| [Ebook Reader](../notes/attachments.md#read-epub-books) | Read EPUBs and import project copies from Calibre. | Compatible desktop build for Calibre and passage search |
+| [Document Preview](../notes/attachments.md#preview-word-documents-and-edit-text-files) | Preview formatted RTF attachments offline. | Desktop |
+| [Project Terminal](#project-terminal) | Open a shell in the project or in a folder. | Compatible desktop build |
 
 ## Use Lode AI
 
@@ -68,6 +74,14 @@ Use **Copy**, **Insert at cursor**, **Save response as note**, or **Save convers
 
 With a compatible Lode AI package and desktop build, right-click a folder in **Files** and choose **Ask AI about this folder…**. Use **Find notes** to narrow the context, then **Review notes** to preview excerpts from up to five notes in that folder and its subfolders. **Save response as note** puts the response in that folder.
 
+### Reuse workflows and review edits
+
+- Save instructions in a Markdown file directly inside `AI Workflows/` at the project root. In **Ask AI…**, type `/`, choose the workflow by filename, and review the loaded instructions and context before sending. The provider receives the steps in one request.
+- For project-search answers, click a citation such as **[1]** to check the source. With PDF and transcript search enabled, citations can open a PDF at the quoted passage or seek local media to a transcript cue.
+- Set **Replacement review → Inline in editor**, then choose **Review in editor** to see a proposed rewrite beside the original text. Choose **Accept** or **Discard**. Editing the note or moving the selection dismisses the proposal.
+- To review a batch, allow **Edit notes and manage project files**, pick up to five **Selected notes**, preview context, and choose **Propose edits**. Compare the Markdown and apply only the proposals you select. Use **Undo last project change** to undo the batch together.
+- Turn on **Start Ask AI without note context** to start general chats with **No notes** selected. Commands that specify a note keep that scope.
+
 ### Connect external MCP tools
 
 With an updated desktop build and Lode AI package, open a local project and enable Lode AI with trusted app access. Go to **Settings → Official plugins → Installed → Lode AI → Settings → Local MCP sharing**. Choose a folder and start sharing. Use **Test connection** to check the local endpoint, then **Copy client configuration** to add Lode to your client's private settings. Start the connection in your client and approve it in Lode. Sharing works without a model provider.
@@ -82,15 +96,37 @@ Use `query_properties` and `query_tasks` to filter by owner, project, status, or
 
 Enable **Allow draft proposals** to receive new notes and template-aware daily note requests. Also enable **Allow edits to existing notes** to review task completion changes and batches of up to eight notes. Each note in a batch can have one replacement. Select the edits you want and apply them together. **Undo latest MCP batch** uses the project's undo history and checks the saved text before restoring it. Pending proposals expire when their client disconnects or sharing ends.
 
-See the [Lode AI plugin guide](https://github.com/lode-notes/official-plugins/tree/code-block-navigation/lode-ai#connect-external-mcp-tools) for client-specific configuration and the full tool and workflow reference.
+See the [Lode AI plugin guide](https://github.com/lode-notes/official-plugins/tree/main/lode-ai#connect-external-mcp-tools) for client-specific configuration and the full tool and workflow reference.
+
+## Use Lode Writing Tools
+
+In Source or Live Preview, choose a spelling dictionary and use **Ctrl+Space** for word, phrase, or snippet suggestions. Set **Dictionary note path** to a Markdown list of terms and snippets to reuse across notes. A line such as `- ;followup => - [ ] Follow up with` defines a snippet. Spell Check upgrades in place; copy standalone Writing Completions settings before disabling that plugin.
+
+For Japanese and Mandarin text, choose **Suggest pronunciation**, check the kana or pinyin, then accept only the readings you want. Lode inserts [Markdown pronunciation annotations](../notes/editing.md#add-pronunciation-above-text). On compatible desktop builds, [install Mishkal](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check#arabic-with-mishkal) for Arabic readings or [install eSpeak NG](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check#phonetic-readings-and-playback-with-espeak-ng) for IPA and optional playback. Both engines run locally.
+
+## Link glossary terms automatically
+
+With Linked Glossaries 0.2.0 or later, add `glossary: true` to the frontmatter of a glossary note. Write each term as a heading followed by a definition paragraph. Enable **Automatically link glossary terms in Reading view** in the plugin settings. It links the first eligible mention of each term, skips code and existing links, and skips ambiguous terms. Set `glossary-links: false` on a note to opt out. Project Publish has a separate setting for website exports.
+
+## Track note reviews with Runbooks
+
+Add `review-interval: 30` and, if already reviewed, a `last-reviewed` date to a note’s YAML frontmatter. Choose **Mark reviewed** to record today’s date without changing the checklist. Copy the plugin’s [overdue-reviews.base](https://github.com/lode-notes/official-plugins/blob/main/lode-runbooks/overdue-reviews.base) into the project to list overdue and unreviewed notes. The Base needs Runbooks enabled.
+
+## Review a project offline
+
+On compatible desktop builds, run **Open project review**. Open a finding’s source to check the missing file link, overdue task, or suggested link. Suggestions use exact mentions of unique note titles. Choose **Dismiss** to hide a finding on this device or **Refresh findings** to scan again after editing. The plugin doesn’t change files.
+
+## Create notes from calendar exports
+
+Run **Open calendar for meeting notes**, select a local `.ics` file, and choose **Create or open meeting note** for an event. Choose a folder and which details to include in Meeting Notes settings. Re-export the calendar to see changes. Keep `calendar-event-key` in the note to reopen it after a move, rename, or rescheduled meeting.
 
 ## Project Terminal
 
-Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.
-
-Once released, install it from **Settings → Official plugins**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
+Install **Project Terminal** from **Settings → Official plugins** on Windows, Linux, or macOS. Enable it for the project, then run **Open Project Terminal** from the command palette on a compatible Lode build. [Project Terminal on GitHub](https://github.com/lode-notes/official-plugins/tree/main/lode-terminal).
 
 Run **Open Terminal Here** from the command palette to start in the current note’s folder. In Files, right-click a note or folder and choose **Open Terminal Here** to use that location. The same action is available from a note tab’s menu. **Open Project Terminal** still starts at the project root.
+
+On builds with terminal display support, set font size, scrollback, and cursor blink in the plugin’s settings. Changes apply to the next session.
 
 ## Feature and plugin platform support
 
@@ -152,5 +188,7 @@ Packages and settings are shared by the app profile. Grants are per project. Cat
 Commands for downloaded plugins appear in the palette under **Community plugins**. You can assign shortcuts where the command permits it. A shortcut still requires project access to run.
 
 Review saved desktop mounts under **Project access → Saved external folders** for the selected plugin. Mounts and sensitive grants depend on the project and release. The [compatibility matrix](plugin-compatibility.md) lists which capabilities require desktop, mobile opt-in, or trusted access.
+
+On desktop, **Catalog tools → Plugin logs** also shows available session timing and resource samples. Use these when checking whether a plugin is slowing project startup or a particular action.
 
 To make a plugin, start with [Build a plugin](build-a-plugin.md). Publish it from your own repository, then [submit a listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) for the community store.

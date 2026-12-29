@@ -23,6 +23,10 @@ The one-time setup downloads about 36 MiB for the engine and model. Lode keeps t
 
 The plugin supports recordings up to 100 MiB and 60 minutes. Playback and decoding depend on your desktop WebView’s codecs. If a file can’t be decoded, try a WAV copy. Keep the transcript tab open while it runs; an interrupted transcription starts from the beginning when you retry.
 
+## Correct a transcript
+
+Choose **Edit cue → Save cue** to correct text without moving the cue’s start or end time. Project Search uses the corrected text, and **Restore original** lets you undo all corrections to the plugin’s own WebVTT format. In the plugin settings, choose a spoken language if automatic detection is wrong, or set the default playback speed.
+
 ## What stays private?
 
 After setup, transcription, playback, and transcript search work without an internet connection, account, or API key. The plugin doesn’t upload your recordings or transcripts to a transcription service. You can leave Lode’s [Offline mode](../settings/general.md#offline-mode-and-remote-media) on during transcription.

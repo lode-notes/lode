@@ -28,6 +28,14 @@ Notes without `publish-language` use the default language. Select all the versio
 
 Leave **Default publishing language** blank to keep existing single-language URLs. See the [Project Publish plugin guide](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish#publish-translations) for details and how to keep old URLs working.
 
+## Set navigation and redirects
+
+In an export profile’s **Website sidebar**, enter one item per line. Use `Label | Path/to/Note.md` for a link, indent child items by two spaces, and use `@ Folder/` to start a menu for that folder. The current page’s branch opens automatically.
+
+In **Old URLs**, add a line such as `notes/old-page.html | Guides/New page.md`. Use the path from the previous site without a domain or hosting prefix. Re-export the complete site. Redirects keep query strings and fragments; export review flags targets that aren’t published.
+
+Project Publish can also add [automatic glossary links](../settings/plugins.md#link-glossary-terms-automatically) and show review banners for [overdue or unreviewed notes](../settings/plugins.md#track-note-reviews-with-runbooks). Turn each on in the plugin settings. Only published definitions become link targets.
+
 ## Preview the site while editing
 
 On desktop, select your notes and choose **Review export → Open live preview in browser**. The preview uses the reviewed title, selection, and image setting. Edit any selected note in Lode and the browser refreshes the page you’re viewing. You can follow links and try search as you edit.

@@ -14,3 +14,5 @@ Install and enable **Reading Highlight Sync** for your project from [Official pl
 3. Open **Reading Highlights**. Notes are grouped by title and author and include comments, pages, and chapters when available.
 
 Later exports append new highlights. Keep the notes and their hidden markers so Lode can skip duplicates. **Sync now** checks or retries. **Pause watching** keeps the folder configured. **Stop watching** clears it. Imported notes stay in the project.
+
+In Reading Highlight Sync 0.1.1 or later, choose a scan interval and set **Export filename starts with** to skip unrelated JSON files. The prefix is case-insensitive. A changed export must stay unchanged across two scans before it is processed.

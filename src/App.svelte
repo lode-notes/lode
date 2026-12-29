@@ -615,9 +615,9 @@
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { id: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true,
-      description: 'Create daily, weekly, monthly, and yearly notes with custom folders, filenames, and templates.' },
+      description: 'Create journal notes from templates, browse them in the calendar, or read daily notes as a feed.' },
     { id: 'relationships', name: 'Note Relationships', icon: Link2,
-      description: 'Connect notes with parent, child, previous, next, and peer relationships.' },
+      description: 'Navigate and edit parent, child, previous, next, and peer links in a note relationship graph.' },
   ] as const;
   const bundledPluginList = [
     { id: 'dictionary', name: 'Dictionary & Thesaurus', icon: BookOpen,
