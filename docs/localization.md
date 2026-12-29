@@ -2,6 +2,8 @@
 
 Write the English copy where it is used, for example `t('Open project')`. For dynamic values use a named placeholder, as in `t('Open {project}', { project })`. Use readable literal strings so extraction can find them. Keep command IDs, filenames, and note contents outside translation calls. Missing messages display in English. The app includes its locale catalogs for offline use.
 
+The native terminal confirmation uses `t("English text")` in [`terminal.rs`](../src-tauri/src/terminal.rs). Its messages are extracted into the same catalogs and bundled at build time so the native dialog controls the wording. Translate native command and worker errors shown in the interface where they enter the UI.
+
 ## Manual translations
 
 1. From the repository root, run `node scripts/update-translations.mjs --missing es` to print a JSON draft of the missing Spanish entries. Replace `es` with the locale filename without `.json`. Use `--messages` to print the full list of English strings. Both exports work locally without credentials.

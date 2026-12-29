@@ -108,17 +108,21 @@ pub(crate) fn finish_recovery(app: &AppHandle, name: &str, staging: tempfile::Te
 }
 
 #[tauri::command]
-pub async fn mobile_projects(app: AppHandle, action: ProjectAction) -> Result<ProjectResult> {
-    tauri::async_runtime::spawn_blocking(move || run_projects(&app, action))
+pub async fn mobile_projects(
+    app: AppHandle,
+    action: ProjectAction,
+    zip_filter: Option<String>,
+) -> Result<ProjectResult> {
+    tauri::async_runtime::spawn_blocking(move || run_projects(&app, action, zip_filter.as_deref()))
         .await
         .map_err(error)?
 }
 
-fn pick_project_zip(app: &AppHandle, root: &Path) -> Result<Option<File>> {
+fn pick_project_zip(app: &AppHandle, root: &Path, zip_filter: Option<&str>) -> Result<Option<File>> {
     let Some(picked) = app
         .dialog()
         .file()
-        .add_filter("ZIP archive", &["zip"])
+        .add_filter(zip_filter.unwrap_or("ZIP archive"), &["zip"])
         .blocking_pick_file()
     else {
         return Ok(None);
@@ -145,7 +149,11 @@ fn restore_zip(app: &AppHandle, name: &str, zip: &mut File) -> Result<String> {
     finish_recovery(app, name, staging)
 }
 
-fn run_projects(app: &AppHandle, action: ProjectAction) -> Result<ProjectResult> {
+fn run_projects(
+    app: &AppHandle,
+    action: ProjectAction,
+    zip_filter: Option<&str>,
+) -> Result<ProjectResult> {
     let root = projects(app)?;
     let value = match action {
         ProjectAction::List => {
@@ -174,13 +182,13 @@ fn run_projects(app: &AppHandle, action: ProjectAction) -> Result<ProjectResult>
         ProjectAction::Import { name } => {
             project_path(&root, &name)?;
             ensure_available(&root, &name)?;
-            let Some(mut zip) = pick_project_zip(app, &root)? else {
+            let Some(mut zip) = pick_project_zip(app, &root, zip_filter)? else {
                 return Ok(ProjectResult::Value(None));
             };
             Some(restore_zip(app, &name, &mut zip)?)
         }
         ProjectAction::PreviewZip => {
-            let Some(mut zip) = pick_project_zip(app, &root)? else {
+            let Some(mut zip) = pick_project_zip(app, &root, zip_filter)? else {
                 return Ok(ProjectResult::Value(None));
             };
             let paths = project_archive::inspect(&mut zip, None).map_err(error)?;

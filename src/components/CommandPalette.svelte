@@ -191,7 +191,8 @@
       unavailable: t('This command is unavailable in the current project or context.'), run: () => {},
     };
   }
-  const rankedGroups = $derived.by(() => {
+  type ResultGroup = { title: string; entries: PaletteEntry[]; unlimited?: boolean };
+  const rankedGroups = $derived.by<ResultGroup[]>(() => {
     if (scope === 'all-projects') return projectGroups;
     if (scope === 'symbols' || scope === 'project-headings') {
       const entries = rankPaletteEntries(scope === 'symbols' ? symbols : projectHeadings, term).slice(0, 50);
@@ -203,7 +204,7 @@
     }
     if (scope === 'new-tab') {
       const entries = rankPaletteEntries(projectEntries['new-tab'], term).slice(0, 40);
-      return entries.length ? [{ title: 'New tab', entries }] : [];
+      return entries.length ? [{ title: t('New tab'), entries }] : [];
     }
     if (scope === 'rename-tag') {
       const entries = rankPaletteEntries(tagRenames, term).slice(0, 40);
@@ -227,7 +228,7 @@
     const matchingHeadings = all || scope === 'headings' ? rankPaletteEntries(headings, term) : [];
     const matchingBookmarks = all || scope === 'bookmarks'
       ? rankPaletteEntries(all ? bookmarks.filter(({ file }) => file) : bookmarks, term) : [];
-    const result = [
+    const result: ResultGroup[] = [
       { title: t("Commands"), entries: matchingCommands },
       { title: t("Notes"), entries: all ? matchingNotes : matchingNotes.slice(0, 30) },
       { title: t("Tag pages"), entries: scope === 'headings' && query.startsWith('#') ? tagPages(term).slice(0, 40) : [] },
@@ -254,14 +255,17 @@
         }));
       result.splice(0, 1, ...commandGroups);
     }
-    result.unshift({ title: t("Pinned commands"), entries: favorites }, { title: t("Recent commands"), entries: usedRecently });
+    result.unshift(
+      { title: t('Pinned commands'), entries: favorites, unlimited: true },
+      { title: t('Recent commands'), entries: usedRecently, unlimited: true },
+    );
     return result.filter(({ entries }) => entries.length);
   });
   const allLimit = $derived((term ? 20 : 5) + moreResults);
   const groups = $derived.by(() => {
     let offset = 0;
-    return rankedGroups.map(({ title, entries }) => {
-      const hasMore = scope === 'all' && title !== 'Pinned commands' && title !== 'Recent commands' && entries.length > allLimit;
+    return rankedGroups.map(({ title, entries, unlimited }) => {
+      const hasMore = scope === 'all' && !unlimited && entries.length > allLimit;
       const shown = hasMore ? entries.slice(0, allLimit) : entries;
       const start = offset;
       offset += shown.length;
@@ -282,12 +286,12 @@
     Boolean(selected?.file && !selected.unavailable && isMarkdown(selected.file.path)));
   const emptyStatus = $derived((scope === 'all-projects' ? !searchFolders ? t('Choose which folders to search.')
     : !term ? t('Type to search the selected folders.') : t('No matches.')
-    : scope === 'symbols' ? symbolStatus || (!term && 'No symbols in this note.')
-    : (scope === 'project-headings' || scope === 'all') && projectIndexing ? 'Indexing project headings…'
-    : scope === 'linked-notes' ? linkedNotesStatus || (!term && 'No notes link to or from this note.')
+    : scope === 'symbols' ? symbolStatus || (!term && t('No symbols in this note.'))
+    : (scope === 'project-headings' || scope === 'all') && projectIndexing ? t('Indexing project headings…')
+    : scope === 'linked-notes' ? linkedNotesStatus || (!term && t('No notes link to or from this note.'))
     : scope === 'recent-edits' ? recentEditStatus
     : !term && scope === 'note-results' ? noteResults?.empty
-    : !term && scope === 'headings' ? 'No headings.' : '') || 'No matches.');
+    : !term && scope === 'headings' ? t('No headings.') : '') || t('No matches.'));
 
   async function runAction(action: ContextAction) {
     if (actionPending) return;

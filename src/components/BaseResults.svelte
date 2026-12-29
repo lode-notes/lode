@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
+  import { uiErrorMessage } from '../lib/ui-error-message';
   import { fileName, isMarkdown, newNotePath, parentPath } from '../lib/paths';
   import { noteProperties, propertyTypes, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
@@ -156,7 +157,7 @@
       const note = await model.createNote(newNotePath(noteName, folder), source);
       creating = undefined;
       onopen(note.path);
-    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+    } catch (failure) { error = uiErrorMessage(failure); }
     finally { saving = false; }
   }
 

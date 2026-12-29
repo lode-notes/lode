@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { language, t } from '../lib/i18n.svelte';
+  import { uiErrorMessage } from '../lib/ui-error-message';
 
   type Archive = { path: string; at: number; excludedCount: number };
   type Schedule = {
@@ -46,7 +47,7 @@
   async function refresh() {
     if (busy) return;
     try { schedules = await request<Schedule[]>({ kind: 'list' }); }
-    catch (failure) { error = String(failure); }
+    catch (failure) { error = uiErrorMessage(failure); }
   }
 
   onMount(() => {
@@ -90,7 +91,7 @@
           if (action.kind === 'update') status = t('Backup schedule saved.');
         }
       }
-    } catch (failure) { error = String(failure); }
+    } catch (failure) { error = uiErrorMessage(failure); }
     finally {
       busy = false;
       if (focusPreview) {
@@ -137,7 +138,7 @@
   {#if restored}
     <p role="status">{t('Restored to a new folder:')} <bdi>{restored}</bdi></p>
     <button class="primary" onclick={async () => {
-      try { await openRestored(restored); } catch (failure) { error = String(failure); }
+      try { await openRestored(restored); } catch (failure) { error = uiErrorMessage(failure); }
     }}>{t('Open restored folder')}</button>
   {/if}
   {#if preview}
@@ -163,7 +164,7 @@
           <ul>{#each preview.cloudOnly as path (path)}<li><bdi>{path}</bdi></li>{/each}</ul>
         </details>
       {/if}
-      {#if preview.cloudReportError}<p>{t('Could not list cloud-only attachments:')} {preview.cloudReportError}</p>{/if}
+      {#if preview.cloudReportError}<p>{t('Could not list cloud-only attachments: {reason}', { reason: uiErrorMessage(preview.cloudReportError) })}</p>{/if}
       <form class="layout-controls" onsubmit={(event) => {
         event.preventDefault();
         void perform({ kind: 'restore', name: restoreName.trim() });
@@ -192,8 +193,8 @@
         {:else}{t('Schedule paused.')}{/if}
         · {t('Missed runs:')} {schedule.missed}
       </p>
-      {#if schedule.error}<p role="status">{t('Latest attempt failed:')} {schedule.lastAttempt ? date(schedule.lastAttempt) : ''} · {schedule.error}</p>{/if}
-      {#if schedule.cleanupError}<p role="status">{schedule.cleanupError}</p>{/if}
+      {#if schedule.error}<p role="status">{t('Latest attempt failed:')} {schedule.lastAttempt ? date(schedule.lastAttempt) : ''} · {uiErrorMessage(schedule.error)}</p>{/if}
+      {#if schedule.cleanupError}<p role="status">{uiErrorMessage(schedule.cleanupError)}</p>{/if}
       <div class="layout-controls">
         <button class="primary" onclick={() => perform({ kind: 'run', id: schedule.id }, schedule.source)}>{t('Back up now')}</button>
         <button class="secondary" onclick={() => perform({ kind: 'changeDestination', id: schedule.id }, schedule.source)}>{t('Change destination…')}</button>

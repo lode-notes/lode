@@ -4,6 +4,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { Text } from '@codemirror/state';
 import { markdownSnapshot, markdownText } from './editor-text';
 import { t } from './i18n.svelte';
+import { uiErrorMessage as message } from './ui-error-message';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings, snapshotCutoff } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { attachmentBlock } from './attachments';
@@ -3460,7 +3461,7 @@ export class Workspace {
       if (vault !== expected) throw new Error('The active project changed. Reopen Lode Trash.');
       if (folderOrigin) {
         const archive = { path: destination, children: await vault.changeFolderSnapshot(stored), originalPath: folderOrigin };
-        await this.commitVaultChange(vault, { title: `Restore ${destination}`, updates: [], archives: [archive] }, undefined, stored);
+        await this.commitVaultChange(vault, { title: t('Restore {path}', { path: destination }), updates: [], archives: [archive] }, undefined, stored);
         return;
       }
       const history = await this.recovery.vaultChanges(vault.root);
@@ -3483,7 +3484,7 @@ export class Workspace {
       if (vault !== expected) throw new Error(t('The active project changed. Select the items again.'));
       const archives: VaultArchive[] = [];
       for (const { path, kind } of entries) archives.push(await this.snapshotTrashEntry(vault, path, kind));
-      if (archives.length) await this.commitVaultChange(vault, { title: 'Trash selected items', updates: [], archives });
+      if (archives.length) await this.commitVaultChange(vault, { title: t('Trash selected items'), updates: [], archives });
     });
   }
 
@@ -3795,6 +3796,4 @@ export function pluginBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-export function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+export { message };

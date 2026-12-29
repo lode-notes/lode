@@ -99,7 +99,7 @@
   import { defaultTableColumns, editTableCell, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
   import type { Table, TableCellRange, TableCommand } from '../lib/markdown-tables';
   import { sanitizeMarkdown, wikiSyntax } from '../lib/markdown';
-  import { displayMathAt, inlineMathAt, renderEquation } from '../lib/markdown-math';
+  import { displayMathAt, equationTooLong, inlineMathAt, renderEquation } from '../lib/markdown-math';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import ImagePasteDialog from './ImagePasteDialog.svelte';
   import { imageType } from '../lib/vault';
@@ -334,7 +334,10 @@
       return { error: target.display ? t('Enter an equation without the surrounding $$ delimiters.') : t('Enter a single-line equation without the surrounding $ delimiters.') };
     }
     try { return { markdown, html: sanitizeMarkdown(renderEquation(text, target.display)) }; }
-    catch (error) { return { error: String(error).slice(0, 300) }; }
+    catch (error) {
+      return { error: error instanceof Error && error.message === equationTooLong
+        ? t('This equation is too long to render.') : String(error).slice(0, 300) };
+    }
   });
   const controlsDisabled = $derived(fileChangePending && !quietFileChange);
   const toolbarDisabled = $derived(controlsDisabled || !tableState || tableState.selection.ranges.length !== 1);

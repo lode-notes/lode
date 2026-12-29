@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { t } from './i18n.svelte';
 
 // iPadOS can report a desktop Safari user agent.
 const platform = import.meta.env?.TAURI_ENV_PLATFORM;
@@ -12,11 +13,11 @@ export function listMobileProjects() {
 }
 
 export function mobileProject(type: 'create' | 'open' | 'import' | 'export' | 'restore_zip', name: string) {
-  return invoke<string | null>('mobile_projects', { action: { type, name } });
+  return invoke<string | null>('mobile_projects', { action: { type, name }, zipFilter: type === 'import' ? t('ZIP archive') : undefined });
 }
 
 export function previewMobileProjectZip() {
-  return invoke<{ paths: string[] } | null>('mobile_projects', { action: { type: 'preview_zip' } });
+  return invoke<{ paths: string[] } | null>('mobile_projects', { action: { type: 'preview_zip' }, zipFilter: t('ZIP archive') });
 }
 
 export function closeMobileProjectZipPreview() {

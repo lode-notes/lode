@@ -20,6 +20,7 @@
   import X from '@lucide/svelte/icons/x';
   import DocsLink from './DocsLink.svelte';
   import { t } from '../lib/i18n.svelte';
+  import { uiErrorMessage } from '../lib/ui-error-message';
   import { DesktopVault } from '../lib/vault';
   import lodeIcon from '../../src-tauri/icons/32x32.png';
   import type { OpenProjectWindow } from './LooseFileViewer.svelte';
@@ -77,7 +78,7 @@
         if (branch === options.defaultBranch || (branch && !options.branches.includes(branch))) branch = '';
       }
     } catch (error) {
-      if (remote.trim() === address) branchError = String(error);
+      if (remote.trim() === address) branchError = uiErrorMessage(error);
     } finally {
       loadingBranches = false;
     }
@@ -134,7 +135,7 @@
       selected = review.files.filter((file) => !file.collision).map((file) => file.path);
       visibleCount = 100;
     } catch (failure) {
-      importError = failure instanceof Error ? failure.message : String(failure);
+      importError = uiErrorMessage(failure);
     } finally {
       transferBusy = false;
     }
@@ -159,7 +160,7 @@
       await onrecover(sourceRoot, cloneRoot);
       recoveredHistory = true;
     } catch (failure) {
-      historyError = failure instanceof Error ? failure.message : String(failure);
+      historyError = uiErrorMessage(failure);
     } finally {
       transferBusy = false;
     }
@@ -174,7 +175,7 @@
       if (copyFiles && files.length && onimport) await onimport(sourceRoot, cloneRoot, files);
       await onopenclone(cloneRoot);
     } catch (failure) {
-      importError = failure instanceof Error ? failure.message : String(failure);
+      importError = uiErrorMessage(failure);
     } finally {
       transferBusy = false;
     }

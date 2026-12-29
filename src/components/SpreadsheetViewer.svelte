@@ -49,7 +49,7 @@
       worker = reader;
       reader.onmessage = ({ data }: MessageEvent<WorkbookPreviewReply>) => {
         if (signal.aborted) return;
-        if ('error' in data) { showError(data.error); return; }
+        if ('error' in data) { showError(message(data.error)); return; }
         sheet = data;
         sheetNames = data.sheetNames;
         loading = false;
@@ -58,7 +58,7 @@
         if (signal.aborted) return;
         reader?.terminate();
         worker = undefined;
-        showError('Could not run the spreadsheet reader.');
+        showError(t('Could not run the spreadsheet reader.'));
       };
       reader.postMessage(bytes, [bytes.buffer]);
     }).catch((failure) => { if (!signal.aborted) showError(message(failure)); });

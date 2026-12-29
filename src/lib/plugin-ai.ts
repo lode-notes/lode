@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
+import { t } from './i18n.svelte';
 import { supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
 import type { PluginPerformance } from '../plugins/performance';
 
@@ -129,7 +130,7 @@ export interface McpView {
 type UiTiming = { performance: PluginPerformance; project: string | null };
 
 export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal, timing: UiTiming): Promise<AiUi> {
-  if (!hasLodeAiUi(plugin)) throw new Error('Update Lode AI from Official plugins to use its chat and model settings.');
+  if (!hasLodeAiUi(plugin)) throw new Error(t('Update Lode AI from Official plugins to use its chat and model settings.'));
   signal.throwIfAborted();
   const { performance, project } = timing;
   const manifest = plugin.manifest;
@@ -137,7 +138,7 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
   const token = crypto.randomUUID();
   const event = `lode:trusted-plugin:${token}`;
   return new Promise<AiUi>((resolve, reject) => {
-    const timer = setTimeout(() => fail(new Error('Lode AI’s interface did not load.')), 4000);
+    const timer = setTimeout(() => fail(new Error(t('Lode AI’s interface did not load.'))), 4000);
     const cleanup = () => {
       clearTimeout(timer);
       window.removeEventListener(event, load);
@@ -149,7 +150,7 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
       try {
         const ui = performance.callback(manifest, project, 'Activation', () => (received as CustomEvent<() => AiUi>).detail());
         if (typeof ui?.mountChat !== 'function' || typeof ui.mountSettings !== 'function') {
-          throw new Error('This Lode AI release has no compatible interface.');
+          throw new Error(t('This Lode AI release has no compatible interface.'));
         }
         cleanup();
         const mount = (run: () => PluginCleanup) => {
@@ -180,15 +181,15 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
 export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp, timing }: {
   plugin: InstalledPlugin; active: () => boolean; openMcp?: () => void; timing: UiTiming;
 }) {
-  return mountLodeAiView(root, plugin, active, timing, 'Loading model settings…',
+  return mountLodeAiView(root, plugin, active, timing, t('Loading model settings…'),
     (ui, signal) => ui.mountSettings(root, { ...aiConnectionHost(plugin, active, signal), openMcp }));
 }
 
 export function mountLodeMcp(root: HTMLElement, { plugin, active, view, timing }: {
   plugin: InstalledPlugin; active: () => boolean; view: McpView; timing: UiTiming;
 }) {
-  return mountLodeAiView(root, plugin, active, timing, 'Loading MCP sharing…', (ui) => {
-    if (!ui.mountMcp) throw new Error('Update Lode AI from Official plugins to use local MCP sharing.');
+  return mountLodeAiView(root, plugin, active, timing, t('Loading MCP sharing…'), (ui) => {
+    if (!ui.mountMcp) throw new Error(t('Update Lode AI from Official plugins to use local MCP sharing.'));
     return ui.mountMcp(root, view);
   });
 }

@@ -24,8 +24,28 @@ fn build_community_runtime() {
         .expect("could not write Lode's plugin runtime");
 }
 
+fn build_native_interface_messages() {
+    const SCRIPT: &str = "../scripts/native-interface-messages.mjs";
+    println!("cargo:rerun-if-changed={SCRIPT}");
+    println!("cargo:rerun-if-changed=src/terminal.rs");
+    println!("cargo:rerun-if-changed=../src/lib/locales");
+    let output = Command::new("node")
+        .arg(SCRIPT)
+        .output()
+        .expect("Node.js is required to build Lode's native interface catalogs");
+    assert!(
+        output.status.success(),
+        "could not prepare Lode's native interface catalogs: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let destination = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build output directory"));
+    fs::write(destination.join("native-interface-messages.json"), output.stdout)
+        .expect("could not write Lode's native interface catalogs");
+}
+
 fn main() {
     build_community_runtime();
+    build_native_interface_messages();
     println!("cargo:rerun-if-env-changed=LODE_PLUGIN_CATALOG_REPO");
     println!("cargo:rerun-if-env-changed=LODE_THEME_CATALOG_REPO");
     println!("cargo:rerun-if-env-changed=LODE_SYNC_URL");

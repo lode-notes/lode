@@ -12,6 +12,7 @@ import { platformPluginPermissions, type InstalledPlugin } from './community.sve
 import { normalizeChord } from '../lib/keyboard';
 import { safeRelative } from '../lib/paths';
 import { message } from '../lib/workspace.svelte';
+import { t } from '../lib/i18n.svelte';
 import { savedPluginMounts } from '../lib/plugin-saved-mounts';
 import { pluginPlatform, type PluginExternalRequest } from '../lib/plugin-platform';
 import type { OfficialExportAccess } from '../lib/plugin-export';
@@ -413,7 +414,7 @@ export class TrustedPlugins {
             const state = host.panes.getPanes();
             const index = state.paneIds?.indexOf(paneId) ?? -1;
             if (!state.panes[index]?.tabs.some((tab) => tab.path === path) || !text?.trim()) {
-              throw new Error('Choose an open tab and badge text.');
+              throw new Error(t('Choose an open tab and badge text.'));
             }
             return add('tabBadges', { paneId, path, text: text.trim().slice(0, 32), tooltip: tooltip?.slice(0, 240), tone });
           },

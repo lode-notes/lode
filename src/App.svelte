@@ -2590,7 +2590,7 @@
     model.busy = model.managingFiles = true;
     try {
       if (restartForUpdate && !(await invoke<AppUpdateStatus>('app_update', { action: 'status' })).canRestart) {
-        appUpdateError = 'Close the other Lode windows before restarting to update.';
+        appUpdateError = t('Close the other Lode windows before restarting to update.');
         return;
       }
       if ((needsSave || hasCloseHook) && !await model.prepareToLeave()) return;
@@ -2938,7 +2938,7 @@
         checkingAppUpdates = false;
         await downloadAppUpdate(false);
       } else if (automatic && appUpdateResult.tag && autoCheckAppUpdates) {
-        notify(`Lode ${appUpdateResult.tag} is available. See Settings → General.`);
+        notify(t('Lode {version} is available. See Settings → General.', { version: appUpdateResult.tag }));
       }
     } catch (error) {
       appUpdateError = message(error);
@@ -4511,7 +4511,7 @@
   async function manageMobileProject(action: 'open' | 'create' | 'restore_zip' | 'export', name: string) {
     if (model.busy || mobileProjectBusy) return;
     if (recordingPhase) {
-      const issue = 'Finish the audio recording before switching or exporting projects.';
+      const issue = t('Finish the audio recording before switching or exporting projects.');
       if (currentModal === 'recent-vaults') modalError = issue;
       else uiError = issue;
       return;
@@ -4520,7 +4520,7 @@
     mobileProjectStatus = '';
     modalError = '';
     try {
-      if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
+      if (!await model.prepareToLeave()) throw new Error(t('Save or resolve your note changes before continuing.'));
       const result = await mobileProject(action, name.trim());
       if (!result) return;
       if (action === 'export') {
@@ -5886,7 +5886,9 @@
     try {
       const title = await model.undoVaultChange(redo, undefined, undefined, undefined, retargetVaultPaths);
       await reconcileTabs();
-      notify(title ? `Project change ${redo ? 'redone' : 'undone'} · ${title}` : `No project change to ${redo ? 'redo' : 'undo'}`);
+      notify(title
+        ? redo ? t('Project change redone · {title}', { title }) : t('Project change undone · {title}', { title })
+        : redo ? t('No project change to redo') : t('No project change to undo'));
     } catch (error) {
       await reconcileTabs();
       uiError = message(error);
@@ -9275,7 +9277,7 @@
     if (currentModal !== 'palette' || (shownPaletteScope !== 'all' && shownPaletteScope !== 'linked-notes')) return;
     const path = activePath;
     linkedNotes = [];
-    linkedNotesStatus = path ? 'Finding linked notes…' : 'Open a note to find linked notes.';
+    linkedNotesStatus = path ? t('Finding linked notes…') : t('Open a note to find linked notes.');
     if (!path || model.indexing) return;
     const request = new AbortController();
     void model.localGraph(path, request.signal, Infinity).then(({ neighbors, skipped }) => {
@@ -9285,7 +9287,7 @@
         const label = direction === 'both' ? 'Links both ways' : direction === 'incoming' ? 'Incoming link' : 'Outgoing link';
         return entry ? [{ ...entry, detail: `${label} · ${path}` }] : [];
       });
-      linkedNotesStatus = skipped ? 'Some project files could not be indexed.' : '';
+      linkedNotesStatus = skipped ? t('Some project files could not be indexed.') : '';
     }).catch((error) => { if (!request.signal.aborted) linkedNotesStatus = message(error); });
     return () => request.abort();
   });
@@ -9339,7 +9341,7 @@
     if (!model.vault) { recentEditDates = files; recentEditStatus = ''; return; }
     const request = new AbortController();
     recentEditDates = [];
-    recentEditStatus = 'Reading file dates…';
+    recentEditStatus = t('Reading file dates…');
     void model.searchDatedCorpus(files.map(({ path }) => ({ path })), request.signal, shownPaletteScope === 'all').then((dated) => {
       if (request.signal.aborted) return;
       recentEditDates = dated;

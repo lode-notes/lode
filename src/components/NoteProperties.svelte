@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
+  import { uiErrorMessage } from '../lib/ui-error-message';
   import { tick } from 'svelte';
   import PropertyWikiInput from './PropertyWikiInput.svelte';
   import { noteProperties, propertyTypes, removeNoteProperty, setNoteProperty } from '../lib/frontmatter';
@@ -63,7 +64,7 @@
     try { onchange(setFootnotePlacement(source, select.value as FootnotePlacement)); }
     catch (failure) {
       select.value = placement;
-      placementError = failure instanceof Error ? failure.message : String(failure);
+      placementError = uiErrorMessage(failure);
     }
   }
 
@@ -101,7 +102,7 @@
       }
       clear();
       void tick().then(() => nameField?.focus());
-    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+    } catch (failure) { error = uiErrorMessage(failure); }
   }
 </script>
 

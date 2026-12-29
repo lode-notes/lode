@@ -8,6 +8,8 @@ on:
       - 'src/**/*.svelte'
       - 'src/**/*.ts'
       - 'src/lib/locales/**'
+      - 'src-tauri/src/terminal.rs'
+      - 'scripts/native-interface-messages.mjs'
       - 'scripts/update-translations.mjs'
       - '.github/workflows/interface-translations.yml'
 

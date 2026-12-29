@@ -19,7 +19,7 @@
   import type { ProjectIcon as Icon } from '../lib/project-icons';
   import type { GitFileChange } from '../lib/plugin-project-git';
 
-  let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, folderSorting, hiddenFolders, folderNotes, reveal = { path: '' },
+  let { entries, active, rootName, rootPath, contextPath, disabled, touch = false, selectedFiles, sort, folderSorting, hiddenFolders, folderNotes, reveal = { path: '' },
     badges, gitChanges, iconFor, pluginDropTarget, checkboxes = false, onselection, onselect, onfolder, oncontextmenu, onrootmenu, onmove, onreorder }: {
     entries: readonly VaultEntry[];
     active: string;
@@ -420,9 +420,9 @@
     if (event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu?.(event);
   }}>
   {#if onrootmenu}
-    <button class="tree-row tree-root" title={rootPath ?? rootName} aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' || dropPlugin?.path === '' ? '' : undefined}
+    <button class="tree-row tree-root" title={rootPath ?? rootName ?? t('Project root')} aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' || dropPlugin?.path === '' ? '' : undefined}
       data-context-target={contextPath === '' ? '' : undefined} onclick={onrootmenu} oncontextmenu={onrootmenu}>
-      <span>{rootName}</span>{@render rowBadges('')}<Ellipsis size={15} />
+      <span>{rootName ?? t('Project root')}</span>{@render rowBadges('')}<Ellipsis size={15} />
     </button>
   {/if}
   {@render level('', 0)}

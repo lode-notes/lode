@@ -9,6 +9,7 @@ import { hydrateRemoteMedia } from './remote-media';
 import { MarkdownEmbeds } from './markdown-embeds';
 import type { ReadMarkdownNote, WatchMarkdownNote } from './markdown-embeds';
 import { t } from './i18n.svelte';
+import { equationTooLong } from './markdown-math';
 import { hydrateMermaid } from './mermaid';
 import type { LinkResolver } from './paths';
 import { destroySearchEmbeds, hydrateSearchEmbeds } from './search-embed';
@@ -93,6 +94,9 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
       }
     }
     addCodeCopyButtons(root, lifetime);
+    for (const equation of root.querySelectorAll<HTMLElement>('.math-error[title]')) {
+      if (equation.title === `Error: ${equationTooLong}`) equation.title = t('This equation is too long to render.');
+    }
     attachments.hydrate(root, origin, resolver, vault, onLayout);
     hydrateRemoteMedia(root, lifetime, onLayout);
     hydrateMermaid(root, onLayout);

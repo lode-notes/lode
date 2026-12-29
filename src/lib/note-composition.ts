@@ -1,4 +1,5 @@
 import { frontmatter } from './frontmatter';
+import { t } from './i18n.svelte';
 import { findHeading, headingId, headingLinkFragments, noteBlockAnchors, noteHeadings, selectedNoteListItems, stripMarkdownFormatting } from './markdown';
 import { markdownNoteLink, markdownReferences, preserveReferenceLinks, resolvedLinkRewriter } from './note-relocation';
 import type { LinkDestination } from './note-relocation';
@@ -158,7 +159,7 @@ export function planExtraction(files: readonly string[], origin: string, source:
 
 export function planListExtraction(entries: readonly { path: string; kind: string }[], origin: string, source: string, range: NoteRange) {
   const items = selectedNoteListItems(source, range);
-  if (!items) throw new Error('Select complete items from one Markdown list.');
+  if (!items) throw new Error(t('Select complete items from one Markdown list.'));
   const key = (path: string) => path.normalize('NFC').toLowerCase();
   const taken = new Set(entries.map(({ path }) => key(path)));
   const folder = parentPath(origin);

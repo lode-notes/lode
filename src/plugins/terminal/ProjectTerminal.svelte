@@ -10,9 +10,11 @@
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import type { PluginSettings } from '@lode/plugin-sdk';
+  import { language, t } from '../../lib/i18n.svelte';
+  import { uiErrorMessage } from '../../lib/ui-error-message';
   import '@xterm/xterm/css/xterm.css';
 
-  type Action = { kind: 'open'; root: string; folder?: string; sha256: string; cols: number; rows: number }
+  type Action = { kind: 'open'; root: string; folder?: string; sha256: string; cols: number; rows: number; locale: string }
     | { kind: 'write'; data: string }
     | { kind: 'resize'; cols: number; rows: number }
     | { kind: 'read' | 'close' };
@@ -21,7 +23,8 @@
     root: string; folder?: string; sha256: string; settings: PluginSettings; oncancel: () => void;
   } = $props();
   let host: HTMLElement;
-  let status = $state('Waiting for shell confirmation…');
+  let shellState = $state<'waiting' | 'running' | 'exited'>('waiting');
+  const status = $derived(shellState === 'waiting' ? t('Waiting for shell confirmation…') : shellState === 'exited' ? t('Shell exited.') : '');
   let failure = $state('');
 
   onMount(() => {
@@ -41,13 +44,13 @@
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
-    terminal.textarea?.setAttribute('aria-label', 'Terminal input. Press Shift and Escape to close the terminal.');
+    terminal.textarea?.setAttribute('aria-label', t('Terminal input. Press Shift and Escape to close the terminal.'));
 
     let disposed = false;
     let running = false;
     let input = Promise.resolve();
     const reportError = (error: unknown) => {
-      if (!disposed && running) failure = String(error);
+      if (!disposed && running) failure = uiErrorMessage(error);
     };
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type === 'keydown' && event.code === 'KeyC' && event.ctrlKey && event.shiftKey && terminal.hasSelection()) {
@@ -71,7 +74,7 @@
     const opened = previousClose.then(async () => {
       if (disposed) return false;
       fit.fit();
-      const response = await request({ kind: 'open', root, folder, sha256, cols: terminal.cols, rows: terminal.rows });
+      const response = await request({ kind: 'open', root, folder, sha256, cols: terminal.cols, rows: terminal.rows, locale: language.current });
       return new Uint8Array(response)[0] === 1;
     });
     void opened.then(async (accepted) => {
@@ -81,7 +84,7 @@
         return;
       }
       running = true;
-      status = '';
+      shellState = 'running';
       terminal.options.disableStdin = false;
       fit.fit();
       void request({ kind: 'resize', cols: terminal.cols, rows: terminal.rows }).catch(reportError);
@@ -92,11 +95,11 @@
         if (disposed || !frame.length) break;
         if (frame.length > 1) await new Promise<void>((rendered) => terminal.write(frame.subarray(1), rendered));
       }
-      if (!disposed) status = 'Shell exited.';
+      if (!disposed) shellState = 'exited';
     }).catch((error) => {
       if (!disposed) {
-        status = '';
-        failure = String(error);
+        shellState = 'running';
+        failure = uiErrorMessage(error);
       }
     }).finally(() => {
       running = false;

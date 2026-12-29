@@ -2,6 +2,8 @@ import temml from 'temml';
 import type { MarkedExtension } from 'marked';
 import { escape } from './markdown-obsidian';
 
+export const equationTooLong = 'This equation is too long to render.';
+
 export function inlineMathAt(source: string, previous = '') {
   if (previous === '$') return;
   const match = /^\$(?![\s$])((?:\\[^\r\n]|[^\\$\r\n])+?)\$(?![\d$])/.exec(source);
@@ -25,7 +27,7 @@ export function displayMathAt(source: string) {
 }
 
 export function renderEquation(text: string, displayMode: boolean) {
-  if (text.length > 12_000) throw new Error('This equation is too long to render.');
+  if (text.length > 12_000) throw new Error(equationTooLong);
   return temml.renderToString(text, {
     displayMode, trust: false, throwOnError: true, maxExpand: 500, maxSize: [20, 20],
   });

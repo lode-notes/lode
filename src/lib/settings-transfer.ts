@@ -218,7 +218,8 @@ export async function exportSettingsFile(kind: TransferFileKind, text: string) {
   const name = `lode-${kind}.json`;
   if (mobileApp) return saveMobileExport({ type: 'text', name, text });
   if (isTauri()) {
-    const path = await save({ title: `Export ${kind.replace('-', ' ')}`, defaultPath: name, filters });
+    const title = kind === 'settings' ? t('Export settings') : kind === 'theme' ? t('Export theme') : t('Export style preset');
+    const path = await save({ title, defaultPath: name, filters });
     if (!path) return false;
     await writeTextFile(path, text);
   } else downloadBlob(new Blob([text], { type: 'application/json' }), name);
@@ -227,7 +228,9 @@ export async function exportSettingsFile(kind: TransferFileKind, text: string) {
 
 export async function importSettingsFile(kind: ImportFileKind, limit?: number, defaultPath?: string) {
   if (isTauri() && !mobileApp) {
-    const path = await open({ title: kind === 'Obsidian bookmarks' ? t('Import Obsidian bookmarks') : `Import ${kind.replace('-', ' ')}`, filters, defaultPath });
+    const title = kind === 'Obsidian bookmarks' ? t('Import Obsidian bookmarks')
+      : kind === 'settings' ? t('Import settings') : kind === 'theme' ? t('Import theme') : t('Import style preset');
+    const path = await open({ title, filters, defaultPath });
     if (path && limit !== undefined) return readStyleFile(path, limit);
     if (path) return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path));
     return;
@@ -240,6 +243,6 @@ export async function importSettingsFile(kind: ImportFileKind, limit?: number, d
     input.addEventListener('cancel', () => resolve(undefined), { once: true });
     input.click();
   });
-  if (file && limit !== undefined && file.size > limit) throw new Error(`Choose a file under ${Math.floor(limit / 1024)} KB.`);
+  if (file && limit !== undefined && file.size > limit) throw new Error(t('Choose a file under {size} KB.', { size: Math.floor(limit / 1024) }));
   return file?.text();
 }

@@ -173,6 +173,7 @@ fn open(
     sha256: &str,
     id: u32,
     (cols, rows): (u16, u16),
+    locale: Option<&str>,
 ) -> Result<bool, String> {
     validate_size(cols, rows)?;
     if window.label() != "main" && !window.label().starts_with("project-") {
@@ -182,17 +183,35 @@ fn open(
     let resolve = || working_directory(root, folder, |path| scope.is_allowed(path));
     let cwd = resolve()?;
 
+    // The caller chooses the language; the native consent dialog owns its wording.
+    let catalogs: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/native-interface-messages.json"
+    )))
+    .expect("valid bundled native interface catalogs");
+    let catalog = locale.and_then(|code| catalogs.get(code));
+    let t = |source: &str| {
+        catalog
+            .and_then(|messages| messages.get(source))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(source)
+            .to_owned()
+    };
+    let folder_name = if locale == Some("ar") {
+        format!("\u{2068}{}\u{2069}", cwd.display())
+    } else {
+        cwd.display().to_string()
+    };
+    let confirmation = t("Starting folder: {folder}\n\nCommands you run can access files and programs available to your account.")
+        .replace("{folder}", &folder_name);
     if !window
         .dialog()
-        .message(format!(
-            "Starting folder: {}\n\nCommands you run can access files and programs available to your account.",
-            cwd.display()
-        ))
-        .title("Open a local shell?")
+        .message(confirmation)
+        .title(t("Open a local shell?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "Open Terminal".into(),
-            "Cancel".into(),
+            t("Open Terminal"),
+            t("Cancel"),
         ))
         .parent(window)
         .blocking_show()
@@ -225,6 +244,7 @@ pub enum Action {
         sha256: String,
         cols: u16,
         rows: u16,
+        locale: Option<String>,
     },
     Read,
     Write {
@@ -252,6 +272,7 @@ pub async fn terminal_session(
                 sha256,
                 cols,
                 rows,
+                locale,
             } => {
                 return Ok(Response::new(vec![u8::from(open(
                     &window,
@@ -260,6 +281,7 @@ pub async fn terminal_session(
                     &sha256,
                     id,
                     (cols, rows),
+                    locale.as_deref(),
                 )?)]))
             }
             Action::Read => {
