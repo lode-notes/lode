@@ -33,6 +33,7 @@ mod outbox;
 pub(super) mod project;
 mod project_backup;
 mod pull;
+pub(super) mod realtime;
 mod record;
 
 static API: OnceLock<Option<Api>> = OnceLock::new();

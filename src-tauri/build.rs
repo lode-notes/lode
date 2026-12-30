@@ -103,6 +103,7 @@ fn main() {
                 "lode_sync_beta_available",
                 "lode_sync_account",
                 "lode_sync_project",
+                "lode_sync_realtime",
                 "lode_sync_mobile",
                 "community_settings",
                 "community_opt_in",

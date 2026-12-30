@@ -580,6 +580,8 @@ struct Tick {
     issue: Option<String>,
     recovered: bool,
     projects: Vec<ProjectSync>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    realtime_projects: Option<Vec<Uuid>>,
     #[serde(skip)]
     quota_blocked: bool,
     #[serde(skip)]
@@ -628,11 +630,13 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         return Ok(result);
     }
     let Some(user) = credentials::identity(target)? else {
+        result.realtime_projects = Some(Vec::new());
         return Ok(result);
     };
     let account = target.account_dir(user.id)?;
     let projects = Store::projects(&account).map_err(local_error)?;
     if projects.is_empty() {
+        result.realtime_projects = Some(Vec::new());
         return Ok(result);
     }
     // Serialize network sync with sign-in, unlock, and sign-out. Offline reads
@@ -646,6 +650,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         return Ok(result);
     }
     if !state.restore(api, target).await? {
+        result.realtime_projects = Some(Vec::new());
         result.issue = Some("Sign out and sign back in to resume syncing. Saved notes and changes stay on this device.".into());
         return Ok(result);
     }
@@ -653,6 +658,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
     if session.id != user.id {
         return Err("The Lode Sync account changed. Reopen the Sync view.".into());
     }
+    let mut realtime_projects = Vec::new();
     for project in projects {
         if !target.active()? {
             break;
@@ -664,6 +670,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
             let key = target
                 .project_key(user.id, project)?
                 .ok_or("Unlock this project again.")?;
+            realtime_projects.push(project);
             let store = Store::new(&account, project, &key);
             let recovered = {
                 let _lock = mobile_store::lock().map_err(local_error)?;
@@ -705,6 +712,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         let issue = issue.or_else(|| progress.quota_blocked.then(|| STORAGE_QUOTA_MESSAGE.into()));
         result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue, attachment_issue });
     }
+    result.realtime_projects = Some(realtime_projects);
     Ok(result)
 }
 

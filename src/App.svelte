@@ -295,6 +295,7 @@
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
   import { syncActivityStatus, syncSignInLabel, type SyncAccess, type SyncRound } from './lib/sync-activity';
+  import { syncRealtime } from './lib/sync-realtime';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -2472,6 +2473,8 @@
               round.activity.lastSuccess = Math.max(previous.lastSuccess ?? 0, round.activity.lastSuccess ?? 0) || null;
             }
             desktopSyncRound = round ?? undefined;
+            realtimeProject = round?.active ? round.activity?.projectId : undefined;
+            updateRealtime();
             if (round?.changed) void readProjectSettings(vault);
           }
           if (round?.issue) throw round.issue;
@@ -2507,22 +2510,29 @@
       }
     };
     const unsubscribe = vault.onLocalWrite(wake);
+    let realtimeProject: string | undefined;
+    const realtime = syncRealtime(wake);
+    const updateRealtime = () => realtime(navigator.onLine && realtimeProject ? [realtimeProject] : []);
     const reconnect = () => {
       retry = 1200;
       failed = false;
+      updateRealtime();
       wake();
     };
     const resume = () => { if (!document.hidden) reconnect(); };
     wakeDesktopSync = reconnect;
     window.addEventListener('online', reconnect);
+    window.addEventListener('offline', updateRealtime);
     document.addEventListener('visibilitychange', resume);
     timer = setTimeout(sync, 0);
     return () => {
       stopped = true;
       wakeDesktopSync = () => {};
       unsubscribe();
+      realtime([]);
       clearTimeout(timer);
       window.removeEventListener('online', reconnect);
+      window.removeEventListener('offline', updateRealtime);
       document.removeEventListener('visibilitychange', resume);
     };
   });

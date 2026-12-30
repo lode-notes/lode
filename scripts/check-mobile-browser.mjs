@@ -283,6 +283,15 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           case 'plugin:fs|remove': files.delete(path); save(); return;
           case 'plugin:resources|close': handles.delete(rid); return;
           case 'lode_sync_beta_available': return syncEnabled;
+          case 'lode_sync_realtime': {
+            const id = Number(args.onChange.toJSON().slice('__CHANNEL__:'.length));
+            if (args.projects.includes(syncProject)) {
+              window.wakeFromPeer = () => callbacks.get(id)({ index: 0, message: null });
+            } else {
+              delete window.wakeFromPeer;
+            }
+            return;
+          }
           case 'lode_sync_account':
             if (action.type === 'verify_code') sessionStorage.setItem('sync-email', action.email);
             if (action.type === 'sign_out') sessionStorage.removeItem('sync-email');
@@ -427,8 +436,10 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 if (action.type === 'recover') { edit = null; sessionStorage.removeItem('sync-edit'); }
                 return item;
               }
-              case 'tick': {
-                if (!navigator.onLine) throw new Error('Attempted an offline tick.');
+               case 'tick': {
+                 if (!navigator.onLine) throw new Error('Attempted an offline tick.');
+                 const realtimeTest = sessionStorage.getItem('sync-realtime-test') === 'true';
+                 if (realtimeTest) sessionStorage.setItem('sync-ticks', String(Number(sessionStorage.getItem('sync-ticks')) + 1));
                 const upload = sessionStorage.getItem('sync-attachment-draft');
                 if (upload) {
                   sessionStorage.setItem('sync-attachment-sent', JSON.parse(upload).name);
@@ -446,7 +457,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 }
                 for (const capture of captures) capture.state = 'synced';
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                return { changed, recovered, more: false, issue: null };
+                 return { changed, recovered, more: false, issue: null,
+                   ...(realtimeTest ? { realtimeProjects: [syncProject] } : {}) };
               }
             }
             throw new Error(`Unexpected mobile Sync action: ${action.type}`);
@@ -1073,6 +1085,20 @@ test('mobile Sync reads and edits project settings offline without showing .lode
       return note.item === 'replacement-settings' && note.state === 'queued' &&
         JSON.parse(note.text).settings.appearance.mode === 'light';
     });
+  }, true));
+
+test('mobile Sync runs a cursor round when a peer signals a change', { timeout: 60_000 }, () =>
+  withMobile(async (page) => {
+    await page.evaluate(() => sessionStorage.setItem('sync-realtime-test', 'true'));
+    await page.reload();
+    await page.waitForFunction(() => typeof window.wakeFromPeer === 'function');
+    const previousTicks = await page.evaluate(() => {
+      const count = Number(sessionStorage.getItem('sync-ticks'));
+      window.wakeFromPeer();
+      return count;
+    });
+    await page.waitForFunction((previous) => Number(sessionStorage.getItem('sync-ticks')) > previous,
+      previousTicks, { timeout: 3000 });
   }, true));
 
 test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>

@@ -202,6 +202,7 @@ pub fn run() {
             use tauri::Manager;
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.state::<community::Community>().close_window(window.label());
+                lode_sync::close_realtime(window.label());
                 #[cfg(desktop)]
                 {
                     window.state::<local_mcp::LocalMcp>().close_window(window.label());
@@ -377,6 +378,7 @@ pub fn run() {
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
             lode_sync::lode_sync_project,
+            lode_sync::lode_sync_realtime,
             #[cfg(mobile)]
             lode_sync::lode_sync_mobile,
             community::catalog::themes::style_catalog,

@@ -55,9 +55,12 @@ rquickjs-sys = { version = "0.15", features = ["bindgen"] }
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))'.dependencies]
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
+futures-util = { version = "0.3", features = ["sink"] }
 getrandom = "0.3"
 hkdf = "0.12"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+reqwest-websocket = "0.6"
+tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 lode-plugin-folders-ios = { path = "mobile/ios-folders" }

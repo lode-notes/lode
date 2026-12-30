@@ -82,6 +82,25 @@ pub(crate) async fn lode_sync_account(
     }
 }
 
+#[tauri::command]
+pub(crate) fn lode_sync_realtime(
+    window: tauri::WebviewWindow,
+    projects: Vec<uuid::Uuid>,
+    on_change: tauri::ipc::Channel<()>,
+) {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
+    windows_beta::realtime::subscribe(window.label(), projects, Some(on_change));
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", mobile)))]
+    let _ = (window, projects, on_change);
+}
+
+pub(crate) fn close_realtime(window: &str) {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
+    windows_beta::realtime::subscribe(window, Vec::new(), None);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", mobile)))]
+    let _ = window;
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",

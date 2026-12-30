@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lode-sync-realtime"
+description = "Enables the lode_sync_realtime command without any pre-configured scope."
+commands.allow = ["lode_sync_realtime"]
+
+[[permission]]
+identifier = "deny-lode-sync-realtime"
+description = "Denies the lode_sync_realtime command without any pre-configured scope."
+commands.deny = ["lode_sync_realtime"]

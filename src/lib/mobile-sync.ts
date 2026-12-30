@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { diffArrays } from 'diff';
+import { syncRealtime } from './sync-realtime';
 
 const syncedNoteMaxBytes = 360 * 1024;
 export const syncedNoteLimit = 'Synced notes can contain up to 360 KiB (368,640 UTF-8 bytes).';
@@ -158,7 +159,7 @@ export function restoreSyncedNoteLineEndings(original: string, edit: string) {
   }).join('');
 }
 
-type SyncRound = { changed: boolean; more: boolean; issue: string | null; recovered?: boolean; projects?: MobileSyncProgress[] };
+type SyncRound = { changed: boolean; more: boolean; issue: string | null; recovered?: boolean; projects?: MobileSyncProgress[]; realtimeProjects?: string[] };
 
 export function startMobileSync(update: (round: SyncRound) => void) {
   let stopped = false;
@@ -167,9 +168,16 @@ export function startMobileSync(update: (round: SyncRound) => void) {
   let timer: ReturnType<typeof setTimeout>;
   let backoff = 5_000;
   let idle = 12_000;
+  let realtimeProjects: string[] = [];
+  const realtime = syncRealtime(() => {
+    // Realtime hints can retry a pull sooner, but should not defeat error backoff.
+    if (backoff === 5_000) wake();
+  });
+  const updateRealtime = () => realtime(!stopped && !document.hidden && navigator.onLine ? realtimeProjects : []);
 
   function wake() {
     clearTimeout(timer);
+    updateRealtime();
     if (stopped || document.hidden) return;
     idle = 12_000;
     if (!navigator.onLine) {
@@ -194,6 +202,10 @@ export function startMobileSync(update: (round: SyncRound) => void) {
     }
     running = false;
     if (stopped) return;
+    if (round.realtimeProjects) {
+      realtimeProjects = round.realtimeProjects;
+      updateRealtime();
+    }
     update(round);
     backoff = round.issue ? Math.min(60_000, backoff * 2) : 5_000;
     if (requested || !navigator.onLine) wake();
@@ -211,6 +223,7 @@ export function startMobileSync(update: (round: SyncRound) => void) {
     wake,
     stop() {
       stopped = true;
+      updateRealtime();
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);

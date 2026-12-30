@@ -2403,6 +2403,12 @@
           "markdownDescription": "Enables the lode_sync_project command without any pre-configured scope."
         },
         {
+          "description": "Enables the lode_sync_realtime command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-lode-sync-realtime",
+          "markdownDescription": "Enables the lode_sync_realtime command without any pre-configured scope."
+        },
+        {
           "description": "Enables the loose_file command without any pre-configured scope.",
           "type": "string",
           "const": "allow-loose-file",
@@ -2833,6 +2839,12 @@
           "type": "string",
           "const": "deny-lode-sync-project",
           "markdownDescription": "Denies the lode_sync_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the lode_sync_realtime command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-lode-sync-realtime",
+          "markdownDescription": "Denies the lode_sync_realtime command without any pre-configured scope."
         },
         {
           "description": "Denies the loose_file command without any pre-configured scope.",

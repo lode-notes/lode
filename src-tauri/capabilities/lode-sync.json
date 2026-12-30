@@ -4,5 +4,5 @@
   "description": "Windows, macOS, and Linux project workspaces can access the Sync account and scoped project setup.",
   "platforms": ["windows", "macOS", "linux"],
   "windows": ["main", "project-*"],
-  "permissions": ["allow-lode-sync-beta-available", "allow-lode-sync-account", "allow-lode-sync-project"]
+  "permissions": ["allow-lode-sync-beta-available", "allow-lode-sync-account", "allow-lode-sync-project", "allow-lode-sync-realtime"]
 }
