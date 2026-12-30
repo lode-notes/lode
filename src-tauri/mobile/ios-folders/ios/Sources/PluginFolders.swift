@@ -34,7 +34,7 @@ final class PluginFolders: Plugin, UIDocumentPickerDelegate {
   @objc func sharedCaptureDirectory(_ invoke: Invoke) {
     let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.lode.mobile")
       ?.appendingPathComponent("QuickCapture", isDirectory: true)
-    if let directory {
+    if let directory = directory {
       invoke.resolve(["directory": directory.path])
     } else {
       invoke.resolve([:])
