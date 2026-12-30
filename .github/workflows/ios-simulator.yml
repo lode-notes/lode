@@ -29,7 +29,7 @@ jobs:
       - run: npm ci
       - name: Build for the iOS simulator
         run: |
-          npm run build:ios -- --debug --target aarch64-sim --ci
+          npm run build:ios -- --debug --target aarch64-sim --ci -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - name: Archive simulator build
         run: |
           app=src-tauri/gen/apple/build/arm64-sim/Lode.app

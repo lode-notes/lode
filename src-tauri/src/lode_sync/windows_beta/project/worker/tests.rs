@@ -1138,18 +1138,15 @@ fn upload_batch_replays_exact_claims_after_restart_and_handles_mixed_results() {
         let mut binding = binding(Uuid::new_v4());
         let key = Zeroizing::new([17; 32]);
         for path in ["Accepted.md", "Conflict.md", "Quota.md"] {
-            let mut file = fs::File::create(root.path().join(path)).unwrap();
-            file.write_all(b"reviewed local edit").unwrap();
-            file.sync_all().unwrap();
-            // Consent fingerprints include timestamps. Keep this transport fixture's
-            // modification time fixed while Windows finalizes its write metadata.
-            let modified = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-            file.set_times(fs::FileTimes::new().set_modified(modified)).unwrap();
+            fs::write(root.path().join(path), "reviewed local edit").unwrap();
         }
         binding.consent = consent::Consent::approve(
             &consent::reviewed_entries(root.path(), &binding.selection).unwrap(),
         );
         let mut worker = open(root.path(), state.path(), &binding);
+        // Exercise durable replay after initial upload approval. First-upload
+        // preview expiry is covered by the consent tests.
+        worker.journal.first_sent = binding.consent.approval_id();
         let capture = worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
         let mut operations = Vec::new();
         let mut results = Vec::new();
@@ -1193,7 +1190,7 @@ fn upload_batch_replays_exact_claims_after_restart_and_handles_mixed_results() {
         ]);
         let first_send = worker.send(&api, &session, &key, &binding, &capture, true).await;
         assert!(matches!(first_send, Ok(false)), "first batch send returned {first_send:?}");
-        assert!(worker.journal.first_sent.is_none());
+        assert_eq!(worker.journal.first_sent, binding.consent.approval_id());
         let mut worker = open(root.path(), state.path(), &binding);
         assert!(matches!(worker.send(&api, &session, &key, &binding, &capture, true).await, Ok(true)));
         assert_eq!(worker.journal.first_sent, binding.consent.approval_id());
