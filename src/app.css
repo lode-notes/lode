@@ -96,6 +96,13 @@ svg { flex: none; }
   overflow: auto hidden;
 }
 .mobile-workspace .rail-spacer { display: none; }
+.mobile-workspace .rail .mobile-capture-button {
+  display: flex;
+  width: auto;
+  gap: 5px;
+  padding-inline: 7px;
+  font-size: .85rem;
+}
 .mobile-workspace :is(.drawer-scrim, .dock-panel.drawer) {
   top: calc(var(--workspace-bar-height) + env(safe-area-inset-top));
   bottom: calc(var(--status-bar-height) + var(--mobile-rail-height) + env(safe-area-inset-bottom));
@@ -113,11 +120,56 @@ svg { flex: none; }
 .mobile-project-form { display: grid; gap: 8px; }
 .mobile-projects .backlink { min-height: 44px; }
 :root:has(.mobile-workspace) { overscroll-behavior: none; }
-:root:has(.mobile-workspace) dialog[open]:where(:not(.guided-tour)) {
+:root:has(.mobile-workspace) dialog[open]:where(:not(.guided-tour, .mobile-capture-dialog)) {
   max-height: calc(var(--mobile-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
   margin-top: max(12px, env(safe-area-inset-top));
 }
 :root:has(.mobile-workspace) dialog :is(input:not([type=checkbox], [type=radio]), textarea, select) { font-size: max(16px, 1em); }
+dialog.mobile-capture-dialog[open] {
+  position: fixed;
+  inset: auto 0 auto;
+  top: max(env(safe-area-inset-top), calc(var(--mobile-height, 100dvh) - env(safe-area-inset-bottom) - 390px));
+  display: flex;
+  flex-direction: column;
+  width: min(535px, calc(100vw - 16px));
+  max-height: min(390px, calc(var(--mobile-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  margin: 0 auto;
+  padding-bottom: 0;
+}
+.mobile-capture-dialog :is(button, select, input, summary) { min-height: 44px; }
+.mobile-capture-dialog .modal-heading { flex: none; }
+.modal-form.mobile-capture-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+}
+.mobile-capture-fields {
+  display: grid;
+  overflow: auto;
+  padding: 0 12px 4px;
+  gap: 10px;
+}
+.mobile-capture-form textarea { min-height: 76px; resize: none; }
+.mobile-capture-form summary { display: list-item; align-content: center; cursor: pointer; }
+.mobile-capture-actions {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 6px 12px 10px;
+  background: var(--surface);
+}
+.mobile-capture-form .mobile-capture-actions button { justify-self: stretch; }
+.mobile-capture-actions .capture-destination, .mobile-capture-form .capture-draft {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .workspace-bar {
   grid-area: topbar;
@@ -901,7 +953,8 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .status-feedback { color: var(--accent); font-weight: 650; }
 .status-warning { color: var(--warning); }
 .status-toast { position: absolute; z-index: 4; right: 12px; bottom: 12px; max-width: calc(100% - 62px); pointer-events: none; }
-.status-toast:not(:empty) { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--lode-control-radius); background: var(--surface); color: var(--text); font-size: .857rem; overflow-wrap: anywhere; }
+.status-toast:has(:not(:empty)) { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--lode-control-radius); background: var(--surface); color: var(--text); font-size: .857rem; overflow-wrap: anywhere; }
+.status-toast button { min-height: 44px; margin-inline-start: 8px; pointer-events: auto; }
 
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 25px; color: var(--muted); }
 .empty-state.full {

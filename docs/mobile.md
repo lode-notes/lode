@@ -8,7 +8,11 @@ Use **Open file** in the bottom toolbar or command palette to preview Markdown, 
 
 ## Quick Capture shortcuts
 
-On Android, share selected text or a link from another app and choose **Lode** in the share sheet. Review or edit the text in **Quick Capture**, then tap **Save capture**. Sharing does not save anything until you confirm.
+Tap **Capture** in the bottom toolbar to jot something down. The composer keeps **Save capture** and the destination within reach when the keyboard is open. Tap the destination to choose `Quick Capture.md`, **Today’s note**, a recently opened note, or another Markdown path. **Make default for this project** remembers your choice on this device. Saving leaves the current note open; tap **Open note** in the confirmation to visit the destination.
+
+Unfinished drafts stay on this device when you close the composer, switch apps, or restart Lode. Tap **Capture** again to resume. The destination button also reveals **Saved drafts**, **New capture**, and **Discard draft** when available. A shared draft is kept separately from any capture you were already writing.
+
+On Android, share selected text or a link from another app and choose **Lode** in the share sheet. On iPhone, choose **Share → Lode → Add draft** and open Lode to review it. Both flows let you edit the draft and destination before tapping **Save capture**.
 
 On Android, add **Lode Capture** from your home screen's widget picker. Tap **Quick Capture** to start a draft or **Today’s note** to open the current project's daily journal note. The Today shortcut uses your project's Daily Notes folder, filename, and template settings.
 
@@ -23,7 +27,11 @@ Use these links on Android and iPhone, including in the **Open URLs** action in 
 
 In Shortcuts, turn on **Show in Share Sheet** and set the shortcut to receive text. Apply **URL Encode** to **Shortcut Input**, put the result after `lode://capture?text=` in a **URL** action, then use **Open URLs**.
 
-Lode uses the open or most recently opened project when available. If there is no project, choose one in Lode and continue with the same draft. Review the text and any destination before tapping **Save capture**. A destination must be a project-relative Markdown path. Lode appends to `Quick Capture.md` when the link omits the destination.
+Lode uses the open or most recently opened project when available. If there is no project, choose one in Lode and continue with the same draft. A destination supplied in the link must be a project-relative Markdown path. When the link omits it, Lode uses the project’s default capture destination.
+
+### Direct to Quick Capture.md
+
+To skip review from a shortcut you control, open the composer’s destination menu, expand **Direct capture shortcut**, and tap **Enable and copy shortcut link**. In your shortcut or automation, append URL-encoded text to the copied link and open the resulting URL. The link appends directly to `Quick Capture.md` only when its configured project is active. Keep this link private. To revoke it, use **Disable direct capture shortcut** in the same menu. Ordinary sharing and shortcuts without the private link still open a review draft.
 
 ## Moving projects between devices
 
@@ -82,7 +90,7 @@ npm run dev:ios
 
 The **iOS simulator build** GitHub Actions workflow runs the same build on macOS without signing credentials.
 
-For a physical iPhone, select an Apple development team. Use `APPLE_DEVELOPMENT_TEAM` or the generated Xcode project's **Signing & Capabilities**. For TestFlight and App Store distribution, configure the App Store Connect app, certificates, and provisioning, then archive in Xcode or use `npm run build:ios -- --target aarch64`. Confirm that `app.lode.mobile` is the identifier you want to register before signing either mobile release.
+For a physical iPhone, select an Apple development team for the app and its `CaptureShare` extension. Use `APPLE_DEVELOPMENT_TEAM` before initializing, or select the team for both targets in Xcode under **Signing & Capabilities**. Register `app.lode.mobile` and `app.lode.mobile.capture-share` and enable the `group.app.lode.mobile` App Group for both IDs. For TestFlight and App Store distribution, configure certificates and provisioning for both targets, then archive in Xcode using automatic signing or use `npm run build:ios -- --target aarch64`.
 
 ## Device smoke check
 
@@ -92,7 +100,7 @@ For a physical iPhone, select an Apple development team. Use `APPLE_DEVELOPMENT_
 4. Pick an external Markdown file with **Open file** and confirm the viewer is read-only. Cancel once, then import a copy and check that the original is unchanged. Try Downloads and another storage provider on Android, and On My iPhone and iCloud Drive on iPhone. Import an attachment using the OS picker, save a copy, and export HTML. On iPhone, confirm the files are visible in Files. Open a text PDF and try the built-in tools you use on desktop.
 5. Install **Project Publish** and enable it for the project. Run **Publish project as website**, select notes including one marked `publish: false`, and export the website ZIP. Unzip it and verify the site, search, included images, and omission of the private note. Cancel the export once on Android.
 6. Run **Record audio**, try denying and allowing the prompt, and check playback from the saved note link after **Stop recording**. On Android, print a note containing an image and save it as a PDF, then verify the saved file contains the note rather than the workspace UI.
-7. On Android, share a link to **Lode** from a browser while Lode is closed. Verify Quick Capture preserves the entire URL and saves only after confirmation. With Lode already open, share selected text containing punctuation or line breaks, then cancel and confirm nothing was appended.
+7. Open **Capture**, type a draft, and force-close Lode. Reopen and confirm the draft and destination are still there. With the keyboard open in both orientations, check that **Save capture** is reachable. Share a link and then selected text containing punctuation or line breaks. On iPhone, use **Add draft** and reopen Lode. Confirm that sharing keeps the entire text in a separate draft and only writes to the project after **Save capture**.
 8. Enable **Import & Capture**, open a note for editing, and run **Scan into current note**. Cancel the camera once, then take two photos. Adjust the corners by touch, rotate one page, reorder the pages, and verify the attached PDF. Repeat with **Business card**, check recognized fields, and verify the linked contact note and its image.
 
 `npm run check:mobile-browser` exercises the phone layout, project flow, printing, and recording with mocked native calls and a fake microphone. `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib project_archive` and the same command with `export_archive` check real ZIP handling. To include website export in the browser check, set `LODE_TEST_PUBLISH_PACKAGE` to a built Project Publish package.

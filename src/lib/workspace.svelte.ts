@@ -61,6 +61,11 @@ import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
 
+function appendCapture(text: string, entry: string) {
+  const separator = !text || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+  return text + separator + entry;
+}
+
 type NoteAnalysis = ReturnType<typeof analyzeNote>;
 
 interface IndexedNote extends Omit<NoteAnalysis, 'outline'> {
@@ -2131,27 +2136,30 @@ export class Workspace {
     });
   }
 
-  async saveQuickCapture(content: string, now: Date, destination = quickCapturePath) {
+  validateCaptureDestination(destination: string) {
     const path = destination.trim();
-    if (!safeRelative(path) || !isMarkdown(path)) throw new Error('Enter a project-relative Markdown path such as Inbox/Notes.md.');
+    if (!safeRelative(path) || !isMarkdown(path)) throw new Error(t('Enter a project-relative Markdown path such as Inbox/Notes.md.'));
     const name = fileName(path);
     const folder = parentPath(path);
-    if (newNotePath(name) !== `${noteTitle(name)}.md`) throw new Error('Enter a valid destination note name.');
-    if (portableFolder(folder) !== folder) throw new Error('Enter a valid destination folder.');
+    if (newNotePath(name) !== `${noteTitle(name)}.md`) throw new Error(t('Enter a valid destination note name.'));
+    if (portableFolder(folder) !== folder) throw new Error(t('Enter a valid destination folder.'));
+    return { name, folder };
+  }
+
+  async saveQuickCapture(content: string, now: Date, destination = quickCapturePath, initial?: () => Promise<string>) {
+    const { name, folder } = this.validateCaptureDestination(destination);
     return this.manageFiles(async (vault) => {
       const entry = `## ${now.toLocaleString()}\n\n${editorText(content)}\n`;
       const directory = await vault.prepareProjectFolder(folder);
       const existing = await vault.findFolderNote(name, directory);
       if (!existing) {
-        const markdown = this.newNoteMarkdown(`# ${noteTitle(name)}\n\n${entry}`, now);
+        const markdown = initial ? appendCapture(await initial(), entry) : this.newNoteMarkdown(`# ${noteTitle(name)}\n\n${entry}`, now);
         const created = await this.createInVault(vault, directory ? `${directory}/${name}` : name, markdown);
         return created.path;
       }
 
       await this.writeStoredNote(vault, existing, (raw) => {
-        const text = editorText(raw);
-        const separator = !text || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
-        return diskText(text + separator + entry, raw);
+        return diskText(appendCapture(editorText(raw), entry), raw);
       });
       this.addImportedFile(existing, vault);
       return existing;

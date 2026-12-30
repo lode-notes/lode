@@ -4,14 +4,14 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'svelte/compiler';
 import ts from 'typescript';
-import { nativeInterfaceMessages } from './native-interface-messages.mjs';
+import { nativeInterfaceMessages, shareInterfaceMessages } from './native-interface-messages.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const sourceDir = join(root, 'src');
 const catalogDir = join(sourceDir, 'lib', 'locales');
 
 function extractMessages() {
-  const messages = new Set(nativeInterfaceMessages());
+  const messages = new Set([...nativeInterfaceMessages(), ...shareInterfaceMessages()]);
   for (const entry of readdirSync(sourceDir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.(svelte|ts)$/.test(entry.name)) continue;
     const file = join(entry.parentPath, entry.name);

@@ -8,6 +8,8 @@ pub struct CaptureRequest {
     path: Option<String>,
     text: Option<String>,
     today: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    direct: Option<String>,
 }
 
 impl CaptureRequest {
@@ -40,7 +42,7 @@ impl CaptureRequest {
             }
             _ => return None,
         };
-        Some(Self { path, text, today: false })
+        Some(Self { path, text, ..Self::default() })
     }
 
     #[cfg(any(mobile, test))]
@@ -66,12 +68,20 @@ impl CaptureRequest {
                     let field = match key.as_ref() {
                         "text" => &mut request.text,
                         "path" => &mut request.path,
+                        "direct" => &mut request.direct,
                         _ => return None,
                     };
                     if field.is_some() {
                         return None;
                     }
                     *field = Some(value.into_owned());
+                }
+                if let Some(token) = &request.direct {
+                    if uuid::Uuid::parse_str(token).is_err() || request.path.is_some()
+                        || request.text.as_deref().is_none_or(|text| text.trim().is_empty())
+                    {
+                        return None;
+                    }
                 }
                 Some(request)
             }
@@ -149,6 +159,70 @@ pub fn take_capture_request(
         .lock()
         .map(|mut queue| std::mem::take(&mut *queue))
         .unwrap_or_default()
+}
+
+#[cfg(target_os = "ios")]
+#[derive(serde::Serialize)]
+pub struct SharedCapture {
+    id: String,
+    text: String,
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn shared_captures(
+    window: tauri::Window,
+    received: Option<Vec<String>>,
+) -> Result<Vec<SharedCapture>, String> {
+    use std::{fs, io::ErrorKind};
+    use tauri::Manager;
+
+    const ERROR: &str = "Could not open shared captures.";
+    if window.label() != "main" {
+        return Ok(Vec::new());
+    }
+    let Some(directory) = crate::community::platform::mobile_folders::shared_capture_directory(window.app_handle())? else {
+        return Ok(Vec::new());
+    };
+    if let Some(received) = received {
+        for id in received {
+            let Ok(uuid) = uuid::Uuid::parse_str(&id) else { continue };
+            if id != uuid.to_string() {
+                continue;
+            }
+            match fs::remove_file(directory.join(format!("{id}.txt"))) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(_) => return Err(ERROR.into()),
+            }
+        }
+        return Ok(Vec::new());
+    }
+
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(ERROR.into()),
+    };
+    let mut drafts = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_stem().and_then(|name| name.to_str()) else { continue };
+        if path.extension().and_then(|extension| extension.to_str()) != Some("txt")
+            || !uuid::Uuid::parse_str(id).is_ok_and(|uuid| id == uuid.to_string())
+        {
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&path) else { continue };
+        if !metadata.is_file() || metadata.len() > 256 * 1024 {
+            continue;
+        }
+        drafts.push((metadata.modified().ok(), id.to_owned(), path));
+    }
+    drafts.sort_by_key(|(time, _, _)| *time);
+    Ok(drafts.into_iter().take(8).filter_map(|(_, id, path)| {
+        fs::read_to_string(path).ok().map(|text| SharedCapture { id, text })
+    }).collect())
 }
 
 #[cfg(desktop)]
@@ -437,7 +511,7 @@ mod tests {
         let expected = CaptureRequest {
             path: Some("Inbox/Meeting Notes.md".into()),
             text: Some("Résumé\n--safe-mode | a".into()),
-            today: false,
+            ..CaptureRequest::default()
         };
         assert_eq!(CaptureRequest::parse(&args, false), Some(expected));
         let wire = args.join("|");
@@ -459,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn mobile_links_only_request_today_or_capture_review() {
+    fn mobile_links_validate_review_and_direct_capture() {
         let parse = |text: &str| CaptureRequest::from_link(&reqwest::Url::parse(text).unwrap());
         assert_eq!(
             parse("lode://today"),
@@ -485,11 +559,19 @@ mod tests {
                 ..CaptureRequest::default()
             })
         );
+        let token = "92c778c7-3090-45fe-86d1-ff975783c0e4";
+        assert_eq!(
+            parse(&format!("lode://capture?direct={token}&text=Hi")),
+            Some(CaptureRequest { direct: Some(token.into()), text: Some("Hi".into()), ..CaptureRequest::default() })
+        );
+        assert!(parse(&format!("lode://capture?direct={token}&text=Hi&path=Other.md")).is_none());
+        assert!(parse(&format!("lode://capture?direct={token}&text=%20")).is_none());
         for url in [
             "https://capture?text=Hi",
             "lode://today?text=Hi",
             "lode://plugin-global/hook",
             "lode://capture?text=Hi&save=true",
+            "lode://capture?direct=true&text=Hi",
             "lode://capture?path=One.md&path=Two.md",
             "lode://capture?text=Hi&text=Again",
             "lode://capture/other",

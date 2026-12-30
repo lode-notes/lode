@@ -329,6 +329,8 @@ pub fn run() {
             #[cfg(desktop)]
             tray::set_tray_preferences,
             capture::take_capture_request,
+            #[cfg(target_os = "ios")]
+            capture::shared_captures,
             #[cfg(desktop)]
             capture::open_capture_window,
             #[cfg(desktop)]

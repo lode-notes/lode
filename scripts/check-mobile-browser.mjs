@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
-async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null, captureRequests = []) {
+async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null, captureRequests = [], sharedCaptures = null) {
   const outDir = process.env.LODE_TEST_MOBILE_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -16,12 +16,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
       ...(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' }),
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     });
-    const page = await browser.newPage(devices['Pixel 7']);
+    const page = await browser.newPage(devices[sharedCaptures === null ? 'Pixel 7' : 'iPhone 13']);
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const sessionOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_SESSION_ONLY === '1';
-    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle, captureRequests, sessionOnly }) => {
+    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle, captureRequests, sharedCaptures, sessionOnly }) => {
       const dataViews = pluginEnabled === 'bases';
       const platformFixture = pluginEnabled === 'platform';
       const vaultFixture = pluginEnabled === 'vault';
@@ -129,6 +129,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             if (args.event === 'quick-capture-requested') captureListener = args.handler;
             return args.handler;
           case 'take_capture_request': return captureRequests.splice(0);
+          case 'shared_captures': {
+            const pending = JSON.parse(sessionStorage.getItem('ios-shares') ?? JSON.stringify(sharedCaptures));
+            if (!args.received) return pending;
+            sessionStorage.setItem('ios-shares', JSON.stringify(pending.filter(({ id }) => !args.received.includes(id))));
+            return [];
+          }
           case 'open_sample_project': {
             const name = 'Sample project';
             const root = `/private/Projects/${name}`;
@@ -465,8 +471,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, { syncEnabled, pluginEnabled, officialBundle, captureRequests, sessionOnly });
-    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    }, { syncEnabled, pluginEnabled, officialBundle, captureRequests, sharedCaptures, sessionOnly });
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 60_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
     try {
       await check(page, tools);
@@ -571,6 +577,83 @@ test('mobile shortcuts preserve capture review and open today’s journal note',
     assert.equal(daily, `Daily/${today}.md`);
   }, false, false, null, [capture(prefilled, 'Inbox/Meeting notes.md')]);
 });
+
+test('mobile capture restores drafts and uses project destinations and private shortcuts', { timeout: 120_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.getByRole('button', { name: 'Skip tour' }).tap();
+    const launch = tools.getByRole('button', { name: 'Quick capture', exact: true });
+    const review = page.getByRole('dialog', { name: 'Quick capture' });
+    const text = review.getByLabel('Capture text');
+    const destination = review.getByLabel('Capture destination', { exact: true });
+    const destinationButton = review.locator('.capture-destination');
+    const submit = () => review.getByRole('button', { name: 'Save capture' }).tap();
+    const close = () => review.getByRole('button', { name: 'Close dialog' }).tap();
+    const files = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('files') ?? '[]'));
+    const send = (text, direct) => page.evaluate((request) => window.launchCaptureShortcut(request), { text, direct, path: null });
+
+    await launch.tap();
+    assert.equal(await text.evaluate((field) => field === document.activeElement), true);
+    await text.fill('An interrupted thought');
+    await page.reload();
+    await launch.tap();
+    assert.equal(await text.inputValue(), 'An interrupted thought');
+
+    await send('A separate share');
+    assert.equal(await text.inputValue(), 'An interrupted thought');
+    await close();
+    await page.waitForFunction(() => document.querySelector('#capture-text')?.value === 'A separate share');
+    assert.equal(await text.evaluate((field) => field === document.activeElement), false);
+    await destinationButton.tap();
+    await destination.selectOption('today');
+    await review.getByRole('button', { name: 'Make default for this project' }).tap();
+    await submit();
+    const openNote = page.getByRole('button', { name: 'Open note', exact: true });
+    await openNote.tap();
+    await page.locator('.document-pane[data-active] [data-note-path^="Daily/"]').waitFor();
+    assert.ok((await files()).some(([path, body]) => path.includes('/Daily/') && body.includes('A separate share')));
+
+    await launch.tap();
+    assert.equal(await text.inputValue(), 'An interrupted thought');
+    assert.match(await destinationButton.innerText(), /Today’s note/u);
+    await destinationButton.tap();
+    await destination.selectOption('Start here.md');
+    await submit();
+    await review.waitFor({ state: 'hidden' });
+    assert.ok((await files()).some(([path, body]) => path.endsWith('/Start here.md') && body.includes('An interrupted thought')));
+
+    await launch.tap();
+    assert.match(await destinationButton.innerText(), /Today’s note/u);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value) => { window.captureLink = value; } } });
+    });
+    await destinationButton.tap();
+    await review.getByText('Direct capture shortcut', { exact: true }).tap();
+    await review.getByRole('button', { name: 'Enable and copy shortcut link' }).tap();
+    const direct = new URL(await page.evaluate(() => window.captureLink)).searchParams.get('direct');
+    assert.ok(direct);
+    await close();
+    await send('From a private shortcut', direct);
+    await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('files') ?? '[]')
+      .some(([path, body]) => path.endsWith('/Quick Capture.md') && body.includes('From a private shortcut')));
+    assert.equal(await review.isVisible(), false);
+    await send('Still needs review', 'e066353b-3d9b-48b0-a3f7-1453201de688');
+    await page.waitForFunction(() => document.querySelector('#capture-text')?.value === 'Still needs review');
+    assert.ok(!(await files()).some(([, body]) => body.includes('Still needs review')));
+  }));
+
+test('iPhone share drafts are kept for review across restarts', { timeout: 120_000 }, () =>
+  withMobile(async (page, tools) => {
+    const review = page.getByRole('dialog', { name: 'Quick capture' });
+    const text = review.getByLabel('Capture text');
+    await review.waitFor();
+    assert.equal(await text.inputValue(), 'A link from the iPhone share sheet');
+    await page.waitForFunction(() => sessionStorage.getItem('ios-shares') === '[]');
+    await review.getByRole('button', { name: 'Close dialog' }).tap();
+    await page.reload();
+    await tools.getByRole('button', { name: 'Quick capture', exact: true }).tap();
+    assert.equal(await text.inputValue(), 'A link from the iPhone share sheet');
+    assert.ok(!(await page.evaluate(() => sessionStorage.getItem('files') ?? '')).includes('A link from the iPhone share sheet'));
+  }, false, false, null, [], [{ id: 'c3b6c75e-d34c-4269-b399-532779e5b044', text: 'A link from the iPhone share sheet' }]));
 
 test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 }, () =>
   withMobile(async (page) => {

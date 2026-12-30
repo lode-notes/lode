@@ -8,6 +8,17 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 struct Folders(PluginHandle<Wry>);
 
 #[cfg(target_os = "ios")]
+pub(crate) fn shared_capture_directory(app: &AppHandle) -> Result<Option<PathBuf>> {
+    #[derive(Deserialize)]
+    struct Reply {
+        directory: Option<PathBuf>,
+    }
+    let reply: Reply = app.state::<Folders>().0.run_mobile_plugin("sharedCaptureDirectory", ())
+        .map_err(|_| "Could not open shared captures.")?;
+    Ok(reply.directory)
+}
+
+#[cfg(target_os = "ios")]
 pub(crate) fn read_secret(app: &AppHandle, name: &str) -> Result<Option<String>> {
     #[derive(Deserialize)]
     struct Reply {

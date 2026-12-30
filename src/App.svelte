@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import { captureDestinationKey, captureDraftsKey, captureShortcutKey, loadCaptureDrafts, loadDirectCaptureShortcut,
+    type MobileCaptureDraft } from './lib/mobile-capture';
   import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -291,7 +293,7 @@
   import type { TagScope } from './lib/note-tags';
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
-  import { closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
+  import { androidApp, closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileQueuedEdits, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
@@ -852,11 +854,19 @@
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   let pdfStatus = $state('');
-  type CaptureLaunch = { path: string | null; text: string | null; today?: boolean };
+  type CaptureLaunch = { path: string | null; text: string | null; today?: boolean; direct?: string; draftId?: string };
   const captureDraft = $state({ text: '', path: undefined as string | undefined });
   let captureLaunch = $state<{ text: string; path?: string }>();
   let capture = $derived(captureLaunch ?? captureDraft);
   let captureRequests = $state<CaptureLaunch[]>([]);
+  let mobileCaptureDrafts = $state.raw(mobileApp ? loadCaptureDrafts() : []);
+  let mobileCapture = $state.raw<MobileCaptureDraft>();
+  let mobileCaptureOptions = $state(false);
+  let mobileCaptureCustom = $state(false);
+  let mobileCaptureSaving = $state(false);
+  let mobileCaptureDefault = $state<string>();
+  let captureShortcut = $state(mobileApp ? loadDirectCaptureShortcut() : undefined);
+  let captureSavedNote = $state.raw<{ vault: NonNullable<typeof model.vault>; path: string }>();
   let captureWindowOpened = $state(false);
   let openingCaptureWindow = $state(false);
   let captureWindowListener: Promise<() => void> | undefined;
@@ -2662,8 +2672,9 @@
     updateMobileViewport();
     visualViewport?.addEventListener('resize', updateMobileViewport);
     const firstLaunch = !recentVaults.length;
+    const hasCaptureAtStartup = () => captureRequests.length || mobileApp && mobileCaptureDrafts.length;
     const offerTour = () => {
-      if (transferToken || disposed || captureRequests.length || !firstLaunch) return;
+      if (transferToken || disposed || hasCaptureAtStartup() || !firstLaunch) return;
       try { if (localStorage.getItem(guidedTourKey) || hasSavedSampleNotes()) return; }
       catch { /* The tour can still be dismissed for this session. */ }
       openGuidedTour();
@@ -2672,7 +2683,7 @@
       if (transferToken || disposed || (!mobileApp && captureRequests.length) || currentModal || model.busy || model.vault) return;
       const latest = recentVaults[0];
       if (!latest || latest === sampleProjectRoot) {
-        if (!captureRequests.length || !firstLaunch) await openSampleProject();
+        if (!hasCaptureAtStartup() || !firstLaunch) await openSampleProject();
       } else if (mobileApp) {
         if (latest.startsWith('lode-sync:')) {
           const projects = await listMobileSyncProjects().catch(() => []);
@@ -2776,16 +2787,46 @@
     const checkCaptureRequest = async () => {
       try {
         const requests = await invoke<CaptureLaunch[]>('take_capture_request');
-        if (!disposed && requests.length) captureRequests = [...captureRequests, ...requests].slice(-16);
+        if (!disposed && requests.length) {
+          captureRequests = [...captureRequests, ...(mobileApp ? stageMobileCaptures(requests) : requests)];
+        }
       } catch (error) { if (!disposed) uiError = message(error); }
     };
+    let checkingSharedCaptures = false;
+    const checkSharedCaptures = async () => {
+      if (disposed || checkingSharedCaptures || document.hidden) return;
+      checkingSharedCaptures = true;
+      try {
+        const shared = await invoke<{ id: string; text: string }[]>('shared_captures');
+        if (disposed || !shared.length) return;
+        const previous = mobileCaptureDrafts;
+        const additions = shared.filter(({ id }) => !previous.some((draft) => draft.id === id))
+          .map(({ id, text }) => ({ id, text, project: vaultKey }));
+        if (!persistMobileCaptures([...previous, ...additions])) {
+          mobileCaptureDrafts = previous;
+          return;
+        }
+        captureRequests = [...captureRequests, ...additions.map(({ id, text }) => ({ text, path: null, draftId: id }))];
+        await invoke('shared_captures', { received: shared.map(({ id }) => id) });
+      } catch {
+        if (!disposed) uiError = t('Could not open shared captures.');
+      } finally { checkingSharedCaptures = false; }
+    };
+    const receivesSharedCaptures = mobileApp && !androidApp;
+    if (receivesSharedCaptures) {
+      document.addEventListener('visibilitychange', checkSharedCaptures);
+      window.addEventListener('focus', checkSharedCaptures);
+    }
     const captureReady = mobileApp || desktopWindow && !detachedToken
       ? (mobileApp
         ? listen('quick-capture-requested', checkCaptureRequest)
-        : getCurrentWindow().listen('quick-capture-requested', checkCaptureRequest)).then((stop) => {
+        : getCurrentWindow().listen('quick-capture-requested', checkCaptureRequest)).then(async (stop) => {
         if (disposed) stop();
         else unlistenCapture = stop;
-        if (!disposed && !projectToken) return checkCaptureRequest();
+        if (!disposed && !projectToken) {
+          await checkCaptureRequest();
+          if (receivesSharedCaptures) await checkSharedCaptures();
+        }
       }).catch((error) => { if (!disposed) uiError = message(error); })
       : undefined;
     if (desktopWindow) {
@@ -2848,6 +2889,8 @@
       void captureWindowListener?.then((stop) => stop()).catch(() => undefined);
       unlisten?.();
       unlistenCapture?.();
+      document.removeEventListener('visibilitychange', checkSharedCaptures);
+      window.removeEventListener('focus', checkSharedCaptures);
       unlistenTrayQuit?.();
       unlistenDrop?.();
       visualViewport?.removeEventListener('resize', updateMobileViewport);
@@ -2870,12 +2913,19 @@
       const resume = shortcutProject;
       shortcutProject = undefined;
       if (resume === 'capture') {
-        void showModal('capture');
+        if (mobileCapture) {
+          loadMobileCaptureDefault(vaultKey);
+          updateMobileCapture({ ...mobileCapture, project: vaultKey });
+          void showModal('capture');
+        }
       } else if (resume === 'today') {
         if (model.vault) void runJournalNote('daily');
       } else {
         const request = captureRequests.shift();
-        if (!request?.today) void openCapture(request);
+        if (request?.direct && model.vault && captureShortcut?.project === vaultKey &&
+            captureShortcut.token === request.direct && request.text?.trim()) {
+          void saveDirectCapture(request);
+        } else if (!request?.today) void openCapture(request);
         else if (model.vault) void runJournalNote('daily');
         else {
           shortcutProject = 'today';
@@ -2924,9 +2974,10 @@
   }
 
   function notify(text: string) {
+    captureSavedNote = undefined;
     feedback = text;
     clearTimeout(feedbackTimer);
-    feedbackTimer = setTimeout(() => { feedback = ''; }, 2600);
+    feedbackTimer = setTimeout(() => { feedback = ''; captureSavedNote = undefined; }, 2600);
   }
 
   function checkDailyAppUpdate() {
@@ -3074,7 +3125,7 @@
     return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
   }
 
-  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, historyPath?: string) {
+  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, historyPath?: string, captureFromTap = false) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
     syncHistoryPath = historyPath;
     closeLookup(false);
@@ -3123,6 +3174,14 @@
     }
     if (kind === 'paste') {
       void loadPaste().catch((error) => { modalError = message(error); });
+    }
+    if (mobileApp && kind === 'capture') {
+      // WKWebView can show the keyboard when focus is still part of the tap.
+      if (captureFromTap) flushSync();
+      else await tick();
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector<HTMLElement>(mobileCapture?.text ? '#modal-title' : '#capture-text')?.focus();
+      return;
     }
     await tick();
     if (kind === 'plugin-suggestion' && currentModal !== kind) return;
@@ -3200,7 +3259,7 @@
   }
 
   function closeModal() {
-    if (mobileProjectBusy || mobileSyncEditing) return;
+    if (mobileProjectBusy || mobileSyncEditing || mobileCaptureSaving && currentModal === 'capture') return;
     if (currentModal === 'recent-vaults' && mobileZipPreview) dismissMobileZipPreview();
     if (currentModal === 'paste') resetPasteJob();
     if (resumePalette) {
@@ -5994,8 +6053,28 @@
     }
   }
 
-  function openCapture(request?: CaptureLaunch) {
-    if (currentModal === 'capture') { field?.focus(); return; }
+  function openCapture(request?: CaptureLaunch, fromTap = false) {
+    if (currentModal === 'capture') {
+      if (!mobileApp) field?.focus();
+      return;
+    }
+    if (mobileApp) {
+      const staged = request?.draftId ? mobileCaptureDrafts.find(({ id }) => id === request.draftId) : undefined;
+      const restored = staged ?? (!request
+        ? mobileCaptureDrafts.find(({ project }) => project === null || project === vaultKey) : undefined);
+      if (restored?.project && restored.project !== vaultKey) return;
+      loadMobileCaptureDefault(vaultKey);
+      mobileCaptureOptions = false;
+      mobileCapture = restored ?? {
+        id: request?.draftId ?? crypto.randomUUID(), project: vaultKey,
+        text: request?.text ?? '', destination: request?.path ?? undefined,
+      };
+      mobileCaptureCustom = isCustomCaptureDestination(mobileCapture.destination);
+      if (mobileCapture.text || mobileCapture.destination !== undefined) {
+        updateMobileCapture({ ...mobileCapture, project: vaultKey });
+      }
+      return showModal('capture', undefined, undefined, fromTap);
+    }
     captureLaunch = request && (request.path !== null || request.text !== null)
       ? { text: request.text ?? '', path: request.path ?? undefined }
       : undefined;
@@ -6092,26 +6171,8 @@
     } finally { openingCaptureWindow = false; }
   }
 
-  function chooseCaptureProject() {
-    if (!mobileApp) return switchVault(recentVaults[0]);
-    shortcutProject = 'capture';
-    return openFolder();
-  }
-
   async function saveCaptureShortcut() {
     if (await invoke<boolean>('save_capture_shortcut')) notify('Quick Capture shortcut saved');
-  }
-
-  async function saveCapture(event: SubmitEvent) {
-    event.preventDefault();
-    if (!model.vault || !capture.text.trim() || model.busy) return;
-    modalError = '';
-    try {
-      const path = await model.saveQuickCapture(capture.text, new Date(), capture.path);
-      capture.text = '';
-      closeModal();
-      notify(`Saved to ${path}`);
-    } catch (error) { modalError = message(error); }
   }
 
   async function createTimestampedNote() {
@@ -6641,6 +6702,179 @@
     await reconcileTabs();
   }
 
+  function chooseCaptureProject() {
+    if (!mobileApp) return switchVault(recentVaults[0]);
+    shortcutProject = 'capture';
+    return openFolder();
+  }
+
+  async function saveCapture(event: SubmitEvent) {
+    event.preventDefault();
+    if (!model.vault || !capture.text.trim() || model.busy) return;
+    modalError = '';
+    try {
+      const path = await model.saveQuickCapture(capture.text, new Date(), capture.path);
+      capture.text = '';
+      closeModal();
+      notify(`Saved to ${path}`);
+    } catch (error) { modalError = message(error); }
+  }
+
+  function submitCaptureShortcut(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
+
+  function loadMobileCaptureDefault(project: string | null) {
+    mobileCaptureDefault = undefined;
+    try {
+      if (project) mobileCaptureDefault = localStorage.getItem(captureDestinationKey(project)) ?? undefined;
+    } catch { /* Use Quick Capture when preferences are unavailable. */ }
+  }
+
+  function isCustomCaptureDestination(destination?: string) {
+    return destination !== undefined && destination !== 'today' && destination !== quickCapturePath &&
+      !model.notes.some(({ path }) => path === destination);
+  }
+
+  function persistMobileCaptures(drafts: MobileCaptureDraft[]) {
+    mobileCaptureDrafts = drafts;
+    try {
+      localStorage.setItem(captureDraftsKey, JSON.stringify(drafts));
+      return true;
+    } catch {
+      const warning = t('Drafts could not be saved on this device.');
+      if (currentModal === 'capture') modalError = warning;
+      else notify(warning);
+      return false;
+    }
+  }
+
+  function updateMobileCapture(draft: MobileCaptureDraft) {
+    mobileCapture = draft;
+    const others = mobileCaptureDrafts.filter(({ id }) => id !== draft.id);
+    if (draft.text || draft.destination !== undefined) persistMobileCaptures([draft, ...others]);
+    else if (others.length !== mobileCaptureDrafts.length) persistMobileCaptures(others);
+  }
+
+  function stageMobileCaptures(requests: CaptureLaunch[]) {
+    const additions: MobileCaptureDraft[] = [];
+    const launches = requests.map((request) => {
+      if (request.today || request.direct || request.text === null && request.path === null) return request;
+      const id = request.draftId ?? crypto.randomUUID();
+      if (!mobileCaptureDrafts.some((draft) => draft.id === id)) {
+        additions.push({ id, project: vaultKey, text: request.text ?? '', destination: request.path ?? undefined });
+      }
+      return { ...request, draftId: id };
+    });
+    if (additions.length) persistMobileCaptures([...mobileCaptureDrafts, ...additions]);
+    return launches;
+  }
+
+  function selectMobileCaptureDraft(draft?: MobileCaptureDraft) {
+    mobileCaptureOptions = false;
+    mobileCaptureCustom = isCustomCaptureDestination(draft?.destination);
+    mobileCapture = draft ?? { id: crypto.randomUUID(), project: vaultKey, text: '' };
+    if (draft) captureRequests = captureRequests.filter(({ draftId }) => draftId !== draft.id);
+    modalError = '';
+    flushSync();
+    dialog.querySelector<HTMLElement>(draft ? '#modal-title' : '#capture-text')?.focus();
+  }
+
+  function discardMobileCapture() {
+    if (!mobileCapture) return;
+    const id = mobileCapture.id;
+    persistMobileCaptures(mobileCaptureDrafts.filter((draft) => draft.id !== id));
+    captureRequests = captureRequests.filter(({ draftId }) => draftId !== id);
+    mobileCapture = undefined;
+    closeModal();
+  }
+
+  function saveMobileCaptureDefault(destination: string) {
+    if (!vaultKey || !destination) return;
+    try {
+      if (destination !== 'today') model.validateCaptureDestination(destination);
+      localStorage.setItem(captureDestinationKey(vaultKey), destination);
+      mobileCaptureDefault = destination;
+      notify(t('Default capture destination saved.'));
+    } catch (error) { modalError = message(error); }
+  }
+
+  async function copyDirectCaptureShortcut() {
+    const project = vaultKey;
+    if (!project) return;
+    try {
+      if (captureShortcut?.project !== project) {
+        const shortcut = { project, token: crypto.randomUUID() };
+        localStorage.setItem(captureShortcutKey, JSON.stringify(shortcut));
+        captureShortcut = shortcut;
+      }
+      await navigator.clipboard.writeText(`lode://capture?direct=${captureShortcut.token}&text=`);
+      notify(t('Quick Capture shortcut copied.'));
+    } catch (error) { modalError = message(error); }
+  }
+
+  function disableDirectCaptureShortcut() {
+    try {
+      localStorage.removeItem(captureShortcutKey);
+      captureShortcut = undefined;
+    } catch (error) { modalError = message(error); }
+  }
+
+  function showCaptureSaved(vault: NonNullable<typeof model.vault>, path: string) {
+    notify(t('Saved to {path}', { path }));
+    captureSavedNote = { vault, path };
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { feedback = ''; captureSavedNote = undefined; }, 6500);
+  }
+
+  function openSavedCapture() {
+    const saved = captureSavedNote;
+    if (!saved || saved.vault !== model.vault) return;
+    feedback = '';
+    captureSavedNote = undefined;
+    void openFileTab(saved.path);
+  }
+
+  async function saveDirectCapture(request: CaptureLaunch) {
+    const vault = model.vault;
+    if (!vault || !request.text) return;
+    try {
+      const path = await model.saveQuickCapture(request.text, new Date());
+      showCaptureSaved(vault, path);
+    } catch (error) {
+      void openCapture({ ...request, direct: undefined });
+      modalError = message(error);
+    }
+  }
+
+  async function saveMobileCapture(event: SubmitEvent) {
+    event.preventDefault();
+    const draft = mobileCapture;
+    const vault = model.vault;
+    if (!vault || !draft?.text.trim() || model.busy || mobileCaptureSaving ||
+        draft.project !== null && draft.project !== vault.root) return;
+    mobileCaptureSaving = true;
+    modalError = '';
+    try {
+      const now = new Date();
+      const destination = draft.destination ?? mobileCaptureDefault ?? quickCapturePath;
+      const daily = destination === 'today' ? journalNote('daily', now, builtInSettings.journal.daily) : undefined;
+      const path = await model.saveQuickCapture(draft.text, now, daily?.path ?? destination, daily ? async () => {
+        const template = journalTemplatePath('daily');
+        if (!template) return model.newNoteMarkdown(daily.markdown, now);
+        const markdown = await readTemplate(template);
+        const answers = new Map(templateFields(markdown).map(({ label, defaultValue }) => [label, defaultValue ?? '']));
+        return renderTemplate(markdown, daily.path, answers, { now, date: daily.date }).markdown;
+      } : undefined);
+      mobileCaptureSaving = false;
+      discardMobileCapture();
+      showCaptureSaved(vault, path);
+    } catch (error) { modalError = message(error); }
+    finally { mobileCaptureSaving = false; }
+  }
+
   async function checkVaultTree(paths: ReadonlySet<string>, reconcile: boolean, signal: AbortSignal) {
     const changed = await model.refreshTree({ paths, reconcile, signal });
     if (changed === undefined) return false;
@@ -6976,6 +7210,12 @@
     catch (error) { uiError = message(error); }
   }
 
+  function journalTemplatePath(kind: JournalKind) {
+    const expected = `${templateFolder}/${journalLabels[kind]}.md`;
+    return builtInSettings.journal[kind].template || (availableTemplates.includes(expected)
+      ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase()));
+  }
+
   async function performJournalAction(kind: JournalKind, day: Date, append?: string,
     mcp?: { active: () => boolean; check: (path: string) => Promise<void>; onFields: () => void }) {
     const vault = model.vault;
@@ -7002,8 +7242,7 @@
           ?? model.entries.find(({ path, kind }) => kind === 'note' && path.toLowerCase() === expected.toLowerCase());
         await mcp.check(existing?.path ?? expected);
       }
-      const expected = `${templateFolder}/${journalLabels[kind]}.md`;
-      const path = location.template || (availableTemplates.includes(expected) ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase()));
+      const path = journalTemplatePath(kind);
       const { notes } = model.pluginContext(dailyNote.manifest.permissions, async (path) => {
         if (paneUI[index] === ui && await openFileTab(path, index)) {
           ui.reset();
@@ -10047,7 +10286,13 @@
     data-lode-part="tool-rail" aria-label={t('Workspace tools')} oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
     <button class="icon-button" data-tooltip={toolbarTooltip(t('Workspaces'), 'workspaces')} aria-label={t('Workspaces')} data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" data-tooltip={toolbarTooltip(t('Quick capture'), 'quick-capture')} aria-label={t('Quick capture')} data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
+    {#if desktop || mobileApp}
+      <button class="icon-button" class:mobile-capture-button={mobileApp} data-tooltip={toolbarTooltip(t('Quick capture'), 'quick-capture')}
+        aria-label={t('Quick capture')} data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture(undefined, true)}>
+        <Inbox size={18} />
+        {#if mobileApp}<span>{t('Capture')}</span>{/if}
+      </button>
+    {/if}
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
@@ -10825,8 +11070,13 @@
       {/if}
     </footer>
   {/if}
-  {#if !distractionFree && (statusBar === 'off' || layout.statusBarAutoHide)}
-    <div class="status-toast" role="status">{feedback}</div>
+  {#if captureSavedNote || !distractionFree && (statusBar === 'off' || layout.statusBarAutoHide)}
+    <div class="status-toast">
+      <span role="status">{feedback}</span>
+      {#if captureSavedNote && captureSavedNote.vault === model.vault}
+        <button class="secondary" onclick={openSavedCapture}>{t('Open note')}</button>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -10901,6 +11151,7 @@
 {/snippet}
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
+  class:mobile-capture-dialog={currentModal === 'capture' && mobileApp}
   class:plugin-browser-dialog={currentModal === 'plugins' || currentModal === 'community-plugins'}
    class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'largest-attachments' || currentModal === 'attachment-gallery' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal' || currentModal === 'note-feed'}
@@ -10909,7 +11160,7 @@
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
-    if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
+      if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (settingsReturn) { event.preventDefault(); void backToSettings(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
       || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
@@ -11011,8 +11262,12 @@
   {:else}
    {#if !isSettingsPage(currentModal)}
    <header class="modal-heading">
-    <h2 id="modal-title">{currentModalTitle}</h2>
-    <button class="icon-button" aria-label={t("Close dialog")} disabled={mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
+    {#if mobileApp && currentModal === 'capture'}
+      <h2 id="modal-title" tabindex="-1">{currentModalTitle}</h2>
+    {:else}
+      <h2 id="modal-title">{currentModalTitle}</h2>
+    {/if}
+    <button class="icon-button" aria-label={t("Close dialog")} disabled={mobileProjectBusy || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
    </header>
    {#if settingsReturn}
      <div class="modal-back">
@@ -11969,19 +12224,104 @@
         <button class="secondary" type="button" disabled={model.busy || !!defaultTemplateRequest} onclick={() => openNoteFromTemplate()}>{t("Use template")}</button>
       {/if}
     </form>
-  {:else if currentModal === 'capture'}
+   {:else if currentModal === 'capture' && mobileApp && mobileCapture}
+     {@const draft = mobileCapture}
+     {@const destination = draft.destination ?? mobileCaptureDefault ?? quickCapturePath}
+     {@const destinationName = destination === 'today' ? t('Today’s note') : destination || t('Destination note')}
+     {@const otherDrafts = mobileCaptureDrafts.filter(({ id, project }) => id !== draft.id && (project === null || project === vaultKey))}
+     <form class="modal-form mobile-capture-form" onsubmit={saveMobileCapture}>
+      <div class="mobile-capture-fields">
+       <label class="visually-hidden" for="capture-text">{t('Capture text')}</label>
+       <textarea id="capture-text" rows="4" placeholder={t('Capture a thought…')} value={draft.text} required
+         readonly={mobileCaptureSaving || model.managingFiles}
+         onkeydown={submitCaptureShortcut}
+         oninput={(event) => updateMobileCapture({ ...draft, text: event.currentTarget.value })}></textarea>
+       {#if mobileCaptureCustom}
+         <label for="capture-path">{t('Destination note')}</label>
+         <input id="capture-path" value={draft.destination ?? ''} required placeholder={t('Folder/Note.md')}
+           readonly={mobileCaptureSaving || model.managingFiles}
+           oninput={(event) => updateMobileCapture({ ...draft, destination: event.currentTarget.value })} />
+       {/if}
+       {#if mobileCaptureOptions}
+         {#if model.vault}
+           {@const todayPath = journalNote('daily', new Date(), builtInSettings.journal.daily).path}
+           {@const recent = [...new Set([activePath, ...recentPalettePaths])]
+             .filter((path) => path !== todayPath && path !== quickCapturePath && model.notes.some((note) => note.path === path)).slice(0, 8)}
+           <label for="capture-destination">{t('Capture destination')}</label>
+           <select id="capture-destination" value={mobileCaptureCustom ? '' : destination} disabled={mobileCaptureSaving}
+             onchange={(event) => {
+               const choice = event.currentTarget.value;
+               mobileCaptureCustom = !choice;
+               updateMobileCapture({ ...draft, destination: choice });
+             }}>
+             <option value={quickCapturePath}>{quickCapturePath}</option>
+             <option value="today">{t('Today’s note')} · {todayPath}</option>
+             {#if destination && destination !== 'today' && destination !== quickCapturePath && !recent.includes(destination) && !mobileCaptureCustom}
+               <option value={destination}>{destination}</option>
+             {/if}
+             {#each recent as path (path)}<option value={path}>{path}</option>{/each}
+             <option value="">{t('Enter a note path')}</option>
+           </select>
+           <button class="secondary" type="button" disabled={mobileCaptureSaving || !destination || destination === (mobileCaptureDefault ?? quickCapturePath)}
+             onclick={() => saveMobileCaptureDefault(destination)}>{t('Make default for this project')}</button>
+         {/if}
+         {#if draft.text || draft.destination !== undefined || otherDrafts.length}
+           <div class="recovery-actions">
+             <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={() => selectMobileCaptureDraft()}>{t('New capture')}</button>
+             {#if draft.text || draft.destination !== undefined}
+               <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={discardMobileCapture}>{t('Discard draft')}</button>
+             {/if}
+           </div>
+         {/if}
+         {#if otherDrafts.length}
+           <p>{t('Saved drafts')}</p>
+           {#each otherDrafts as saved (saved.id)}
+             <button type="button" class="secondary capture-draft" disabled={mobileCaptureSaving} onclick={() => selectMobileCaptureDraft(saved)}>
+               {saved.text.trim().slice(0, 100) || saved.destination}
+             </button>
+           {/each}
+         {/if}
+         {#if model.vault}
+           <details>
+             <summary>{t('Direct capture shortcut')}</summary>
+             <p>{t('A private shortcut can save directly to Quick Capture.md when this project is open. Only share the shortcut with apps you trust.')}</p>
+             <div class="recovery-actions">
+               <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={copyDirectCaptureShortcut}>
+                 {captureShortcut?.project === vaultKey ? t('Copy shortcut link') : t('Enable and copy shortcut link')}
+               </button>
+               {#if captureShortcut?.project === vaultKey}
+                 <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={disableDirectCaptureShortcut}>{t('Disable direct capture shortcut')}</button>
+               {/if}
+             </div>
+           </details>
+         {/if}
+         {#if feedback}<p class="muted" role="status">{feedback}</p>{/if}
+       {/if}
+      </div>
+       <footer class="mobile-capture-actions">
+         <button class="secondary capture-destination" type="button" aria-expanded={mobileCaptureOptions} disabled={mobileCaptureSaving}
+           onclick={() => {
+             mobileCaptureOptions = !mobileCaptureOptions;
+             if (mobileCaptureOptions) dialog.querySelector<HTMLTextAreaElement>('#capture-text')?.blur();
+           }}>
+           {#if model.vault}{model.vault.name} / {destinationName}{:else}{destinationName}{/if}
+         </button>
+         {#if model.vault}
+           <button class="primary" type="submit" disabled={mobileCaptureSaving || model.busy || !draft.text.trim()}>{t('Save capture')}</button>
+         {:else}
+           <button class="primary" type="button" disabled={model.busy} onclick={chooseCaptureProject}>{t('Choose project')}</button>
+         {/if}
+       </footer>
+     </form>
+   {:else if currentModal === 'capture'}
     <form class="modal-form" onsubmit={saveCapture}>
       {#if capture.path !== undefined}
         <label for="capture-path">{t("Destination note")}</label>
         <input id="capture-path" bind:value={capture.path} placeholder={t("Folder/Note.md")} readonly={model.managingFiles} required />
       {/if}
-      <label for="capture-text">{t("Capture text")}</label>
-      <textarea id="capture-text" bind:this={field} bind:value={capture.text} rows="7" placeholder={t("Capture a thought…")} readonly={model.managingFiles} required
-        onkeydown={(event) => {
-          if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
-          event.preventDefault();
-          event.currentTarget.form?.requestSubmit();
-        }}></textarea>
+       <label for="capture-text">{t("Capture text")}</label>
+       <textarea id="capture-text" bind:this={field} bind:value={capture.text} rows="7" placeholder={t("Capture a thought…")} readonly={model.managingFiles} required
+         onkeydown={submitCaptureShortcut}></textarea>
       {#if model.vault}
         <div class="recovery-actions">
           <button class="primary" type="submit" disabled={model.busy || !capture.text.trim()}><Inbox size={16} /> {t("Save capture")}</button>

@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSyn
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareIosShare } from './ios-share.mjs';
 
 const require = createRequire(import.meta.url);
 const cli = require.resolve('@tauri-apps/cli/tauri.js');
@@ -114,4 +115,5 @@ $2`);
   const patched = original.replace(/\b(compileSdk|targetSdk) = \d+/g, '$1 = 36');
   if (patched !== original) writeFileSync(gradle, patched);
 }
+if (platform === 'ios') prepareIosShare(project, args);
 if (command !== 'init') tauri(command, ...args);

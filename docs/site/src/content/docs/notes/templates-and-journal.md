@@ -120,7 +120,7 @@ On desktop, choose **Open in separate window** from an empty Quick Capture dialo
 
 On Android, add the **Lode Capture** home-screen widget to open Quick Capture or today’s note. On Android and iPhone, `lode://today` or `lode://daily` opens today’s journal note. Use `lode://capture?text=Call%20Sam` to prefill a draft or add `&path=Inbox%2FCalls.md` to propose a destination inside the project. In iOS Shortcuts, enable **Show in Share Sheet** for text, apply **URL Encode** to **Shortcut Input**, then pass the resulting link to **Open URLs**. Review or edit the draft in Lode, then tap **Save capture**.
 
-On Android, choose **Share → Lode** in another app to open shared text or a URL as a Quick Capture draft. Review the draft and destination before saving.
+On Android and iPhone, tap **Capture** in the bottom toolbar to start or resume an unfinished draft. Tap the destination to choose `Quick Capture.md`, **Today’s note**, or a recent note, or to set a default for the project. To capture from another app, choose **Share → Lode**. On iPhone, tap **Add draft** in the share sheet and open Lode. Review the draft and destination before tapping **Save capture**.
 
 To customize a Windows shortcut, append `"--to=Inbox/Meeting Notes.md" "--text=Follow up on the budget"` after `--capture` in its **Target** field. Use a project-relative Markdown path with `/` between folders. Lode creates the note and any missing folders when you save. You can edit the destination and text in the dialog before saving.
 
