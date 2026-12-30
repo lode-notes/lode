@@ -74,6 +74,7 @@ fn main() {
                 "save_loose_file",
                 "move_project_file",
                 "take_capture_request",
+                "shared_captures",
                 "open_capture_window",
                 "take_plugin_launches",
                 "graphics_settings",

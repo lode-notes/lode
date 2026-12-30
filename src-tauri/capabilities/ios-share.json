@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "ios-share",
+  "description": "The iPhone workspace can collect drafts from the Lode share extension.",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "permissions": ["allow-shared-captures"]
+}
