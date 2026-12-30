@@ -3,6 +3,7 @@ name: Linux and Android packages
 on:
   push:
     branches: [cross-platform-beta, main]
+    paths-ignore: ["docs/**", "**/*.md"]
   release:
     types: [published]
   workflow_dispatch:

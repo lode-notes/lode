@@ -2,6 +2,8 @@ name: Windows desktop
 
 on:
   push:
+    branches: [main, cross-platform-beta]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -15,6 +17,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tag || 'ci' }}
+  cancel-in-progress: ${{ inputs.tag == '' }}
 
 jobs:
   windows:

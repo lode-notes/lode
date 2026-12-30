@@ -2,6 +2,8 @@ name: macOS Sync preview
 
 on:
   push:
+    branches: [main, cross-platform-beta]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -12,6 +14,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tag || 'ci' }}
+  cancel-in-progress: ${{ inputs.tag == '' }}
 
 jobs:
   macos-sync:

@@ -302,6 +302,7 @@ struct Capture {
     rename_paths: BTreeMap<String, Kind>,
 }
 
+#[derive(Debug)]
 enum SendError {
     Failed(String),
     WriteBlocked(String),

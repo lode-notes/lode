@@ -161,6 +161,17 @@ Every English string users can see in the interface must be wrapped at the point
 
 When asked to publish the next Lode app release, release automation and AI agents must also check the official plugins repository for pending, release-ready plugin changes. Compare each changed package with its published catalog entry. Bump each pending plugin's version at release time, follow the official plugin release workflow, and verify the uploaded package and catalog entry. Ship host-dependent plugin updates alongside the compatible app release. Keep a blocked plugin listed as pending and report what it still needs.
 
+### Keep release builds efficient
+
+1. Finish implementation on `main` and run the narrowest check for each changed feature. For a failing CI test, inspect its error and reproduce that test before starting another platform build.
+2. Bump the app version once across the npm, Cargo, and Tauri manifests and lockfiles. Run `cargo metadata --locked --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml` and `npm run i18n:check` before committing. Wrap user-facing app text in `t(...)` and fill missing translations through Google Translate.
+3. Push the candidate to `main` once. Windows, Linux, Android, and macOS preview jobs run there. Read their results before creating the release tag. Documentation-only pushes skip those package jobs.
+4. Tag the final candidate once and create its draft release. The tag starts the iOS simulator build. Windows and macOS preview jobs run on branches, which avoids rebuilding them just because the tag was pushed.
+5. Stage signed desktop updates through **Linux and Android packages** with `draft_tag` and `include_macos`. Dispatch this once for the final tag. These signed packages have a different build configuration from development previews. Follow the [signed update procedure](docs/release-builds.md#signed-desktop-updates).
+6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Download successful artifacts from that exact commit for attachment. Publish the draft after its required assets and signatures are attached, then let the release workflows generate the remaining packages and download guide.
+
+Keep the release tag fixed while its jobs run. A source correction requires a new candidate and fresh artifacts for the affected platforms. Record the commit and workflow run IDs so results from different candidates stay identifiable. Keep build caches through release verification and remove rebuildable local outputs after publication.
+
 **Included in Lode v1.6.2:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
 
 ## License
