@@ -25,7 +25,7 @@ Keep the release tag fixed while its jobs run. A source correction requires a ne
 
 ## iOS simulator signing
 
-The simulator workflow sets `XCODE_XCCONFIG_FILE` to an unsigned simulator configuration so Xcode receives signing settings during both build and archive. Arguments after Tauri's `--` are Cargo arguments. Use the workflow configuration for Xcode settings.
+The simulator build passes Tauri's `--no-sign` option to skip Xcode code signing when archiving the ARM64 simulator app. This produces an app for the iOS Simulator; it does not produce an installable physical-device or App Store package.
 
 ## Failed release attempts
 
