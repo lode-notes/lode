@@ -32,8 +32,7 @@ final class PluginFolders: Plugin, UIDocumentPickerDelegate {
   private var syncTask: UIBackgroundTaskIdentifier = .invalid
 
   @objc func sharedCaptureDirectory(_ invoke: Invoke) {
-    let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.lode.mobile")
-      ?.appendingPathComponent("QuickCapture", isDirectory: true)
+    let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.lode.mobile")?.appendingPathComponent("QuickCapture", isDirectory: true)
     if let directory = directory {
       invoke.resolve(["directory": directory.path])
     } else {
