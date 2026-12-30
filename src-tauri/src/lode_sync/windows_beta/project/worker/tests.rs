@@ -1103,6 +1103,77 @@ fn check_upload_retry(quota_blocked: bool) {
     });
 }
 
+#[test]
+fn upload_batch_replays_exact_claims_after_restart_and_handles_mixed_results() {
+    async_runtime::block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let mut binding = binding(Uuid::new_v4());
+        let key = Zeroizing::new([17; 32]);
+        for path in ["Accepted.md", "Conflict.md", "Quota.md"] {
+            fs::write(root.path().join(path), "reviewed local edit").unwrap();
+        }
+        binding.consent = consent::Consent::approve(
+            &consent::reviewed_entries(root.path(), &binding.selection).unwrap(),
+        );
+        let mut worker = open(root.path(), state.path(), &binding);
+        let capture = worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+        let mut operations = Vec::new();
+        let mut results = Vec::new();
+        let mut accepted = Uuid::nil();
+        let mut conflicted = Uuid::nil();
+        let mut rejected = Uuid::nil();
+        for (&id, item) in &mut worker.journal.items {
+            let source = item.pending.take().unwrap();
+            let encoded = row(binding.project, id, 1, &key, source.record.clone());
+            let claim = Claimed {
+                operation: serde_json::from_value(encoded["operation_id"].clone()).unwrap(),
+                base: 0,
+                ciphertext: Some(encoded["ciphertext"].as_str().unwrap().into()),
+                source,
+            };
+            let operation = claim.operation;
+            results.push(match claim.source.path.as_str() {
+                "Accepted.md" => {
+                    accepted = id;
+                    json!({"operation_id": operation, "status": "accepted", "revision": "2"})
+                }
+                "Conflict.md" => {
+                    conflicted = id;
+                    let remote = row(binding.project, id, 1, &key, Some(note("Conflict.md", "cloud edit")));
+                    json!({"operation_id": operation, "status": "conflict", "current": remote})
+                }
+                "Quota.md" => {
+                    rejected = id;
+                    json!({"operation_id": operation, "status": "rejected", "code": "storage_quota_exceeded"})
+                }
+                path => panic!("unexpected path {path}"),
+            });
+            operations.push(claim.operation_body(id, item.kind));
+            item.claimed = Some(claim);
+        }
+        worker.save().unwrap();
+        let batch = json!({"p_project_id": binding.project, "p_operations": operations});
+        let (api, session, server) = serve_sync_requests(vec![
+            ("push_batch", batch.clone(), "", Value::Null),
+            ("push_batch", batch, "200 OK", json!(results)),
+        ]);
+        assert!(matches!(worker.send(&api, &session, &key, &binding, &capture, true).await, Ok(false)));
+        assert!(worker.journal.first_sent.is_none());
+        let mut worker = open(root.path(), state.path(), &binding);
+        assert!(matches!(worker.send(&api, &session, &key, &binding, &capture, true).await, Ok(true)));
+        assert_eq!(worker.journal.first_sent, binding.consent.approval_id());
+        assert_eq!(worker.journal.items[&accepted].revision, 2);
+        assert!(worker.journal.items[&accepted].claimed.is_none());
+        assert_eq!(worker.journal.items[&conflicted].revision, 1);
+        assert_eq!(fs::read_to_string(root.path().join("Conflict.md")).unwrap(), "cloud edit");
+        assert!(worker.journal.items[&rejected].claimed.is_some());
+        assert_eq!(worker.journal.upload_failures.len(), 1);
+        assert!(worker.journal.upload_failures[&rejected].issue.reason.contains("cloud storage limit"));
+        server.join().unwrap();
+    });
+}
+
 fn serve_sync_requests(
     replies: Vec<(&'static str, Value, &'static str, Value)>,
 ) -> (Api, Session, std::thread::JoinHandle<()>) {
@@ -1136,6 +1207,9 @@ fn serve_sync_requests(
                 assert!(!serde_json::from_value::<Uuid>(operation).unwrap().is_nil());
             }
             assert_eq!(actual, request);
+            if status.is_empty() {
+                continue; // Drop the connection after reading the exact request.
+            }
             let response = response.to_string();
             write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
         }

@@ -1,7 +1,8 @@
 //! One durable journal per local binding. Local capture precedes network I/O.
 //! The cursor may lag the journal, and replays are fenced by item revision.
 use super::*;
-use crate::lode_sync::windows_beta::pull::{Checkpoint, Outcome};
+use super::super::ApiError;
+use crate::lode_sync::windows_beta::pull::{self, Checkpoint, Outcome};
 use crate::lode_sync::windows_beta::record::{
     digest, legacy_path_ok, overlong_component, recover_path, FileKind, Record,
 };
@@ -67,8 +68,85 @@ struct Claimed {
 
 impl Claimed {
     fn body(&self, project: Uuid, id: Uuid, kind: FileKind) -> Value {
-        json!({"p_project_id": project, "p_item_id": id, "p_operation_id": self.operation,
+        let mut body = self.operation_body(id, kind);
+        body["p_project_id"] = json!(project);
+        body
+    }
+
+    fn operation_body(&self, id: Uuid, kind: FileKind) -> Value {
+        json!({"p_item_id": id, "p_operation_id": self.operation,
             "p_base_revision": self.base.to_string(), "p_kind": kind, "p_ciphertext": self.ciphertext})
+    }
+}
+
+const PUSH_BATCH_ITEMS: usize = 8;
+const MAX_RECORD_BYTES: usize = 524_288;
+const MAX_RECORD_BASE64: usize = MAX_RECORD_BYTES.div_ceil(3) * 4;
+// Leave room for JSON metadata under the server's 2 MiB limit.
+const PUSH_BATCH_CIPHERTEXT_BYTES: usize = 1536 * 1024;
+
+struct Upload {
+    id: Uuid,
+    kind: FileKind,
+    claim: Claimed,
+}
+
+fn matching_upload_replies(uploads: &[Upload], replies: &[Value]) -> bool {
+    uploads.len() == replies.len() && uploads.iter().zip(replies).all(|(upload, reply)| {
+        reply["operation_id"].as_str().and_then(|id| Uuid::parse_str(id).ok())
+            == Some(upload.claim.operation)
+    })
+}
+
+fn validate_claim(
+    key: &crypto::Key,
+    project: Uuid,
+    id: Uuid,
+    kind: FileKind,
+    claim: &Claimed,
+) -> std::result::Result<(), SendError> {
+    match (&claim.source.record, &claim.ciphertext) {
+        (Some(source), Some(encoded)) if source.path == claim.source.path => {
+            if !vault::path_ok(&source.path, kind) {
+                return Err(super::super::record::PORTABLE_NAME_ERROR.into());
+            }
+            if encoded.len() > MAX_RECORD_BASE64 {
+                return Err("Invalid saved Lode Sync upload.".into());
+            }
+            let data = STANDARD.decode(encoded).map_err(io::Error::other).map_err(local_error)?;
+            let context = crypto::Content::Record {
+                project,
+                item: id,
+                operation: claim.operation,
+                kind: kind.crypto(),
+                attachment: None,
+            };
+            let decoded = context.decrypt(key, &data)?;
+            if Record::decode(&decoded, kind).map_err(local_error)? != *source {
+                return Err("The saved upload does not match its source bytes.".into());
+            }
+        }
+        (None, None) => {}
+        _ => return Err("Invalid saved Lode Sync upload.".into()),
+    }
+    Ok(())
+}
+
+fn upload_error_message(error: &ApiError) -> String {
+    let message = error.message();
+    match error {
+        error if error.storage_quota_exceeded() => message,
+        ApiError::Rejected(status, _) => format!("{message} (HTTP {})", status.as_u16()),
+        ApiError::Invalid => "Lode Sync returned an invalid upload response.".into(),
+        _ => message,
+    }
+}
+
+fn upload_error(error: ApiError) -> SendError {
+    if error.subscription_required() {
+        SendError::WriteBlocked(error.message())
+    } else {
+        SendError::Failed(upload_error_message(&error))
     }
 }
 
@@ -1257,7 +1335,7 @@ impl Worker {
         let operation = Uuid::new_v4();
         let ciphertext = if let Some(record) = &source.record {
             let plaintext = record.encode().map_err(local_error)?;
-            if plaintext.len() + 33 > 524_288 {
+            if plaintext.len() + 33 > MAX_RECORD_BYTES {
                 return Err(
                     "A Markdown note exceeds the sync record limit. It was saved locally.".into(),
                 );
@@ -1323,7 +1401,7 @@ impl Worker {
                 self.journal.upload_failures.get(id).map(|failure| failure.last_attempt),
             )
         });
-        let mut selected = None;
+        let mut selected = Vec::new();
         let mut review = None;
         for (&id, item) in candidates {
             let claim = item.claimed.as_ref().filter(|claim| {
@@ -1340,116 +1418,159 @@ impl Worker {
                 review = Some(consent::recheck_first_upload(&self.root, binding)?);
             }
             if self.can_send(id, item, source, binding, review.as_deref()) {
-                selected = Some((id, item.clone(), source.clone(), claim.is_some()));
-                break;
-            }
-            // A new review may approve a newer save but not the exact bytes
-            // of a stranded claim. Start a new operation against the same
-            // known base; if the earlier write committed, normal revision
-            // conflict handling preserves both versions.
-            if first && !retries_only && item.claimed.is_some() && item.due <= now_ms() {
+                selected.push((id, item.kind, source.clone(), claim.cloned()));
+            } else if first && !retries_only && item.claimed.is_some() && item.due <= now_ms() {
+                // A new review may approve a newer save but not the exact bytes
+                // of a stranded claim. Start a new operation against the same
+                // known base; normal conflict handling preserves both versions.
                 if let Some(next) = item
                     .pending
                     .as_ref()
                     .filter(|next| self.can_send(id, item, next, binding, review.as_deref()))
                 {
-                    selected = Some((id, item.clone(), next.clone(), false));
-                    break;
+                    selected.push((id, item.kind, next.clone(), None));
+                }
+            }
+            if selected.len() == PUSH_BATCH_ITEMS {
+                break;
+            }
+        }
+
+        let mut uploads = Vec::new();
+        let mut ciphertext_bytes = 0;
+        for (id, kind, source, replay) in selected {
+            let next_bytes = match &replay {
+                Some(claim) => claim.ciphertext.as_ref().map_or(0, String::len),
+                None if source.record.is_some() => MAX_RECORD_BASE64,
+                None => 0,
+            };
+            if !uploads.is_empty() && ciphertext_bytes + next_bytes > PUSH_BATCH_CIPHERTEXT_BYTES {
+                break;
+            }
+            let path = source.path.clone();
+            let claim = match replay {
+                Some(claim) => Ok(claim),
+                None => self.claim(api, session, key, id, source).await,
+            };
+            match claim.and_then(|claim| {
+                validate_claim(key, binding.project, id, kind, &claim)?;
+                Ok(claim)
+            }) {
+                Ok(claim) => {
+                    ciphertext_bytes += claim.ciphertext.as_ref().map_or(0, String::len);
+                    uploads.push(Upload { id, kind, claim });
+                }
+                Err(error) => self.upload_failed(id, &path, error)?,
+            }
+        }
+        if uploads.is_empty() {
+            return Ok(false);
+        }
+
+        if uploads.len() > 1 {
+            self.check_uploads(binding, &uploads)?;
+            let operations: Vec<_> = uploads.iter()
+                .map(|upload| upload.claim.operation_body(upload.id, upload.kind))
+                .collect();
+            let reply = api.post::<Vec<Value>>(
+                "rest/v1/rpc/lode_sync_push_batch",
+                Some(&session.access),
+                json!({"p_project_id": binding.project, "p_operations": operations}),
+            ).await;
+            match reply {
+                Ok(replies) if matching_upload_replies(&uploads, &replies) => {
+                    let mut changed = false;
+                    for (upload, reply) in uploads.into_iter().zip(replies) {
+                        changed |= self.finish_upload(key, binding, upload, Ok(reply))?;
+                    }
+                    return Ok(changed);
+                }
+                // The schema cache can lag the migration. Only fall back
+                // when PostgREST confirms it never dispatched the batch.
+                Err(ApiError::Rejected(status, ref body))
+                    if status.as_u16() == 404 && body.code.as_deref() == Some("PGRST202") => {}
+                other => {
+                    let error = match other {
+                        Ok(_) => ApiError::Invalid,
+                        Err(error) => error,
+                    };
+                    if error.subscription_required() {
+                        return Err(upload_error(error));
+                    }
+                    let message = upload_error_message(&error);
+                    for upload in uploads {
+                        self.upload_failed(upload.id, &upload.claim.source.path,
+                            SendError::Failed(message.clone()))?;
+                    }
+                    return Ok(false);
                 }
             }
         }
-        let Some((id, item, source, replay)) = selected else {
-            return Ok(false);
-        };
-        let path = source.path.clone();
-        let sent = self.send_item(api, session, key, binding, id, item, source, replay).await;
-        match sent {
-            Err(SendError::Failed(reason)) => {
-                self.failed_uploads_this_round.insert(id);
-                self.journal.upload_failures.insert(id, UploadFailure {
-                    issue: FileIssue::new(&path, reason),
-                    last_attempt: now_ms(),
-                });
-                self.save().map_err(SendError::Journal)?;
-                Ok(false)
-            }
-            other => other,
+
+        let mut changed = false;
+        for upload in uploads {
+            // An earlier single-push conflict can change which paths are safe.
+            self.check_uploads(binding, std::slice::from_ref(&upload))?;
+            let reply = api.post(
+                "rest/v1/rpc/lode_sync_push",
+                Some(&session.access),
+                upload.claim.body(binding.project, upload.id, upload.kind),
+            ).await.map_err(upload_error);
+            changed |= self.finish_upload(key, binding, upload, reply)?;
         }
+        Ok(changed)
     }
 
-    async fn send_item(
-        &mut self,
-        api: &Api,
-        session: &Session,
-        key: &crypto::Key,
-        binding: &Binding,
-        id: Uuid,
-        item: Item,
-        source: Change,
-        replay: bool,
-    ) -> std::result::Result<bool, SendError> {
-        let approval = binding.consent.approval_id();
-        let first = binding.consent.needs_first_review(self.journal.first_sent);
-        let claim = match (replay, item.claimed) {
-            (true, Some(claim)) => claim,
-            _ => self.claim(api, session, key, id, source).await?,
-        };
-        if claim.source.record.as_ref().is_some_and(|record| !vault::path_ok(&record.path, item.kind)) {
-            return Err(super::super::record::PORTABLE_NAME_ERROR.into());
-        }
+    fn check_uploads(&self, binding: &Binding, uploads: &[Upload]) -> Result<()> {
         folder_service_check(&self.root)?;
-        if first {
-            let reviewed = consent::recheck_first_upload(&self.root, binding)?;
-            if !self.can_send(
-                id,
-                &self.journal.items[&id],
-                &claim.source,
-                binding,
-                Some(&reviewed),
-            ) {
+        let reviewed = binding.consent.needs_first_review(self.journal.first_sent)
+            .then(|| consent::recheck_first_upload(&self.root, binding)).transpose()?;
+        for upload in uploads {
+            if !self.can_send(upload.id, &self.journal.items[&upload.id], &upload.claim.source,
+                binding, reviewed.as_deref())
+            {
                 return Err("The queued file no longer matches the upload review.".into());
             }
         }
-        match (&claim.source.record, &claim.ciphertext) {
-            (Some(source), Some(encoded)) if source.path == claim.source.path => {
-                let data = STANDARD
-                    .decode(encoded)
-                    .map_err(io::Error::other)
-                    .map_err(local_error)?;
-                let context = crypto::Content::Record {
-                    project: binding.project,
-                    item: id,
-                    operation: claim.operation,
-                    kind: item.kind.crypto(),
-                    attachment: None,
-                };
-                let decoded = context.decrypt(key, &data)?;
-                if Record::decode(&decoded, item.kind).map_err(local_error)? != *source {
-                    return Err("The saved upload does not match its source bytes.".into());
-                }
+        Ok(())
+    }
+
+    fn upload_failed(&mut self, id: Uuid, path: &str, error: SendError) -> std::result::Result<(), SendError> {
+        let SendError::Failed(reason) = error else { return Err(error) };
+        self.failed_uploads_this_round.insert(id);
+        self.journal.upload_failures.insert(id, UploadFailure {
+            issue: FileIssue::new(path, reason),
+            last_attempt: now_ms(),
+        });
+        self.save().map_err(SendError::Journal)
+    }
+
+    fn finish_upload(
+        &mut self,
+        key: &crypto::Key,
+        binding: &Binding,
+        upload: Upload,
+        reply: std::result::Result<Value, SendError>,
+    ) -> std::result::Result<bool, SendError> {
+        let path = upload.claim.source.path.clone();
+        let id = upload.id;
+        match reply.and_then(|reply| self.apply_upload_reply(key, binding, upload, reply)) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                self.upload_failed(id, &path, error)?;
+                Ok(false)
             }
-            (None, None) => {}
-            _ => return Err("Invalid saved Lode Sync upload.".into()),
         }
-        let reply: Value = api
-            .post(
-                "rest/v1/rpc/lode_sync_push",
-                Some(&session.access),
-                claim.body(binding.project, id, item.kind),
-            )
-            .await
-            .map_err(|error| {
-                let message = error.message();
-                match error {
-                    error if error.subscription_required() => SendError::WriteBlocked(message),
-                    error if error.storage_quota_exceeded() => SendError::Failed(message),
-                    super::super::ApiError::Rejected(status, _) => {
-                        SendError::Failed(format!("{message} (HTTP {})", status.as_u16()))
-                    }
-                    super::super::ApiError::Invalid => SendError::Failed("Lode Sync returned an invalid upload response.".into()),
-                    _ => SendError::Failed(message),
-                }
-            })?;
+    }
+
+    fn apply_upload_reply(
+        &mut self,
+        key: &crypto::Key,
+        binding: &Binding,
+        upload: Upload,
+        reply: Value,
+    ) -> std::result::Result<(), SendError> {
+        let Upload { id, claim, .. } = upload;
         match reply["status"].as_str() {
             Some("accepted") => {
                 let revision = revision(&reply["revision"]).map_err(local_error)?;
@@ -1459,7 +1580,8 @@ impl Worker {
                 self.acknowledge_upload(id, revision, &claim.source).map_err(SendError::Journal)?;
             }
             Some("conflict") => {
-                let current = &reply["current"];
+                let current = reply.get("current")
+                    .ok_or("Unexpected Lode Sync conflict acknowledgment.")?;
                 if current.is_null() {
                     // The server may have pruned an old tombstone. Do not turn
                     // absence into a local deletion. Requeue live bytes at base 0.
@@ -1490,12 +1612,18 @@ impl Worker {
                     }
                 }
             }
+            Some("rejected") if reply["code"] == "storage_quota_exceeded" => {
+                return Err(super::super::STORAGE_QUOTA_MESSAGE.into());
+            }
+            Some("rejected") if reply["code"] == "invalid_mutation" => {
+                return Err("Lode Sync could not complete the request. Try again later.".into());
+            }
             _ => return Err("Unexpected Lode Sync upload response.".into()),
         }
-        self.journal.first_sent = approval;
+        self.journal.first_sent = binding.consent.approval_id();
         self.journal.upload_failures.remove(&id);
         self.save().map_err(SendError::Journal)?;
-        Ok(true)
+        Ok(())
     }
 
     fn acknowledge_upload(&mut self, id: Uuid, revision: u64, source: &Change) -> io::Result<()> {
