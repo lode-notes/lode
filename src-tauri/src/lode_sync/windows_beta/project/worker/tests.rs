@@ -1185,7 +1185,8 @@ fn upload_batch_replays_exact_claims_after_restart_and_handles_mixed_results() {
             ("push_batch", batch.clone(), "", Value::Null),
             ("push_batch", batch, "200 OK", json!(results)),
         ]);
-        assert!(matches!(worker.send(&api, &session, &key, &binding, &capture, true).await, Ok(false)));
+        let first_send = worker.send(&api, &session, &key, &binding, &capture, true).await;
+        assert!(matches!(first_send, Ok(false)), "first batch send returned {first_send:?}");
         assert!(worker.journal.first_sent.is_none());
         let mut worker = open(root.path(), state.path(), &binding);
         assert!(matches!(worker.send(&api, &session, &key, &binding, &capture, true).await, Ok(true)));
