@@ -1,6 +1,6 @@
 # Release builds
 
-Follow the [version-bump policy](../AGENTS.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
+Follow the [version-bump policy](building-and-publishing.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
 
 Before publishing a Sync-enabled candidate on GitHub, the website, or a store, complete the [Windows and physical Android Sync release check](lode-sync-release-check.md) for its exact commit. Keep the release as a draft until both the automated and device checks pass.
 
