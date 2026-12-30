@@ -1138,7 +1138,13 @@ fn upload_batch_replays_exact_claims_after_restart_and_handles_mixed_results() {
         let mut binding = binding(Uuid::new_v4());
         let key = Zeroizing::new([17; 32]);
         for path in ["Accepted.md", "Conflict.md", "Quota.md"] {
-            fs::write(root.path().join(path), "reviewed local edit").unwrap();
+            let mut file = fs::File::create(root.path().join(path)).unwrap();
+            file.write_all(b"reviewed local edit").unwrap();
+            file.sync_all().unwrap();
+            // Consent fingerprints include timestamps. Keep this transport fixture's
+            // modification time fixed while Windows finalizes its write metadata.
+            let modified = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+            file.set_times(fs::FileTimes::new().set_modified(modified)).unwrap();
         }
         binding.consent = consent::Consent::approve(
             &consent::reviewed_entries(root.path(), &binding.selection).unwrap(),
