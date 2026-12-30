@@ -170,6 +170,8 @@ When asked to publish the next Lode app release, release automation and AI agent
 5. Stage signed desktop updates through **Linux and Android packages** with `draft_tag` and `include_macos`. Dispatch this once for the final tag. These signed packages have a different build configuration from development previews. Follow the [signed update procedure](docs/release-builds.md#signed-desktop-updates).
 6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Download successful artifacts from that exact commit for attachment. Publish the draft after its required assets and signatures are attached, then let the release workflows generate the remaining packages and download guide.
 
+The iOS simulator workflow cross-compiles its ARM64 simulator app on an Intel macOS runner to avoid the Apple silicon runner capacity queue. Check the job annotations when a queued job is cancelled before it starts.
+
 Keep the release tag fixed while its jobs run. A source correction requires a new candidate and fresh artifacts for the affected platforms. Record the commit and workflow run IDs so results from different candidates stay identifiable. Keep build caches through release verification and remove rebuildable local outputs after publication.
 
 **Included in Lode v1.6.2:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
