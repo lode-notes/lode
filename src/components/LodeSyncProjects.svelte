@@ -11,7 +11,8 @@
   import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import LodeSyncUploadSelection, { type SyncEntry as Entry } from './LodeSyncUploadSelection.svelte';
   import type { DevicePairing, DevicePairingReply } from '../lib/mobile-sync';
-  import { syncActivityStatus, type QueuedAttachment, type SyncAccess, type SyncActivity, type SyncRound } from '../lib/sync-activity';
+  import { syncActivityStatus, type QueuedAttachment, type SyncAccess, type SyncActivity, type SyncRound, type SyncVerification } from '../lib/sync-activity';
+  import SyncAttachmentProgress from './SyncAttachmentProgress.svelte';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
   import SyncStatusCard from './SyncStatusCard.svelte';
   import SyncQueuedEdits from './SyncQueuedEdits.svelte';
@@ -91,7 +92,7 @@
     | { type: 'list_project_backups'; projectId: string }
     | { type: 'open_project_backup'; projectId: string; backupId: string; parent: string; name: string }
     | { type: 'locate_moved_project'; root: string; projectId: string }
-    | { type: 'rebuild_sync'; root: string };
+    | { type: 'rebuild_sync' | 'verify_sync'; root: string };
 
   let catalog = $state.raw<Catalog>();
   let inspectionFailed = $state(false);
@@ -154,6 +155,7 @@
   let repairCopyId = $state('');
   let recoveryFolderName = $state('');
   let confirmingRebuild = $state(false);
+  let verifying = $state(false);
   let movedFolder = $state<{ root: string; projectId: string }>();
   let loadingCloud = $state(false);
   let triedCloud = false;
@@ -624,6 +626,23 @@
     });
   }
 
+  function verifySync() {
+    if (!vault) return;
+    const { root } = vault;
+    return run(async () => {
+      verifying = true;
+      try {
+        const { checked, fetched, localOnly } = await request<SyncVerification>({ type: 'verify_sync', root });
+        notice = t('Checked {checked} cloud records and re-fetched {fetched}. Kept {localOnly} indexed records not listed in the cloud.', { checked, fetched, localOnly });
+      } catch (failure) {
+        error = t('Could not verify Sync: {detail}', { detail: String(failure) });
+      } finally {
+        verifying = false;
+        onsync?.();
+      }
+    });
+  }
+
   function nameRecoveryCopy(projectId: string) {
     repairCopyId = projectId;
     const name = cloud?.find((project) => project.projectId === projectId)?.name
@@ -1058,6 +1077,11 @@
       {:else}
         <button class="secondary" disabled={blocked} onclick={onsync}>{status.kind === 'read-only' ? 'Check for downloads' : 'Sync now'}</button>
       {/if}
+      {#if !binding.paused && (binding.state === 'linked' || binding.uploadApproved)}
+        <button class="secondary" disabled={blocked || status.kind === 'offline'} onclick={verifySync}>
+          {verifying ? t('Verifying Sync…') : t('Verify Sync')}
+        </button>
+      {/if}
     {:else if !binding && !setup}
       {#if access && catalog?.state === 'available'}
         {@render billingAction()}
@@ -1265,7 +1289,16 @@
           {#if group.paths.length}
             <h4>{group.label} ({group.paths.length})</h4>
             {#if group.label === 'Needs attention'}<p>{t("Check that these files are accessible and included in this device’s upload selection.")}</p>{/if}
-            <ul class="preview">{#each group.paths as path (path)}<li>{path}</li>{/each}</ul>
+            <ul class="preview">
+              {#each group.paths as path (path)}
+                <li>
+                  {path}
+                  {#if group.paths === activity.uploads && activity.attachmentTransfer?.path === path && activity.attachmentTransfer.progress}
+                    <SyncAttachmentProgress progress={activity.attachmentTransfer.progress} />
+                  {/if}
+                </li>
+              {/each}
+            </ul>
           {/if}
         {/each}
         {#if activity.noteReviews.length}
@@ -1367,6 +1400,7 @@
       {#if attachmentUploads.queued}
         {@const queued = attachmentUploads.queued}
         <p class="muted">{t("Queued:")} {queued.path}{t(". Clearing the queue keeps local files and uploads the server already accepted.")}</p>
+        {#if queued.progress}<SyncAttachmentProgress progress={queued.progress} />{/if}
         {#if queued.needsReview && !queued.resumeApprovalId && !catalog.paused}
           <p class="muted">{t('Approve an upload selection that includes this attachment to resume it.')}</p>
         {/if}

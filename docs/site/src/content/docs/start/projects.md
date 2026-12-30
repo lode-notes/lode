@@ -27,6 +27,8 @@ Run **Reveal active file in project tree** in the [command palette](../settings/
 
 Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or selection from your browser directly into this folder as a Markdown note.
 
+Desktop builds after v1.6.1 can reopen the last project at startup. You can also open the file picker from the tab dropdown.
+
 ## Open a file outside a project
 
 Choose **Open file** from the command palette to open a file without opening its folder as a project. Lode previews Markdown and common UTF-8 text formats up to 2 MiB, JPEG, PNG, WebP, and GIF images up to 16 MiB, PDF up to 100 MiB, and Word `.docx` up to 25 MiB. Standalone Markdown previews don’t load linked files or remote media.

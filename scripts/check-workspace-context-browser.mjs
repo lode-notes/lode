@@ -2174,6 +2174,8 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
   await openSync();
   await sync.getByText('Last successful sync on this device', { exact: false }).waitFor();
+  await sync.getByRole('button', { name: 'Verify Sync', exact: true }).click();
+  await sync.getByText('Checked 12 cloud records and re-fetched 1. Kept 2 indexed records not listed in the cloud.').waitFor();
 
   const signInLabel = 'Sign in again · changes saved on this device';
   const reauthenticate = page.getByRole('button', { name: 'Sign in again', exact: true });
@@ -2376,6 +2378,9 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
             case 'delete_cloud_project': cloudDeleted = true; window.syncRemoval.push(action); return null;
             case 'disconnect_missing_project': window.syncRemoval.push(action); return null;
             case 'attachment_reviews': return [];
+            case 'verify_sync':
+              if (action.root !== '/Projects/Studio') throw new Error('Expected verification of the open project.');
+              return { checked: 12, fetched: 1, localOnly: 2 };
             case 'rebuild_sync': window.syncRepairs.push(action); return null;
             case 'locate_moved_project': window.syncRepairs.push(action); return { root: action.root };
             case 'open_cloud_project': window.syncRepairs.push(action); return { root: `${action.parent}/${action.name}` };

@@ -1240,8 +1240,11 @@ export class Workspace {
         }
         this.pruneFileCaches(paths);
       } else if (vault instanceof MobileSyncVault) {
-        const offlineByPath = new Map(entries.map(({ path, availableOffline }) => [path, availableOffline]));
-        if (previous.some(({ path, availableOffline }) => offlineByPath.get(path) !== availableOffline)) this.entries = entries;
+        const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+        if (previous.some(({ path, availableOffline, syncConflict }) => {
+          const latest = byPath.get(path);
+          return latest?.availableOffline !== availableOffline || latest?.syncConflict !== syncConflict;
+        })) this.entries = entries;
       }
       let closedNote = false;
       for (const [path, document] of confirmedMissing) {

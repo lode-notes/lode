@@ -225,7 +225,7 @@ pub(in crate::lode_sync::windows_beta) fn context(
 }
 
 impl Store<'_> {
-    fn folder_dir(&self) -> PathBuf {
+    pub(super) fn folder_dir(&self) -> PathBuf {
         self.dir.join("folders")
     }
 

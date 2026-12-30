@@ -118,6 +118,8 @@
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
   import { AccountPreferences, accountPreferencesInterval, accountPreferencesKey } from './lib/account-preferences.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
+  import SyncNoteConflict from './components/SyncNoteConflict.svelte';
+  import { desktopNoteConflict, mobileNoteConflict } from './lib/sync-note-conflicts';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
@@ -318,6 +320,8 @@
   let desktopSyncRound = $state.raw<SyncRound>();
   let desktopSyncAccess = $state<SyncAccess>();
   let syncHistoryPath = $state<string>();
+  let conflictReview = $state.raw<ReturnType<typeof desktopNoteConflict>>();
+  let resolvingConflict = $state(false);
   const desktopSyncStatus = $derived(desktopSyncRound?.activity
     ? syncActivityStatus(desktopSyncRound.activity, { more: desktopSyncRound.more, issue: syncIssue, access: desktopSyncAccess }) : undefined);
   const desktopSyncLabel = $derived(desktopSyncRound?.signInRequired ? syncSignInLabel : desktopSyncStatus?.label);
@@ -569,6 +573,7 @@
     'find-replace': t('Find and Replace'), 'insert-block-query': t('Insert block query'),
     'compare-notes': t('Compare notes'), 'compare-recovery': t('Compare with recovery snapshot'),
     'project-trash': t('Lode Trash'), 'rename-pattern': t('Rename files by pattern'),
+    'sync-note-conflict': t('Resolve conflict'),
     'archive-files': t('Archive files'), 'project-health': t('Project health check'),
     'file-info': t('File Info'), 'largest-attachments': t('Largest Attachments'), 'attachment-gallery': t('Attachment Gallery'),
     'project-writing-stats': t('Project writing statistics'), 'project-link-alias': t('Set project link alias'),
@@ -2477,7 +2482,7 @@
       running = true;
       changed = false;
       let delay = 1200;
-      if (!model.busy && !model.managingFiles) {
+      if (!model.busy && !model.managingFiles && !resolvingConflict) {
         try {
           const round = await invoke<SyncRound | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
           if (!stopped) {
@@ -2583,7 +2588,10 @@
 
   $effect(() => {
     const vault = model.vault;
-    if (vault?.synced) return vault.onLocalWrite(() => wakeMobileSync());
+    if (vault?.synced) return vault.onLocalWrite((conflict) => {
+      if (conflict) void refresh();
+      wakeMobileSync();
+    });
   });
 
   function updateHeadingColor(value?: string) {
@@ -3126,7 +3134,7 @@
   }
 
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, historyPath?: string, captureFromTap = false) {
-    if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
+    if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || resolvingConflict || settingsTransferBusy || model.managingFiles) return;
     syncHistoryPath = historyPath;
     closeLookup(false);
     defaultTemplateRequest = undefined;
@@ -3259,7 +3267,7 @@
   }
 
   function closeModal() {
-    if (mobileProjectBusy || mobileSyncEditing || mobileCaptureSaving && currentModal === 'capture') return;
+    if (mobileProjectBusy || mobileSyncEditing || resolvingConflict || mobileCaptureSaving && currentModal === 'capture') return;
     if (currentModal === 'recent-vaults' && mobileZipPreview) dismissMobileZipPreview();
     if (currentModal === 'paste') resetPasteJob();
     if (resumePalette) {
@@ -6873,6 +6881,32 @@
       showCaptureSaved(vault, path);
     } catch (error) { modalError = message(error); }
     finally { mobileCaptureSaving = false; }
+  }
+
+  function noteHasSyncConflict(path: string) {
+    return model.vault instanceof MobileSyncVault
+      ? model.entries.some((entry) => entry.path === path && entry.syncConflict)
+      : desktopSyncRound?.activity?.conflictNotes?.includes(path);
+  }
+
+  async function openSyncNoteConflict(path: string, trigger: HTMLButtonElement) {
+    const vault = model.vault;
+    if (!vault || !await model.flush() || model.vault !== vault) return;
+    if (vault instanceof MobileSyncVault) {
+      const item = vault.itemAt(path);
+      if (!item) return;
+      conflictReview = mobileNoteConflict(vault.project.id, item);
+    } else {
+      conflictReview = desktopNoteConflict(vault, path);
+    }
+    await showModal('sync-note-conflict', trigger);
+  }
+
+  function syncConflictResolved() {
+    closeModal();
+    if (model.vault?.synced) wakeMobileSync();
+    else wakeDesktopSync();
+    void refresh();
   }
 
   async function checkVaultTree(paths: ReadonlySet<string>, reconcile: boolean, signal: AbortSignal) {
@@ -10525,6 +10559,13 @@
           {#if showPaneTabBars}
             {@render noteTabBar(current, index)}
           {/if}
+          {#if document && noteHasSyncConflict(current.active)}
+            <div class="notice">
+              <span>{t('This note has saved sync conflicts.')}</span>
+              <button type="button" class="secondary" aria-haspopup="dialog"
+                onclick={(event) => openSyncNoteConflict(current.active, event.currentTarget)}>{t('Resolve conflict')}</button>
+            </div>
+          {/if}
           <div class="pane-content" id={id + '-content'} data-trusted-plugin-view={trustedView?.scope ?? trustedView?.path}
             role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
             class:has-left-sidebar={!singlePane && leftSidebar === 'shown'}
@@ -11158,9 +11199,9 @@
   class:sync-dialog={currentModal === 'lode-sync' && desktopWindow}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
-  class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
+   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments' || currentModal === 'sync-note-conflict'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
-      if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
+      if (mobileProjectBusy || mobileSyncEditing || resolvingConflict || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (settingsReturn) { event.preventDefault(); void backToSettings(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
       || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
@@ -11267,7 +11308,7 @@
     {:else}
       <h2 id="modal-title">{currentModalTitle}</h2>
     {/if}
-    <button class="icon-button" aria-label={t("Close dialog")} disabled={mobileProjectBusy || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
+    <button class="icon-button" aria-label={t("Close dialog")} disabled={mobileProjectBusy || model.managingFiles || mobileCaptureSaving || exportBusy || settingsTransferBusy || resolvingConflict} onclick={closeModal}><X size={19} /></button>
    </header>
    {#if settingsReturn}
      <div class="modal-back">
@@ -11374,7 +11415,10 @@
     {:catch}
       <p class="modal-error" role="alert">{t("Could not open project writing statistics.")}</p>
     {/await}
-  {:else if currentModal === 'project-trash' && model.vault}
+   {:else if currentModal === 'sync-note-conflict' && conflictReview}
+     <SyncNoteConflict load={conflictReview.load} apply={conflictReview.apply} onresolved={syncConflictResolved}
+       onbusy={(busy) => { resolvingConflict = busy; }} />
+   {:else if currentModal === 'project-trash' && model.vault}
     {#await import('./components/ProjectTrash.svelte')}
       <p class="modal-form muted" role="status">{t("Opening Lode Trash…")}</p>
     {:then { default: ProjectTrash }}
@@ -11944,7 +11988,12 @@
             closeModal();
           }} onediting={(editing) => { mobileSyncEditing = editing; }} onbusy={(busy) => { mobileSyncWorking = busy; }} onofflinechange={(project) => {
             if (model.vault?.root === MobileSyncVault.rootFor(project)) void model.refreshTree();
-          }} />
+           }} onverified={(project) => {
+             mobileSyncGeneration += 1;
+             if (model.vault?.root === MobileSyncVault.rootFor(project)) void refresh();
+           }} onnoteresolved={(project) => {
+             if (model.vault?.root === MobileSyncVault.rootFor(project)) void refresh();
+           }} />
       </LodeSyncSettings>
     {:else if syncBeta}
       <LodeSyncSettings {writingDefaults} deviceNoteView={layout.view} {deviceMarkdownLint}

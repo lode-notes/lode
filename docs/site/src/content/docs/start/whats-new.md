@@ -1,9 +1,31 @@
 ---
 title: What’s new in Lode
-description: Lode release notes for Markdown project ZIP backups, cross-project search, Live Preview editing, and upcoming interface translation improvements.
+description: Lode release notes for Markdown project ZIP backups, cross-project search, Live Preview editing, interface translations, and new editing, capture, and Sync features.
 sidebar:
   label: What’s new
 ---
+
+## Lode v1.6.2
+
+Lode v1.6.2 adds these editor, project, mobile, update, and Sync features. The compatible official plugin releases add scanning, attachment search, image search, and hosted AI provider presets.
+
+- **Editing and export.** Paste copied tables directly as Markdown, including inline links in HTML cells. Smart paste preserves periods in headings. On desktop, **Print and export** opens with the document preview visible and stays open after saving a PDF. [Paste as Markdown](../import-export/paste.md) · [Print and export](../import-export/export.md)
+- **Projects and tabs.** Desktop startup can reopen the last project. The streamlined project picker keeps recent and favorite projects close, and the tab dropdown includes the file picker. [Projects and local files](projects.md)
+- **Mobile capture.** Save a draft to a chosen note or journal, resume drafts after a restart, and review shared text or links before saving. Android offers a capture widget. The iPhone share extension is available in compatible builds. [Mobile capture and shortcuts](../notes/templates-and-journal.md#capture-an-idea-without-switching-notes)
+- **Windows updates.** Signed updates can replace a supported Windows install or standalone portable executable in place. [Update Lode](install.md#update-lode)
+- **Lode Sync.** Opt in to shared writing defaults per device, verify a project against the cloud index, resume interrupted attachment uploads, and review or merge overlapping edits from the original note. Desktop uploads batch changes, and connected devices can receive a signal when there are new revisions to fetch. [Lode Sync](../settings/sync.md#sync-changes-in-lode-v162)
+- **Official plugins and browser capture.** Official packages add document and business card scanning, Office attachment search, photo and handwriting search, and more hosted AI provider presets. Web Clipper adds new capture modes and attachment options. [Plugin updates](plugin-updates.md#plugin-updates-in-lode-v162) · [Web Clipper](../import-export/web-clipper.md)
+
+## Lode v1.6.1
+
+[Download v1.6.1](https://github.com/lode-notes/lode/releases/tag/v1.6.1) · [Compare with v1.6.0](https://github.com/lode-notes/lode/compare/v1.6.0...v1.6.1)
+
+Lode v1.6.1 expands offline interface translations across all 19 non-English interface languages. Choose **Settings → General → Interface language**, or select **System** to follow your device.
+
+- More labels, menus, commands, and prompts are translated for project ZIP backups, file and attachment tools, the editor, search, bookmarks, journal, and workspace settings.
+- More status and error messages follow the selected language, including messages from the search worker, backup and restore, mobile ZIP import, and the native Project Terminal confirmation.
+
+[Interface language guide](../settings/general.md#interface-language) · [Translation workflow for contributors](https://github.com/lode-notes/lode/blob/main/docs/localization.md)
 
 ## Lode v1.6.0
 
@@ -15,15 +37,6 @@ sidebar:
 - **Local documents and plugins.** Preview PDFs, Word files, and supported text files outside a project. The official catalog now selects compatible packages by Lode version. [Open a file outside a project](projects.md#open-a-file-outside-a-project) · [Official plugin updates](plugin-updates.md)
 
 [All v1.6.0 core changes](in-development.md)
-
-## Unreleased interface translations
-
-The changes below are in source builds after v1.6.0. Choose your language under **Settings → General → Interface language**, or select **System** to follow your device. The interface catalogs work offline.
-
-- More labels, menus, commands, and prompts are translated across the 19 non-English interface languages. This covers project ZIP backups, file and attachment tools, the editor, search, bookmarks, journal, and workspace settings.
-- More status and error messages follow the selected language, including messages from the search worker, backup and restore, mobile ZIP import, and the native Project Terminal confirmation.
-
-[Interface language guide](../settings/general.md#interface-language) · [Translation workflow for contributors](https://github.com/lode-notes/lode/blob/main/docs/localization.md)
 
 ## Lode v1.5.1
 

@@ -20,7 +20,7 @@ mod note_moves;
 mod uploads;
 mod attachment_changes;
 mod activity;
-pub(super) use activity::{activity, note_review};
+pub(super) use activity::{activity, note_conflicts, note_review};
 pub(super) use attachment_changes::track_trash as track_attachment_trash;
 pub(super) use attachment_changes::{resolve as resolve_attachment_review, reviews as attachment_reviews};
 pub(super) use uploads::{
@@ -1191,6 +1191,12 @@ impl Worker {
                         self.journal.note_reviews.remove(&copy.path);
                     }
                 }
+                if previous.collision_path.is_none() && plan.collision_path.is_none() {
+                    if let Some(before) = previous.baseline.as_ref().map(|base| base.path.as_str()) {
+                        let after = plan.write.as_ref().map(|record| record.path.as_str());
+                        follow_note_reviews(&mut self.journal.note_reviews, before, after);
+                    }
+                }
             }
             for copy in &plan.preserve {
                 let other = plan.write.as_ref().map(|record| record.path.clone());
@@ -1627,8 +1633,15 @@ impl Worker {
     }
 
     fn acknowledge_upload(&mut self, id: Uuid, revision: u64, source: &Change) -> io::Result<()> {
-        if self.journal.items[&id].kind == FileKind::Note {
+        let previous = &self.journal.items[&id];
+        if previous.kind == FileKind::Note {
             self.save_merge_base(id, source.record.as_ref())?;
+            if previous.collision_path.is_none() {
+                if let Some(before) = previous.baseline.as_ref().map(|base| base.path.as_str()) {
+                    let after = source.record.as_ref().map(|record| record.path.as_str());
+                    follow_note_reviews(&mut self.journal.note_reviews, before, after);
+                }
+            }
         }
         let item = self.journal.items.get_mut(&id).unwrap();
         item.revision = revision;
@@ -1642,6 +1655,14 @@ impl Worker {
         self.journal.recovered_names.remove(&id);
         self.clear_deferred(id, revision);
         Ok(())
+    }
+}
+
+fn follow_note_reviews(reviews: &mut BTreeMap<String, Option<String>>, before: &str, after: Option<&str>) {
+    if Some(before) != after {
+        for original in reviews.values_mut().filter(|path| path.as_deref() == Some(before)) {
+            *original = after.map(str::to_owned);
+        }
     }
 }
 
@@ -1702,19 +1723,7 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     let key = credentials::read_project(&key_target)?
         .ok_or("Unlock this project's Lode Sync key on this device.")?;
     let dir = journal_dir(&path, &binding);
-    let local_dir = dir.clone();
-    let (mut worker, capture, binding) = local(move || {
-        let mut catalog = scan(&root)?;
-        exclusions::refresh(&root, &path, &catalog, &mut binding)?;
-        let mut worker = Worker::open(root, &local_dir, binding.project).map_err(local_error)?;
-        if !worker.journal.pending_applies.is_empty() {
-            worker.resume_applies(&binding).map_err(local_error)?;
-            catalog = scan(&worker.root)?;
-            exclusions::refresh(&worker.root, &path, &catalog, &mut binding)?;
-        }
-        let capture = worker.capture(catalog, &binding).map_err(local_error)?;
-        Ok((worker, capture, binding))
-    }).await?;
+    let (mut worker, capture, binding) = prepare_worker(root, path, binding, dir.clone()).await?;
     let result = match session {
         Ok(session) => round(&mut worker, &dir, api, session, &key, &binding, &capture).await,
         Err(issue) => Err(issue),
@@ -1731,6 +1740,54 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         reply["activity"] = json!(activity);
     }
     Ok(reply)
+}
+
+async fn prepare_worker(root: PathBuf, path: PathBuf, mut binding: Binding, dir: PathBuf)
+    -> Result<(Worker, Capture, Binding)>
+{
+    local(move || {
+        let mut catalog = scan(&root)?;
+        exclusions::refresh(&root, &path, &catalog, &mut binding)?;
+        let mut worker = Worker::open(root, &dir, binding.project).map_err(local_error)?;
+        if !worker.journal.pending_applies.is_empty() {
+            worker.resume_applies(&binding).map_err(local_error)?;
+            catalog = scan(&worker.root)?;
+            exclusions::refresh(&worker.root, &path, &catalog, &mut binding)?;
+        }
+        let capture = worker.capture(catalog, &binding).map_err(local_error)?;
+        Ok((worker, capture, binding))
+    }).await
+}
+
+pub(super) async fn verify_sync(
+    root: PathBuf, path: PathBuf, mut binding: Binding, api: &Api, session: &Session, key: &crypto::Key,
+) -> Result<Value> {
+    if binding.consent.paused() || (!binding.linked && !binding.consent.approved()) {
+        return Err("Resume Lode Sync before verifying this project.".into());
+    }
+    folder_service_check(&root)?;
+    if repair::identify(&root, &mut binding)? {
+        save(&path, &binding, false)?;
+    }
+    let dir = journal_dir(&path, &binding);
+    let (mut worker, _, binding) = prepare_worker(root.clone(), path, binding, dir).await?;
+    let mut index = BTreeMap::new();
+    for (&id, item) in &worker.journal.items {
+        if item.revision != 0 {
+            index.insert(id, item.revision);
+        }
+    }
+    // This includes attachment metadata and rows already saved for normal retry.
+    for (&id, row) in &worker.journal.deferred {
+        let revision = revision(&row["revision"]).map_err(local_error)?;
+        let saved = index.entry(id).or_default();
+        *saved = (*saved).max(revision);
+    }
+    let report = pull::verify(api, session, binding.project, index,
+        || folder_service_check(&root).map_err(io::Error::other),
+        |row| worker.apply(row, key, &binding, false),
+    ).await.map_err(local_error)?;
+    Ok(json!(report))
 }
 
 pub(super) fn initial_pull_finished(root: &Path, path: &Path, binding: &Binding) -> Result<bool> {

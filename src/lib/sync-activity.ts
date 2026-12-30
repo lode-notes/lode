@@ -1,7 +1,10 @@
+export type AttachmentTransfer = { uploadedBytes: number; totalBytes: number };
+
 export type QueuedAttachment = {
   operationId: string;
   path: string;
   bytes: number;
+  progress?: AttachmentTransfer | null;
   needsReview: boolean;
   resumeApprovalId: string | null;
 };
@@ -18,12 +21,16 @@ export type SyncActivity = {
   failedUploads?: { path: string; reason: string }[];
   failedDownloads?: { path: string; reason: string }[];
   noteReviews: string[];
+  conflictNotes?: string[];
   renamePaths?: { path: string; kind: 'folder' | 'note' | 'attachment'; originalPath?: string | null }[];
   attachmentReviews: number;
+  attachmentTransfer?: QueuedAttachment | null;
   attachmentUploadReview?: QueuedAttachment | null;
 };
 
 export type SyncRound = { active: boolean; changed: boolean; more: boolean; activity?: SyncActivity; issue?: string; signInRequired?: boolean };
+
+export type SyncVerification = { checked: number; fetched: number; localOnly: number };
 
 export const syncSignInLabel = 'Sign in again · changes saved on this device';
 

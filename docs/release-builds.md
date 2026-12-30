@@ -2,6 +2,8 @@
 
 Follow the [version-bump policy](../AGENTS.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
 
+Before publishing a Sync-enabled candidate on GitHub, the website, or a store, complete the [Windows and physical Android Sync release check](lode-sync-release-check.md) for its exact commit. Keep the release as a draft until both the automated and device checks pass.
+
 Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [platform prerequisites and desktop checks](platform-compatibility.md) and [mobile prerequisites and device checklist](mobile.md#build-and-install).
 
 | Platform | Build from the repo root | Distribution |

@@ -23,7 +23,7 @@ type MobileSyncAction =
   | { type: 'local_projects' | 'local_changes' | 'cloud_projects' | 'tick' }
   | { type: 'unlock'; project: string; secret: string; recovery: boolean; name: string }
   | { type: 'name_project'; project: string; name: string }
-  | { type: 'notes' | 'folders' | 'attachments' | 'cancel_attachment' | 'queued_edits'; project: string }
+  | { type: 'notes' | 'folders' | 'attachments' | 'attachment_progress' | 'cancel_attachment' | 'queued_edits' | 'verify_sync'; project: string }
   | { type: 'change_folder'; project: string; from: string | null; to: string | null }
   | { type: 'batch_notes'; project: string; title: string; changes: (SyncedNoteChange & { item: string })[] }
   | { type: 'undo_batch'; project: string; redo: boolean }
@@ -44,6 +44,10 @@ type MobileSyncAction =
   | { type: 'rename_note'; project: string; item: string; operation: string; path: string }
   | { type: 'delete_note'; project: string; item: string; operation: string }
   | { type: 'conflict_source' | 'recover'; project: string; item: string; operation: string }
+  | { type: 'note_conflicts'; project: string; item: string }
+  | { type: 'resolve_conflicts'; project: string; item: string; revision: string; keepBoth: boolean; text: string | null }
+  | { type: 'conflict_trash'; project: string }
+  | { type: 'restore_conflict_trash'; project: string; item: string; path: string }
   | { type: 'capture'; project: string; text: string };
 
 export function mobileSync<T>(action: MobileSyncAction) {

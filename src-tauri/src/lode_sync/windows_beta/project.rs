@@ -860,6 +860,7 @@ pub(in crate::lode_sync) async fn dispatch(
             | ProjectAction::HistoryItems { .. }
             | ProjectAction::Activity { .. }
             | ProjectAction::NoteReview { .. }
+            | ProjectAction::NoteConflicts { .. }
             | ProjectAction::LocateMovedProject { .. }
             | ProjectAction::RebuildSync { .. }
     );
@@ -1162,6 +1163,13 @@ pub(in crate::lode_sync) async fn dispatch(
             local(move || repair::move_binding(&root, &path, &source, binding)).await?;
             Ok(json!({"root": opened}))
         }
+        ProjectAction::VerifySync { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::verify_sync(root, path, binding, api, session, &key).await
+        }
         ProjectAction::RebuildSync { root } => {
             let (root, path) = project_paths(&window, &root)?;
             let mut binding = consent::load_bound(&path, api, session)?;
@@ -1345,6 +1353,11 @@ pub(in crate::lode_sync) async fn dispatch(
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
             local(move || worker::note_review(root, &path, &binding, &note, keep_both)).await
+        }
+        ProjectAction::NoteConflicts { root, path: note, keep, trashed } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = load(&path)?.ok_or("This folder is not linked to Lode Sync.")?;
+            local(move || worker::note_conflicts(root, &path, &binding, &note, keep.as_deref(), &trashed)).await
         }
         ProjectAction::HistoryPage {
             root,

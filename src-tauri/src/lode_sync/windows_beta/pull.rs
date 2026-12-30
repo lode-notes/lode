@@ -9,6 +9,7 @@ use super::{Api, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, BufReader, Seek, Write},
     path::{Path, PathBuf},
@@ -352,10 +353,125 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+#[derive(Deserialize)]
+struct IndexItem {
+    item_id: Uuid,
+    revision: String,
+}
+
+#[derive(Deserialize)]
+struct IndexPage {
+    items: Vec<IndexItem>,
+    next_item: Option<Uuid>,
+    has_more: bool,
+}
+
+impl IndexPage {
+    fn compare(
+        &self,
+        after: Option<Uuid>,
+        local: &mut BTreeMap<Uuid, u64>,
+    ) -> io::Result<Vec<(Uuid, u64)>> {
+        if self.items.len() > 256 || (self.has_more && self.items.len() != 256) {
+            return Err(invalid("Invalid Lode Sync verification page size"));
+        }
+        let mut last = after;
+        let mut stale = Vec::new();
+        for item in &self.items {
+            let revision = counter(&item.revision)?;
+            if revision == 0 || last.is_some_and(|id| id >= item.item_id) {
+                return Err(invalid("Invalid Lode Sync verification item"));
+            }
+            last = Some(item.item_id);
+            if local.remove(&item.item_id).unwrap_or(0) < revision {
+                stale.push((item.item_id, revision));
+            }
+        }
+        if self.next_item != if self.has_more { last } else { None } {
+            return Err(invalid("Invalid Lode Sync verification continuation"));
+        }
+        Ok(stale)
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Verification {
+    checked: usize,
+    fetched: usize,
+    local_only: usize,
+}
+
+// This is a live scan. It never writes the pull checkpoint: normal pull still
+// processes concurrent changes and retries any rows staged by the applier.
+pub(super) async fn verify(
+    api: &Api,
+    session: &Session,
+    project: Uuid,
+    mut local: BTreeMap<Uuid, u64>,
+    check_active: impl Fn() -> io::Result<()>,
+    mut apply: impl FnMut(Value) -> io::Result<()>,
+) -> io::Result<Verification> {
+    let mut result = Verification::default();
+    let mut after = None;
+    loop {
+        check_active()?;
+        let page: IndexPage = api.post("rest/v1/rpc/lode_sync_verify_index", Some(&session.access),
+            json!({"p_project_id": project, "p_after_item": after})).await.map_err(io::Error::other)?;
+        let stale = page.compare(after, &mut local)?;
+        result.checked += page.items.len();
+        for batch in stale.chunks(16) {
+            check_active()?;
+            let ids: Vec<_> = batch.iter().map(|(id, _)| id).collect();
+            let rows: Vec<Value> = api.post("rest/v1/rpc/lode_sync_verify_records", Some(&session.access),
+                json!({"p_project_id": project, "p_items": ids})).await.map_err(io::Error::other)?;
+            if rows.len() != batch.len() {
+                return Err(invalid("The cloud index changed during verification. Try again."));
+            }
+            for (row, &(id, revision)) in rows.iter().zip(batch) {
+                if row["item_id"] != json!(id)
+                    || counter(row["revision"].as_str().unwrap_or_default())? < revision
+                {
+                    return Err(invalid("Invalid Lode Sync verification record"));
+                }
+            }
+            for row in rows {
+                check_active()?;
+                apply(row)?;
+                result.fetched += 1;
+            }
+        }
+        after = page.next_item;
+        if after.is_none() {
+            result.local_only = local.len();
+            return Ok(result);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn verification_only_fetches_newer_or_missing_records_and_leaves_unlisted_ids() {
+        let id = Uuid::from_u128;
+        let mut local = BTreeMap::from([(id(1), 4), (id(2), 7), (id(3), 3), (id(5), 6)]);
+        let page: IndexPage = serde_json::from_value(json!({
+            "items": [
+                {"item_id": id(1), "revision": "4"},
+                {"item_id": id(2), "revision": "6"},
+                {"item_id": id(3), "revision": "8"},
+                {"item_id": id(4), "revision": "9"},
+            ],
+            "next_item": null,
+            "has_more": false
+        })).unwrap();
+        assert_eq!(page.compare(None, &mut local).unwrap(), [(id(3), 8), (id(4), 9)]);
+        assert_eq!(local, BTreeMap::from([(id(5), 6)]));
+        assert!(page.compare(Some(id(1)), &mut local).is_err());
+    }
 
     fn page(revisions: &[&str], next: &str, more: bool) -> Value {
         json!({

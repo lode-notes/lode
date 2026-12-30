@@ -13,7 +13,7 @@ Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a boo
 
 ## Search inside Word, Excel, and PowerPoint
 
-On a compatible desktop build, enable the [Document Preview official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-document-preview#search-word-excel-and-powerpoint) and grant attachment read access for your local project. Project Search can then find Word paragraphs (`.docx`), Excel cell values (`.xlsx`), and PowerPoint slide text (`.pptx`) offline. Click an excerpt to open and highlight it in a read-only text view. For example, try `ext:xlsx "quarterly budget"` to search only Excel workbooks.
+With Document Preview 0.2.0 and a compatible desktop build after v1.6.1, enable the [Document Preview official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-document-preview#search-word-excel-and-powerpoint) and grant attachment read access for your local project. Project Search can then find Word paragraphs (`.docx`), Excel cell values (`.xlsx`), and PowerPoint slide text (`.pptx`) offline. Click an excerpt to open and highlight it in a read-only text view. For example, try `ext:xlsx "quarterly budget"` to search only Excel workbooks.
 
 In the plugin’s settings, choose which formats to index and how much surrounding text to show. Files larger than 32 MiB, password-protected files, and legacy Office formats are skipped.
 

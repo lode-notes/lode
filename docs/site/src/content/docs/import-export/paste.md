@@ -29,6 +29,8 @@ Find paste commands in the editor context menu or command palette. Each paste ca
 
 To fill an existing table, paste a copied spreadsheet range into its first destination cell in Live Preview. Normal pastes apply without a preview by default. Turn on **Settings → Editor → Preview table pastes** to review changes, or run **Paste into table…** for a one-time preview of CSV or Markdown table text. Blank cells in the copied range clear their destinations. [Edit and repair tables](../notes/editing.md#reorder-headings-and-edit-tables)
 
+In builds after v1.6.1, normal paste also converts supported copied HTML tables into Markdown tables while preserving inline links. Paste into a Live Preview table cell to fill the existing table.
+
 ## Preview a conversion
 
 Run **Open Paste Lab** to preview conversions. For files on disk, see [PDF import](pdf-and-ocr.md) or [Import Inbox](../workflows/import-inbox.md).

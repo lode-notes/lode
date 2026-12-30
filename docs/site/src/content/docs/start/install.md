@@ -88,4 +88,6 @@ See [plugin platform support](../settings/plugins.md#feature-and-plugin-platform
 
 On desktop, open **Settings → General → Updates**. Updater-enabled Windows installer and standalone portable builds, Linux AppImages, and universal macOS apps can show **Download and update**. Install the first updater-enabled release manually. For standalone Windows portable, replace the executable in the same folder to keep `Lode-data`. Use Scoop to update Scoop-managed copies. On Linux, keep the AppImage in a writable folder. On macOS, run Lode from **Applications**. For other packages, update through the channel you used to install Lode or download the newer package.
 
+In Windows builds after v1.6.1, the signed updater applies supported installer updates in place without setup prompts and can replace an updater-enabled standalone portable executable in its current folder.
+
 Turn on **Automatically install updates** to download compatible updates in the background and apply them when you quit Lode. Linux AppImage releases include a `.zsync` file for update tools that support delta downloads.

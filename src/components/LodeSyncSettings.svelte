@@ -49,11 +49,13 @@
     access_rechecked?: boolean;
     state: 'none' | 'active' | 'payment_due' | 'canceling' | 'canceled';
     checkout: 'trial' | 'paid' | null;
+    annual_checkout?: boolean;
+    monthly_amount?: number | null;
     next_charge_at?: string | null;
     cancellation_at?: string | null;
   };
   type Account = { signedIn: boolean; email: string | null; usage: Usage | null; billing?: BillingStatus };
-  type BillingAction = 'checkout' | 'portal' | 'update_payment_method';
+  type BillingAction = 'checkout' | 'checkout_annual' | 'portal' | 'update_payment_method';
   type Action =
     | { type: 'account' | 'refresh' | 'billing_status' | 'sign_out' | BillingAction }
     | { type: 'send_code'; email: string }
@@ -185,6 +187,8 @@
     const message = typeof failure === 'string' ? failure : '';
     supportErrors.add(syncErrorCategory(message, category));
     if (!message || message.startsWith('Lode Sync could not complete the request')) error = nextStep;
+    else if (message === 'checkout_plan_in_progress') error = t('Checkout is already open for another plan. Continue with that plan or wait for the session to expire before switching.');
+    else if (message === 'billing_plan_unavailable') error = t('That billing plan is unavailable. Refresh subscription status to see your options.');
     else if (message === "Checkout isn't open for this account right now.") error = `${message} Contact support if you expected access.`;
     else error = message;
   }
@@ -339,16 +343,17 @@
   }
 
   function billing(type: BillingAction) {
+    const isCheckout = type === 'checkout' || type === 'checkout_annual';
     return run(async () => {
       clearBillingReturn();
-      billingReturn = type === 'checkout' || (type === 'update_payment_method' && !account?.usage?.can_write)
+      billingReturn = isCheckout || (type === 'update_payment_method' && !account?.usage?.can_write)
         ? 'payment' : 'portal';
       try {
         account = await request({ type });
       } catch (failure) {
         clearBillingReturn();
         // The subscription may have changed in Stripe since these controls loaded.
-        if (type === 'checkout') await refresh().catch(() => undefined);
+        if (isCheckout) await refresh().catch(() => undefined);
         throw failure;
       }
       if (!account.signedIn) {
@@ -435,12 +440,27 @@
   <p class="muted">{t('If you resubscribe before the deadline, approved folders can upload again. After the deadline, set up Sync and review uploads again.')}</p>
 {/snippet}
 
+{#snippet checkoutActions(variant: 'primary' | 'secondary')}
+  {@const trial = subscription?.checkout === 'trial'}
+  {#if subscription?.annual_checkout}
+    {@const price = ((subscription.monthly_amount ?? 249) / 100).toFixed(2)}
+    <button class={variant} disabled={busy} onclick={() => billing('checkout')}>
+      {trial ? t('Start trial · ${price} USD/month', { price }) : t('Resubscribe · ${price} USD/month', { price })}
+    </button>
+    <button class="secondary" disabled={busy} onclick={() => billing('checkout_annual')}>
+      {trial ? t('Start trial · $25 USD/year') : t('Resubscribe · $25 USD/year')}
+    </button>
+  {:else}
+    <button class={variant} disabled={busy} onclick={() => billing('checkout')}>{trial ? t('Start trial') : t('Resubscribe')}</button>
+  {/if}
+{/snippet}
+
 {#snippet nextBillingAction()}
   {#if billingReturn === null}
     {#if subscription?.state === 'payment_due'}
       <button class="primary" disabled={busy} onclick={() => billing('update_payment_method')}>{t("Update payment method")}</button>
     {:else if subscription?.checkout}
-      <button class="primary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
+      <div class="sync-actions">{@render checkoutActions('primary')}</div>
     {:else if subscription && subscription.state !== 'none'}
       <div class="sync-billing-return">
         {@render cancellationDetails()}
@@ -602,7 +622,7 @@
         {#if subscription?.state === 'payment_due'}
           <button class="secondary" disabled={busy} onclick={() => billing('update_payment_method')}>{t("Update payment method")}</button>
         {:else if subscription?.checkout}
-          <button class="secondary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
+          {@render checkoutActions('secondary')}
         {/if}
         {#if subscription && subscription.state !== 'none'}
           <button class="secondary" disabled={busy} onclick={() => billing('portal')}>{portalLabel}</button>

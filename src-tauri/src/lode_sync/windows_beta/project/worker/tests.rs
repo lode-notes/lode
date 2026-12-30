@@ -816,6 +816,33 @@ fn keep_both_resolves_a_dismissed_note_collision_at_separate_paths() {
 }
 
 #[test]
+fn note_conflicts_group_saved_copies_and_fence_keep_both() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let binding_path = state.path().join("binding.json");
+    let dir = journal_dir(&binding_path, &binding);
+    let mut worker = open(root.path(), &dir, &binding);
+    let original = "Plan.md";
+    fs::write(root.path().join(original), "Peer").unwrap();
+    for copy in ["First.md", "Second.md"] {
+        fs::write(root.path().join(copy), copy).unwrap();
+        worker.journal.note_reviews.insert(copy.into(), Some(original.into()));
+    }
+    worker.save().unwrap();
+    assert_eq!(json!(worker.activity(&binding, None, None))["conflictNotes"], json!([original]));
+    let review = note_conflicts(worker.root.clone(), &binding_path, &binding, original, None, &[]).unwrap();
+    assert_eq!(review["copies"].as_array().unwrap().len(), 2);
+    fs::write(root.path().join("First.md"), "Edited again").unwrap();
+    assert!(note_conflicts(worker.root.clone(), &binding_path, &binding, original, review["revision"].as_str(), &[]).unwrap().is_null());
+    let fresh = note_conflicts(worker.root.clone(), &binding_path, &binding, original, None, &[]).unwrap();
+    note_conflicts(worker.root.clone(), &binding_path, &binding, original, fresh["revision"].as_str(), &[]).unwrap();
+    assert!(note_conflicts(worker.root.clone(), &binding_path, &binding, original, None, &[]).unwrap().is_null());
+    assert_eq!(fs::read_to_string(root.path().join("First.md")).unwrap(), "Edited again");
+    assert_eq!(fs::read_to_string(root.path().join("Second.md")).unwrap(), "Second.md");
+}
+
+#[test]
 fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     let root = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();

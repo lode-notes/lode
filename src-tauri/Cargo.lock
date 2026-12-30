@@ -2961,8 +2961,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lode"
-version = "1.6.1"
+$11.6.2"
 dependencies = [
  "aes-gcm",
  "argon2",

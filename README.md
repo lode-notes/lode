@@ -37,6 +37,10 @@ Add task planning, visual canvases, spaced repetition, AI, and more as your work
 2. Create a note in **Files**. Type `[[Another note]]` to link to an existing note or create it.
 3. Open **Project Search** to find text across notes and attachments.
 
+## What’s new
+
+[Lode v1.6.1](https://github.com/lode-notes/lode/releases/tag/v1.6.1) expands offline translations for the editor, search, backups, and workspace across 19 non-English interface languages. See [what’s in development](docs/site/src/content/docs/start/whats-new.md#in-development-after-lode-v161) for mobile Quick Capture, automatic table paste, Windows updates, and Lode Sync improvements. [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md) and [Web Clipper updates](docs/site/src/content/docs/import-export/web-clipper.md) follow their own release schedules.
+
 ## Features
 
 <details>
@@ -124,7 +128,7 @@ Lode uses Svelte 5, TypeScript, and CodeMirror 6 for the editor and interface, w
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. See the [platform compatibility guide](docs/platform-compatibility.md) for supported builds.
 
 ```sh
-git clone --branch v1.6.0 https://github.com/lode-notes/lode.git
+git clone --branch v1.6.1 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev
@@ -157,7 +161,7 @@ Every English string users can see in the interface must be wrapped at the point
 
 When asked to publish the next Lode app release, release automation and AI agents must also check the official plugins repository for pending, release-ready plugin changes. Compare each changed package with its published catalog entry. Bump each pending plugin's version at release time, follow the official plugin release workflow, and verify the uploaded package and catalog entry. Ship host-dependent plugin updates alongside the compatible app release. Keep a blocked plugin listed as pending and report what it still needs.
 
-**Pending for the next app release:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
+**Included in Lode v1.6.2:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
 
 ## License
 

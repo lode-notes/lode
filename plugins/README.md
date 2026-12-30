@@ -16,6 +16,8 @@ The official repository publishes each new manifest version merged to `main` and
 
 Community authors can [enable automatic publishing in the plugin starter](../templates/github-plugin/README.md#publish-a-plugin) and [submit the published entry for catalog review](https://github.com/lode-notes/community-plugins#submit-a-plugin). Both catalogs use the [static GitHub format](../templates/github-catalog/README.md).
 
+The [plugin updates guide](../docs/site/src/content/docs/start/plugin-updates.md#plugin-changes-in-development) tracks source packages ahead of the published official catalog. The [SDK](../packages/plugin-sdk/README.md) describes host capabilities such as attachment search providers.
+
 ## Moving bundled tools to downloads
 
 Keep editor and host APIs in Lode. Move a bundled tool to a download only if the package preserves offline use and carries over its saved settings. Daily Notes and Clean Paste have editor integration.

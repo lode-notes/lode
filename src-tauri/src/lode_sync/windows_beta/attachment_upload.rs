@@ -6,13 +6,107 @@ use super::{
     Api, ApiError, Session, STORAGE_QUOTA_MESSAGE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::{fs, io, path::Path, time::Duration};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
 const CONFLICT: &str = "The cloud attachment changed. The upload is still queued. Refresh the cloud list before uploading again.";
+const RETRY_UPLOAD: &str = "Could not finish the Lode Sync attachment upload. It will retry automatically.";
+const CHUNK_BYTES: usize = 6 * 1024 * 1024;
+const TUS_PATH: &str = "/storage/v1/upload/resumable";
+pub(super) const TRANSFER_FILE: &str = "attachment-transfer.json";
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Transfer {
+    attachment: Uuid,
+    resource: String,
+    #[serde(flatten)]
+    progress: TransferProgress,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TransferProgress {
+    uploaded_bytes: usize,
+    total_bytes: usize,
+}
+
+impl Transfer {
+    pub(super) fn read(path: &Path) -> io::Result<Option<Self>> {
+        match fs::File::open(path) {
+            Ok(file) => Ok(Some(serde_json::from_reader(file)?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        // Keep progress separate so each acknowledgment doesn't rewrite the blob.
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        serde_json::to_writer(&mut file, self)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+
+    pub(super) fn clear(path: &Path) -> io::Result<()> {
+        match fs::remove_file(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+
+    pub(super) fn belongs_to(&self, upload: &Upload) -> bool {
+        self.attachment == upload.attachment
+    }
+
+    pub(super) fn progress(self) -> TransferProgress {
+        self.progress
+    }
+}
+
+fn resource_id(path: &str) -> Option<&str> {
+    let (prefix, id) = path.rsplit_once('/')?;
+    (matches!(prefix, TUS_PATH | "/upload/resumable")
+        && !id.is_empty()
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+        .then_some(id)
+}
+
+fn offset(response: &reqwest::Response) -> Option<usize> {
+    response.headers().get("Upload-Offset")?.to_str().ok()?.parse().ok()
+}
+
+fn transfer_journal_error(_: io::Error) -> ApiError {
+    ApiError::Invalid
+}
+
+fn chunk_error(error: ApiError) -> UploadError {
+    if matches!(error, ApiError::Rejected(
+        StatusCode::NOT_FOUND | StatusCode::GONE | StatusCode::CONFLICT | StatusCode::LOCKED, _
+    )) {
+        UploadError::Retryable(RETRY_UPLOAD.into())
+    } else {
+        error.into()
+    }
+}
+
+async fn storage_response(request: reqwest::RequestBuilder) -> std::result::Result<reqwest::Response, ApiError> {
+    let response = crate::offline::online(request.send())
+        .await
+        .map_err(|_| ApiError::Offline)?
+        .map_err(|_| ApiError::Offline)?;
+    if response.status().is_success() {
+        Ok(response)
+    } else {
+        Err(ApiError::Rejected(response.status(), Default::default()))
+    }
+}
 
 #[derive(Debug)]
 pub(super) enum UploadError {
@@ -157,6 +251,7 @@ impl Upload {
         ).await
     }
 
+    #[cfg(test)]
     pub(super) async fn upload_blob(
         &self,
         api: &Api,
@@ -174,16 +269,90 @@ impl Upload {
             .bearer_auth(&session.access)
             .header("Content-Type", "application/octet-stream")
             .body(bytes);
-        let response = crate::offline::online(request.send())
-            .await
-            .map_err(|_| ApiError::Offline)?
-            .map_err(|_| ApiError::Offline)?;
-        let status = response.status();
-        if status.is_success() {
-            Ok(())
+        storage_response(request).await.map(|_| ())
+    }
+
+    async fn upload_chunks(
+        &self,
+        api: &Api,
+        session: &Session,
+        bytes: &[u8],
+        journal: &Path,
+    ) -> std::result::Result<(), UploadError> {
+        let endpoint = api.url.join(TUS_PATH).expect("TUS endpoint");
+        let request = |method, url| {
+            api.client.request(method, url)
+                .header("apikey", &api.key)
+                .bearer_auth(&session.access)
+                .header("Tus-Resumable", "1.0.0")
+                .timeout(Duration::from_secs(120))
+        };
+        let saved = Transfer::read(journal).map_err(transfer_journal_error)?
+            .filter(|state| state.belongs_to(self));
+        let resume = saved.is_some();
+        let mut state = if let Some(state) = saved {
+            if state.progress.total_bytes != bytes.len() {
+                return Err(ApiError::Invalid.into());
+            }
+            state
         } else {
-            Err(ApiError::Rejected(status, Default::default()))
+            let metadata = format!(
+                "bucketName {},objectName {},contentType {}",
+                STANDARD.encode("lode-sync"),
+                STANDARD.encode(self.attachment.to_string()),
+                STANDARD.encode("application/octet-stream"),
+            );
+            let response = storage_response(request(Method::POST, endpoint.clone())
+                .header("Upload-Length", bytes.len())
+                .header("Upload-Metadata", metadata)
+                .header("Content-Length", 0)).await?;
+            let location = response.headers().get("Location")
+                .and_then(|value| value.to_str().ok())
+                .ok_or(ApiError::Invalid)?;
+            let location = endpoint.join(location).map_err(|_| ApiError::Invalid)?;
+            let resource = resource_id(location.path()).ok_or(ApiError::Invalid)?.to_owned();
+            let state = Transfer {
+                attachment: self.attachment,
+                resource,
+                progress: TransferProgress { uploaded_bytes: 0, total_bytes: bytes.len() },
+            };
+            state.save(journal).map_err(transfer_journal_error)?;
+            state
+        };
+        // Only use the opaque ID from Location, always on the configured API origin.
+        let path = format!("{TUS_PATH}/{}", state.resource);
+        resource_id(&path).ok_or(ApiError::Invalid)?;
+        let url = api.url.join(&path).map_err(|_| ApiError::Invalid)?;
+        if resume {
+            let response = match storage_response(request(Method::HEAD, url.clone())).await {
+                Err(ApiError::Rejected(StatusCode::NOT_FOUND | StatusCode::GONE, _)) => {
+                    Transfer::clear(journal).map_err(transfer_journal_error)?;
+                    // Try linking first: a fully uploaded object may outlive its TUS URL.
+                    return Err(UploadError::Retryable(RETRY_UPLOAD.into()));
+                }
+                result => result.map_err(chunk_error)?,
+            };
+            let length = response.headers().get("Upload-Length")
+                .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
+            state.progress.uploaded_bytes = offset(&response)
+                .filter(|&offset| length == Some(bytes.len()) && offset <= bytes.len())
+                .ok_or(ApiError::Invalid)?;
+            state.save(journal).map_err(transfer_journal_error)?;
         }
+        while state.progress.uploaded_bytes < bytes.len() {
+            let start = state.progress.uploaded_bytes;
+            let end = (start + CHUNK_BYTES).min(bytes.len());
+            let response = storage_response(request(Method::PATCH, url.clone())
+                .header("Content-Type", "application/offset+octet-stream")
+                .header("Upload-Offset", start)
+                .body(bytes[start..end].to_vec())).await.map_err(chunk_error)?;
+            if offset(&response) != Some(end) {
+                return Err(ApiError::Invalid.into());
+            }
+            state.progress.uploaded_bytes = end;
+            state.save(journal).map_err(transfer_journal_error)?;
+        }
+        Ok(())
     }
 
     pub(super) async fn submit(
@@ -191,18 +360,19 @@ impl Upload {
         api: &Api,
         session: &Session,
         bytes: Vec<u8>,
+        journal: &Path,
     ) -> std::result::Result<Submission, UploadError> {
         let upload = match self.reserve(api, session, bytes.len()).await {
             Ok(response) if response["object_name"] == self.attachment.to_string() => {
                 match response["state"].as_str() {
                     Some("linked") => Ok(()),
-                    Some("reserved") => self.upload_blob(api, session, bytes).await,
+                    Some("reserved") => self.upload_chunks(api, session, &bytes, journal).await,
                     _ => return Err("Unexpected Lode Sync attachment reservation state.".into()),
                 }
             }
             // Still try the exact push: a previously accepted operation can
             // be replayed without re-uploading the blob.
-            Err(e) if reservation_unavailable(&e) => Err(e),
+            Err(e) if reservation_unavailable(&e) => Err(e.into()),
             Err(e) => return Err(e.into()),
             Ok(_) => return Err("Unexpected Lode Sync attachment reservation.".into()),
         };
@@ -219,13 +389,12 @@ impl Upload {
             Err(e) if reservation_unavailable(&e) => Ok(Submission::Expired),
             // Includes a lost Storage ACK and a duplicate response. The push
             // above checks the stored size; only retry when it cannot link it.
-            Err(e) if upload.is_err() && e.postgres("P0001", "attachment upload missing or wrong size") => {
-                let message = "Could not finish the Lode Sync attachment upload. It will retry automatically.";
-                if upload.is_err_and(|error| error.retryable()) {
-                    Err(UploadError::Retryable(message.into()))
-                } else {
-                    Err(message.into())
-                }
+            Err(e) if e.postgres("P0001", "attachment upload missing or wrong size") => {
+                upload?;
+                // An older Storage server can report the final offset even if
+                // finalization failed. The RPC is authoritative about the object.
+                Transfer::clear(journal).map_err(transfer_journal_error)?;
+                Err(UploadError::Retryable(RETRY_UPLOAD.into()))
             }
             Err(e) => Err(e.into()),
         }
@@ -341,7 +510,88 @@ impl AttachmentEdit {
 mod tests {
     use super::*;
     use super::super::ErrorBody;
-    use reqwest::StatusCode;
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        time::Instant,
+    };
+
+    #[test]
+    fn attachment_upload_resumes_after_a_lost_chunk_acknowledgment() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = Api {
+            url: format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap(),
+            key: "fixture".into(),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+        };
+        let session = Session {
+            access: "fixture".into(),
+            id: Uuid::nil(),
+            email: String::new(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+        };
+        let total = 2 * CHUNK_BYTES + 19;
+        let start = format!("POST {TUS_PATH}");
+        let patch = format!("PATCH {TUS_PATH}/fixture");
+        let head = format!("HEAD {TUS_PATH}/fixture");
+        let created = "201 Created\r\nLocation: https://storage.invalid/upload/resumable/fixture";
+        let first_ack = format!("204 No Content\r\nUpload-Offset: {CHUNK_BYTES}");
+        let resumed = format!("200 OK\r\nUpload-Length: {total}\r\nUpload-Offset: {}", 2 * CHUNK_BYTES);
+        let final_ack = format!("204 No Content\r\nUpload-Offset: {total}");
+        let server = std::thread::spawn(move || {
+            for (request_line, upload_offset, size, fill, reply) in [
+                (&start, None, 0, 0, Some(created)),
+                (&patch, Some(0), CHUNK_BYTES, 1, Some(first_ack.as_str())),
+                (&patch, Some(CHUNK_BYTES), CHUNK_BYTES, 2, None),
+                (&head, None, 0, 0, Some(resumed.as_str())),
+                (&patch, Some(2 * CHUNK_BYTES), 19, 3, Some(final_ack.as_str())),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut request = BufReader::new(&mut socket);
+                let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                assert_eq!(line.trim_end(), format!("{request_line} HTTP/1.1"));
+                let mut headers = std::collections::HashMap::new();
+                loop {
+                    line.clear();
+                    assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let (name, value) = line.trim_end().split_once(':').unwrap();
+                    headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
+                }
+                assert_eq!(headers["tus-resumable"], "1.0.0");
+                assert_eq!(headers.get("upload-offset").map(|value| value.parse().unwrap()), upload_offset);
+                assert_eq!(headers.get("content-length").map_or(0, |value| value.parse().unwrap()), size);
+                let mut body = vec![0; size];
+                request.read_exact(&mut body).unwrap();
+                assert!(body.iter().all(|&byte| byte == fill));
+                if let Some(reply) = reply {
+                    write!(socket, "HTTP/1.1 {reply}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join(TRANSFER_FILE);
+        let upload = Upload {
+            attachment: Uuid::new_v4(), project: Uuid::new_v4(), item: Uuid::new_v4(),
+            operation: Uuid::new_v4(), approved_under: None, base: 0,
+            record: String::new(), ciphertext: String::new(),
+        };
+        let mut bytes = vec![1; total];
+        bytes[CHUNK_BYTES..2 * CHUNK_BYTES].fill(2);
+        bytes[2 * CHUNK_BYTES..].fill(3);
+        tauri::async_runtime::block_on(async {
+            assert!(matches!(upload.upload_chunks(&api, &session, &bytes, &journal).await, Err(UploadError::Retryable(_))));
+            assert_eq!(Transfer::read(&journal).unwrap().unwrap().progress.uploaded_bytes, CHUNK_BYTES);
+            let reopened: Upload = serde_json::from_slice(&serde_json::to_vec(&upload).unwrap()).unwrap();
+            reopened.upload_chunks(&api, &session, &bytes, &journal).await.unwrap();
+            assert_eq!(Transfer::read(&journal).unwrap().unwrap().progress.uploaded_bytes, total);
+        });
+        server.join().unwrap();
+    }
 
     #[test]
     fn upload_errors_preserve_retryability() {

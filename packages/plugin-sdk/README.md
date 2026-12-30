@@ -8,6 +8,8 @@ The [development guide](../../templates/github-plugin/DEVELOPMENT.md) covers cur
 
 Trusted attachment editors can check for the optional `projectFiles.replace` method. Pass the original `stat` result and the edited `Blob` for a version-checked save. With older API v15 hosts, use `importFile` to save a separate copy. See the [compatibility matrix](../../docs/site/src/content/docs/settings/plugin-compatibility.md).
 
+Trusted plugins can feature-detect `workspace.registerAttachmentSearch` on API v15 hosts after Lode v1.6.1. With `attachments:read`, register a text extractor and a view for Project Search hits. Normal attachment opens continue to use the existing viewer for that file type.
+
 Commands and panels can work with project notes, look up the current workspace, read or replace the active editor selection, keep local project data, and show plain-text notices. Each host call is checked against its permission and the grant for the active project. A command can set `noteMenu: true` to also appear in note context menus. Paste transforms receive Markdown, the clipboard source type, and settings, with no host calls.
 
 Lode builds with AI support accept the optional `ai:ask` permission. `context.ai.open(scope)` opens Lode's own confirmation and results dialog from a command; the plugin receives no note text, credentials, or model output from it. See the [Lode AI source](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) for an example.

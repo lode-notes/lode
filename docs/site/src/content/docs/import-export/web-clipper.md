@@ -34,6 +34,8 @@ For a manual installation, download the ZIP for your browser from [GitHub Releas
 
 If the browser downloads the note without opening a save dialog, as on Safari or Firefox for Android, move the `.md` file into the project folder yourself. **Download .md** also lets you keep a standalone copy.
 
+Web Clipper 0.2.0 adds full-page capture, section picking, folder and tag suggestions, PDF saving, screenshot markup, and video captions.
+
 ## Capture full pages and multiple sections
 
 - **Full page** converts the page’s loaded content to Markdown. To omit site headers, navigation, and footers outside the main content, open **Settings → Capture and attachments** in the clipper.

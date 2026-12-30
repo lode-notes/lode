@@ -53,12 +53,14 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Project Review](#review-a-project-offline) | Find broken links, overdue tasks, and suggestions for new note links. | Compatible desktop build |
 | [Meeting Notes](#create-notes-from-calendar-exports) | Create or reopen notes for events in a local `.ics` file. | Desktop |
 | [Ebook Reader](../notes/attachments.md#read-epub-books) | Read EPUBs and import project copies from Calibre. | Compatible desktop build for Calibre and passage search |
-| [Document Preview](../notes/search.md#search-inside-word-excel-and-powerpoint) | Preview formatted RTF attachments and search text inside Word, Excel, and PowerPoint offline. | Compatible desktop build for Office search |
+| [Document Preview](../notes/search.md#search-inside-word-excel-and-powerpoint) | Preview formatted RTF attachments and search text inside Word, Excel, and PowerPoint offline. | Desktop. Office search requires Document Preview 0.2.0 and a compatible app build. |
 | [Project Terminal](#project-terminal) | Open a shell in the project or in a folder. | Compatible desktop build |
 
 ## Use Lode AI
 
 Install or update **Lode AI** from **Settings → Official plugins**. Open the plugin’s **Settings** and choose a provider. You can configure it before opening a project. Save the provider's API key if required. For hosted Hugging Face inference, use a token with Inference Providers access. For another OpenAI-compatible service, choose **Custom API** and enter its HTTPS URL and token if required.
+
+Lode AI 0.4.1 adds presets for DeepSeek, Moonshot AI (Kimi), Z.ai (GLM), and Mistral. Choose the provider, enter its own API key, and select or enter a model ID.
 
 To run a model on your computer, choose **Local server** and start Ollama, LM Studio, or another OpenAI-compatible runtime. With Ollama running, choose **Import GGUF file…** for your own single-file model or **Use a Hugging Face link** to download a compatible GGUF repository into Ollama. Use **Test connection** to send a short prompt without project notes. Windows saves keys in Credential Manager. On Linux and macOS, keys last for the app session.
 

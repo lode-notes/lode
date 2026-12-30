@@ -21,7 +21,7 @@ In **Settings → General → Interface language**, choose a language or select 
 
 Available languages include Arabic, Bengali, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Simplified Chinese, Spanish, Thai, Traditional Chinese, Ukrainian, and Vietnamese. Arabic uses a right-to-left interface. Note text follows its own direction.
 
-Windows setup can set the initial language for a fresh profile. The portable build offers a first-launch picker. See the [unreleased translation changes](../start/whats-new.md#unreleased-interface-translations) for expanded coverage after v1.6.0.
+Windows setup can set the initial language for a fresh profile. The portable build offers a first-launch picker. See the [v1.6.1 release notes](../start/whats-new.md#lode-v161) for expanded translation coverage.
 
 ## Offline mode and remote media
 

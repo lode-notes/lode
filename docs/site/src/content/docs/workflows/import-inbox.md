@@ -9,6 +9,12 @@ Install and enable **Import & Capture** for your project from [Official plugins]
 
 If you installed Import Inbox before, update it to keep your rules and import history. If you installed either standalone plugin, disable or uninstall it to avoid duplicate commands. Choose external folders again to grant access to the updated release.
 
+## Scan documents and business cards
+
+Import & Capture 0.4.0 adds **Scan into current note**. Open a Markdown note for editing, then run the command from the palette or editor menu. Choose existing photos or tap **Take photo** on a compatible mobile build. Adjust the corners, rotate or clean up each page, and order the pages before selecting **Attach PDF to note**. The scanner saves an image-only PDF beside the note and inserts a link.
+
+Choose **Business card** to save a linked contact note with the cleaned photo. Use **Recognize card text** to suggest fields, then review or enter them before saving. First use may download OCR language files. Recognition runs on the device.
+
 ## Watch files with Import Inbox
 
 The inbox is available on Windows, Linux, macOS, Android, and iPhone. On mobile, use **Choose files** to copy files into the inbox. Lode watches folders inside the local project and stops watching while the mobile app is suspended.

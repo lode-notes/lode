@@ -1,4 +1,5 @@
 use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use std::collections::BTreeSet;
 
 #[derive(Serialize)]
@@ -15,8 +16,10 @@ pub(super) struct Activity {
     failed_uploads: Vec<FileIssue>,
     failed_downloads: Vec<FileIssue>,
     note_reviews: BTreeSet<String>,
+    conflict_notes: BTreeSet<String>,
     rename_paths: Vec<RenameIssue>,
     attachment_reviews: usize,
+    attachment_transfer: Option<uploads::QueuedUpload>,
     attachment_upload_review: Option<uploads::QueuedUpload>,
 }
 
@@ -119,7 +122,16 @@ impl Worker {
                 .filter(|path| self.root.join(path).is_file())
                 .map(str::to_owned)
                 .collect(),
+            conflict_notes: self.journal.note_reviews.iter()
+                .filter(|(copy, _)| self.root.join(copy).is_file())
+                .filter_map(|(_, original)| original.clone())
+                .chain(self.journal.items.values().filter_map(|item| {
+                    let (copy, original) = item.unresolved_note_collision()?;
+                    self.root.join(copy).is_file().then(|| original.to_owned())
+                }))
+                .collect(),
             attachment_reviews: changes.review_count(),
+            attachment_transfer: None,
             attachment_upload_review: None,
             rename_paths: Vec::new(),
         };
@@ -205,6 +217,8 @@ impl Worker {
             activity.uploads.insert(queued.path.clone());
             if queued.resume_approval_id.is_some() {
                 activity.attachment_upload_review = Some(queued);
+            } else if queued.progress.is_some() {
+                activity.attachment_transfer = Some(queued);
             }
         }
         activity.blocked.retain(|path| !self.journal.local_only.contains_key(path));
@@ -223,6 +237,94 @@ impl Worker {
         }
         activity.last_success = Some(now);
     }
+}
+
+pub(in crate::lode_sync::windows_beta::project) fn note_conflicts(
+    root: PathBuf,
+    path: &Path,
+    binding: &Binding,
+    note: &str,
+    keep: Option<&str>,
+    trashed: &[String],
+) -> Result<Value> {
+    let mut worker =
+        Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)?;
+    if !worker.journal.note_reviews_indexed {
+        worker.index_saved_copies(&scan(&worker.root)?);
+    }
+    for copy in trashed {
+        if worker.journal.note_reviews.get(copy).and_then(Option::as_deref) == Some(note)
+            && !worker.root.join(copy).try_exists().map_err(local_error)?
+            && !worker.journal.items.values().any(|item| {
+                item.unresolved_note_collision().is_some_and(|(path, _)| path == copy)
+            })
+        {
+            worker.journal.note_reviews.remove(copy);
+        }
+    }
+    if !trashed.is_empty() {
+        worker.save().map_err(local_error)?;
+        return Ok(Value::Null);
+    }
+    let collisions: BTreeMap<_, _> = worker.journal.items.iter().filter_map(|(&id, item)| {
+        let (copy, original) = item.unresolved_note_collision()?;
+        (original == note).then(|| (copy.to_owned(), id))
+    }).collect();
+    let paths: BTreeSet<_> = worker.journal.note_reviews.iter()
+        .filter(|(_, original)| original.as_deref() == Some(note))
+        .map(|(copy, _)| copy.clone())
+        .chain(collisions.keys().cloned())
+        .filter(|copy| copy != note && worker.root.join(copy).is_file())
+        .collect();
+    if paths.is_empty() {
+        return Ok(Value::Null);
+    }
+    let current = vault::observe(&worker.root, note, FileKind::Note).map_err(local_error)?;
+    let copies: Vec<_> = paths.iter()
+        .map(|copy| vault::observe(&worker.root, copy, FileKind::Note))
+        .collect::<io::Result<_>>().map_err(local_error)?;
+    let revisions: BTreeMap<_, _> = worker.journal.items.iter().filter_map(|(id, item)| {
+        let related = |path: &str| path == note || paths.contains(path);
+        (item.baseline.as_ref().is_some_and(|base| related(&base.path))
+            || item.collision_path.as_deref().is_some_and(related)
+            || item.pending.as_ref().is_some_and(|change| related(&change.path))
+            || item.claimed.as_ref().is_some_and(|claim| related(&claim.source.path)))
+            .then_some((id, (item.revision, item.claimed.as_ref().map(|claim| claim.operation))))
+    }).collect();
+    let versions: Vec<_> = std::iter::once(&current).chain(&copies)
+        .map(|version| (version.record.stamp(), version.identity)).collect();
+    let body = serde_json::to_vec(&(versions, revisions, &collisions)).map_err(|error| error.to_string())?;
+    let revision = STANDARD.encode(digest(&body));
+    let blocked = collisions.iter().any(|(copy, id)| {
+        binding.consent.paused() || !binding.consent.approved()
+            || !scope(binding, note, FileKind::Note, false)
+            || !scope(binding, copy, FileKind::Note, false)
+            || worker.journal.pending_applies.contains_key(id)
+            || worker.journal.items[id].claimed.is_some()
+    });
+    if let Some(expected) = keep {
+        if expected != revision || blocked {
+            return Ok(Value::Null);
+        }
+        for copy in &copies {
+            if let Some(id) = collisions.get(&copy.record.path) {
+                if binding.excluded_note_ids.values().any(|identity| *identity == copy.identity) {
+                    return Err("The saved copy is excluded from uploads.".into());
+                }
+                let item = worker.journal.items.get_mut(id).unwrap();
+                item.collision_resolving = true;
+                item.pending = Some(Change { path: copy.record.path.clone(), record: Some(copy.record.clone()) });
+                item.due = 0;
+                worker.journal.upload_failures.remove(id);
+            }
+            worker.journal.note_reviews.remove(&copy.record.path);
+        }
+        worker.save().map_err(local_error)?;
+    }
+    Ok(json!({
+        "revision": revision, "original": current.record, "copies": copies.into_iter().map(|copy| copy.record).collect::<Vec<_>>(),
+        "separatePathsOnly": !collisions.is_empty(), "blocked": blocked,
+    }))
 }
 
 pub(in crate::lode_sync::windows_beta::project) fn activity(

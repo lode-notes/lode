@@ -3,9 +3,9 @@ import { t } from './i18n.svelte';
 import { attachmentBase64, mobileSync, mobileSyncProjectName, setMobileAttachmentOffline, type MobileAttachmentList, type MobileDeviceExport, type MobileSyncAttachment, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
 import { projectSettingsPath } from './project-settings';
-import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
+import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type TrashEntry, type VaultEntry } from './vault';
 
-type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
+type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict'; conflictSource?: string };
 type Note = { text: string; operation: string };
 
 const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
@@ -37,6 +37,7 @@ export class MobileSyncVault extends DesktopVault {
     ]);
     signal?.throwIfAborted();
     const liveNotes = notes.filter(({ state, path }) => path !== projectSettingsPath && state !== 'conflict' && safeRelative(path));
+    const conflicts = new Set(notes.flatMap(({ conflictSource }) => conflictSource ? [conflictSource] : []));
     const liveFiles = attachments.files.filter(({ path }) => safeRelative(path));
     const folders = new Set(explicitFolders.filter((path) => safeRelative(path)));
     const files = [...liveNotes, ...liveFiles].sort((a, b) => a.item.localeCompare(b.item, 'en'));
@@ -61,7 +62,7 @@ export class MobileSyncVault extends DesktopVault {
     this.attachments = new Map(liveFiles.map((file) => [paths.get(file.item)!, file]));
     return {
       entries: [
-        ...Array.from(this.notes, ([path, { item }]): VaultEntry => ({ path, kind: 'note', syncItem: item })),
+        ...Array.from(this.notes, ([path, { item }]): VaultEntry => ({ path, kind: 'note', syncItem: item, syncConflict: conflicts.has(item) || undefined })),
         ...Array.from(this.attachments, ([path, { item, availableOffline }]): VaultEntry => ({
           path, kind: 'attachment', syncItem: item, availableOffline,
         })),
@@ -139,9 +140,9 @@ export class MobileSyncVault extends DesktopVault {
     if (known && base.item !== known.item) throw new Error('This synced note moved or was deleted.');
     if (base.text !== previous) throw new OutsideEdit(base.text);
     beforeCommit?.();
-    await mobileSync({ type: 'save', project: this.project.id, item: base.item, operation: base.operation, path: base.path, text, original: previous });
+    const conflict = await mobileSync<boolean>({ type: 'save', project: this.project.id, item: base.item, operation: base.operation, path: base.path, text, original: previous });
     this.opened.delete(path);
-    this.wrote();
+    this.wrote(conflict);
   }
 
   override async create(path: string, text: string, { createParents = true } = {}) {
@@ -189,6 +190,17 @@ export class MobileSyncVault extends DesktopVault {
     await mobileSync({ type: 'delete_note', project: this.project.id, item, operation });
     this.notes.delete(path);
     this.opened.delete(path);
+    this.wrote();
+  }
+
+  override listTrash() {
+    return mobileSync<TrashEntry[]>({ type: 'conflict_trash', project: this.project.id });
+  }
+
+  override async restoreTrash(stored: string, path: string) {
+    const item = stored.split('/')[1];
+    await mobileSync({ type: 'restore_conflict_trash', project: this.project.id, item, path });
+    this.notes.set(path, { item, path, state: 'queued' });
     this.wrote();
   }
 

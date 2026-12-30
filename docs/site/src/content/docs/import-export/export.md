@@ -21,6 +21,8 @@ On Android, PDF export opens the system print dialog. Select a printer or **Save
 
 For a ZIP of the open project, run **Export project archive** on desktop. On mobile, use **Settings → Backups → Export project ZIP**. [Export, schedule, and restore project ZIPs](../notes/file-recovery.md#back-up-a-project-as-dated-zips)
 
+In builds after v1.6.1, **Print and export** opens with the document preview visible. Use **Hide preview** to collapse it. The panel stays open after saving a PDF, so you can revise the layout and export again.
+
 ## Save a Mermaid diagram
 
 In **Live Preview** or **Read**, use **Save PNG** or **Save SVG** on a rendered Mermaid diagram. Use **Copy SVG markup** to copy the vector markup. These actions export just the diagram; export the note as HTML or PDF to include its surrounding text and equations.

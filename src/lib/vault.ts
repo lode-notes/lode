@@ -11,7 +11,7 @@ import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 import { t } from './i18n.svelte';
 
-export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string; availableOffline?: boolean };
+export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string; syncConflict?: boolean; availableOffline?: boolean };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
 export type StorageCapabilities = Readonly<{
   writeBases: boolean;
@@ -69,12 +69,13 @@ export class DesktopVault {
 
   get projectIgnore() { return this.ignorePaths; }
 
-  onLocalWrite(listener: () => void) {
-    this.writes.addEventListener('write', listener);
-    return () => this.writes.removeEventListener('write', listener);
+  onLocalWrite(listener: (syncConflict: boolean) => void) {
+    const receive = (event: Event) => listener((event as CustomEvent<boolean>).detail);
+    this.writes.addEventListener('write', receive);
+    return () => this.writes.removeEventListener('write', receive);
   }
 
-  protected wrote() { this.writes.dispatchEvent(new Event('write')); }
+  protected wrote(syncConflict = false) { this.writes.dispatchEvent(new CustomEvent('write', { detail: syncConflict })); }
 
   constructor(readonly root: string, name?: string, readonly synced = false) {
     this.name = name ?? root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
@@ -736,10 +737,23 @@ export class DesktopVault {
     }
   }
 
-  async trashNote(path: string, previous: string) {
+  async trashNote(path: string, previous: string, verify?: () => Promise<void>) {
     const source = await this.checkedNote(path);
-    await this.moveChangeArchive(path, `${trashFolder}/${crypto.randomUUID()}/${fileName(path)}`, false,
-      () => this.checkNoteContents(source, previous));
+    await this.moveChangeArchive(path, `${trashFolder}/${crypto.randomUUID()}/${fileName(path)}`, false, async () => {
+      await verify?.();
+      await this.checkNoteContents(source, previous);
+    });
+  }
+
+  async archiveNoteVersion(path: string, text: string) {
+    const source = await this.checkedNote(path);
+    await this.prepareTrash();
+    const id = crypto.randomUUID();
+    const folder = `${trashFolder}/${id}`;
+    await mkdir(await this.absolute(folder));
+    await this.writeNew(await this.absolute(trashOrigin(id)), JSON.stringify(path));
+    await this.checkNoteContents(source, text);
+    await this.writeNew(await this.absolute(`${folder}/${fileName(path)}`), text);
   }
 
   async listTrash(includeFolders = false) {

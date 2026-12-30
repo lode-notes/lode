@@ -622,11 +622,19 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             })
         }
         #[cfg(mobile)]
-        Action::BillingStatus | Action::Checkout | Action::Portal | Action::UpdatePaymentMethod => {
+        Action::BillingStatus
+        | Action::Checkout
+        | Action::CheckoutAnnual
+        | Action::Portal
+        | Action::UpdatePaymentMethod => {
             Err("Manage your Lode Sync subscription on desktop.".into())
         }
         #[cfg(not(mobile))]
-        Action::BillingStatus | Action::Checkout | Action::Portal | Action::UpdatePaymentMethod => {
+        Action::BillingStatus
+        | Action::Checkout
+        | Action::CheckoutAnnual
+        | Action::Portal
+        | Action::UpdatePaymentMethod => {
             if !state.restore(api, &target).await? {
                 return Ok(Account::default());
             }
@@ -639,8 +647,9 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
                 ).await.map_err(|error| error.message())?);
                 return Ok(account);
             }
+            let annual = matches!(action, Action::CheckoutAnnual);
             let action = match action {
-                Action::Checkout => "checkout",
+                Action::Checkout | Action::CheckoutAnnual => "checkout",
                 Action::Portal => "portal",
                 Action::UpdatePaymentMethod => "update_payment_method",
                 _ => unreachable!(),
@@ -653,10 +662,17 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
                 .post(
                     "functions/v1/sync-billing",
                     Some(&access),
-                    json!({"action": action}),
+                    if annual {
+                        json!({"action": action, "plan": "annual"})
+                    } else {
+                        json!({"action": action})
+                    },
                 )
                 .await
-                .map_err(|error| error.message())?;
+                .map_err(|error| match error.code() {
+                    "checkout_plan_in_progress" | "billing_plan_unavailable" => error.code().to_owned(),
+                    _ => error.message(),
+                })?;
             let url = billing_url(&billing.url, action)?;
             app.opener()
                 .open_url(url.as_str(), None::<&str>)

@@ -5,7 +5,18 @@ sidebar:
   label: Plugin updates
 ---
 
-These updates require [Lode 1.6.0 or later](install.md#update-lode). After upgrading, open **Settings → Official plugins** to install or update packages from the compatible catalog. Older builds keep their existing listings. See [official plugin releases](https://github.com/lode-notes/official-plugins/releases) for package versions and supported platforms.
+These updates require [Lode 1.6.2 or later](install.md#update-lode). After upgrading, open **Settings → Official plugins** to install or update packages from the compatible catalog. Older builds keep their existing listings. See [official plugin releases](https://github.com/lode-notes/official-plugins/releases) for package versions and supported platforms.
+
+## Plugin updates in Lode v1.6.2
+
+These official plugin updates are available in the Lode v1.6.2 catalog. Open **Settings → Official plugins** to install them.
+
+| Plugin | Package and app requirements | What’s new |
+| --- | --- | --- |
+| [Import & Capture](../workflows/import-inbox.md#scan-documents-and-business-cards) | 0.4.0. Use a compatible mobile build for direct camera capture. | Straighten and reorder photos into a PDF linked from the note. Recognize business card text on-device and review the fields before creating a linked contact note. |
+| [Document Preview](../notes/search.md#search-inside-word-excel-and-powerpoint) | 0.2.0 and a desktop build with attachment search support. | Search Word, Excel, and PowerPoint project attachments offline and open read-only text excerpts at the match. |
+| [Lode Images](../notes/attachments.md#search-photos-and-handwriting) | 0.3.1 and a desktop build with the local image-search bridge. | Use an optional loopback vision model to index photo subjects and handwriting independently, then preview matching regions. |
+| [Lode AI](../settings/plugins.md#use-lode-ai) | 0.4.1 on compatible desktop builds. | Connect to DeepSeek, Moonshot AI (Kimi), Z.ai (GLM), or Mistral using your own provider key. |
 
 ## Updates that replace standalone plugins
 

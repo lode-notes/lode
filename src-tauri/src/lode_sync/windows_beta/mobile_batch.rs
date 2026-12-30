@@ -235,6 +235,10 @@ struct Journal {
     undo: Vec<Batch>,
     redo: Vec<Batch>,
     pending: Vec<(Uuid, Capture)>,
+    #[serde(default)]
+    remove_conflicts: Vec<Uuid>,
+    #[serde(default)]
+    trash_conflicts: Vec<(Uuid, Capture)>,
 }
 
 #[derive(Serialize)]
@@ -306,13 +310,23 @@ impl Store<'_> {
     }
 
     fn complete_batch(&self, journal: &mut Journal) -> io::Result<()> {
-        if journal.pending.is_empty() {
+        if journal.pending.is_empty() && journal.remove_conflicts.is_empty() && journal.trash_conflicts.is_empty() {
             return Ok(());
+        }
+        for (item, capture) in &journal.trash_conflicts {
+            self.write_capture(&self.trash_dir(), *item, capture)?;
         }
         for (item, capture) in &journal.pending {
             self.save_capture(*item, capture)?;
         }
+        for &item in &journal.remove_conflicts {
+            if self.queued(item)?.is_some_and(|copy| copy.conflict) {
+                self.remove_capture(item)?;
+            }
+        }
         journal.pending.clear();
+        journal.remove_conflicts.clear();
+        journal.trash_conflicts.clear();
         self.write_batch(journal)
     }
 
@@ -333,6 +347,16 @@ impl Store<'_> {
         sync_dir(&self.dir)?;
         self.write_batch(journal)?;
         self.resume_batch()
+    }
+
+    pub(super) fn commit_conflict_resolution(
+        &self, pending: Vec<(Uuid, Capture)>, remove_conflicts: Vec<Uuid>, trash_conflicts: Vec<(Uuid, Capture)>,
+    ) -> io::Result<()> {
+        let mut journal = self.read_batch()?;
+        journal.pending = pending;
+        journal.remove_conflicts = remove_conflicts;
+        journal.trash_conflicts = trash_conflicts;
+        self.commit_batch(&journal)
     }
 
     pub(in crate::lode_sync::windows_beta) fn apply_batch(

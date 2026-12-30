@@ -3,7 +3,7 @@
 use super::*;
 use crate::lode_sync::windows_beta::{
     attachment::{Metadata, PLAINTEXT_LIMIT},
-    attachment_upload::{Submission, Upload},
+    attachment_upload::{Submission, Transfer, TransferProgress, Upload, TRANSFER_FILE},
 };
 
 const QUEUE: &str = "attachment-upload.json";
@@ -14,12 +14,13 @@ pub(super) struct QueuedUpload {
     operation_id: Uuid,
     pub(super) path: String,
     bytes: u64,
+    pub(super) progress: Option<TransferProgress>,
     needs_review: bool,
     pub(super) resume_approval_id: Option<Uuid>,
 }
 
 impl QueuedUpload {
-    fn new(binding: &Binding, upload: &Upload, metadata: Metadata) -> Self {
+    fn new(binding: &Binding, upload: &Upload, metadata: Metadata, dir: &Path) -> Self {
         let approval = binding.consent.approval_id();
         let needs_review = !binding.consent.approved() || upload.approved_under != approval;
         let resume_approval_id = if needs_review && permit(binding, &metadata.path).is_ok() {
@@ -31,6 +32,8 @@ impl QueuedUpload {
             operation_id: upload.operation,
             path: metadata.path,
             bytes: metadata.plaintext_bytes,
+            progress: Transfer::read(&dir.join(TRANSFER_FILE)).ok().flatten()
+                .filter(|state| state.belongs_to(upload)).map(Transfer::progress),
             needs_review,
             resume_approval_id,
         }
@@ -64,7 +67,7 @@ pub(super) fn queued_upload(
         return Ok(None);
     };
     let (metadata, _) = upload.metadata(key)?;
-    Ok(Some(QueuedUpload::new(binding, &upload, metadata)))
+    Ok(Some(QueuedUpload::new(binding, &upload, metadata, worker.path.parent().unwrap())))
 }
 
 pub(super) fn permit(binding: &Binding, path: &str) -> Result<()> {
@@ -147,7 +150,7 @@ pub(in crate::lode_sync::windows_beta::project) fn resume_attachment_upload(
         upload.approved_under = Some(approval_id);
         write_upload(&worker, &upload)?;
     }
-    Ok(json!(QueuedUpload::new(binding, &upload, metadata)))
+    Ok(json!(QueuedUpload::new(binding, &upload, metadata, worker.path.parent().unwrap())))
 }
 
 pub(in crate::lode_sync::windows_beta::project) fn cancel_attachment_upload(
@@ -159,6 +162,7 @@ pub(in crate::lode_sync::windows_beta::project) fn cancel_attachment_upload(
     let worker = open_worker(root, binding_path, binding)?;
     let dir = worker.path.parent().unwrap();
     if read_upload(dir)?.is_some_and(|upload| upload.operation.to_string() == operation_id) {
+        Transfer::clear(&dir.join(TRANSFER_FILE)).map_err(local_error)?;
         fs::remove_file(dir.join(QUEUE)).map_err(local_error)?;
     }
     Ok(Value::Null)
@@ -215,7 +219,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn queue_attachment(
         &bytes,
     )
     .await?;
-    let view = json!(QueuedUpload::new(binding, &upload, metadata));
+    let view = json!(QueuedUpload::new(binding, &upload, metadata, &dir));
     local(move || save_json(&dir.join(QUEUE), &upload).map_err(local_error)).await?;
     Ok(view)
 }
@@ -246,13 +250,15 @@ pub(super) async fn send(
     verify_review(worker, binding, &metadata.path, &bytes)?;
     folder_service_check(&worker.root)?;
     let queue = worker.path.with_file_name(QUEUE);
-    match upload.submit(api, session, ciphertext).await? {
+    let transfer = worker.path.with_file_name(TRANSFER_FILE);
+    match upload.submit(api, session, ciphertext, &transfer).await? {
         Submission::Accepted(revision) => {
             worker.journal.first_sent = binding.consent.approval_id();
             if binding.selection.follow_attachment_changes {
                 attachment_changes::record_upload(worker, upload.item, upload.base, revision, &metadata)?;
             }
             worker.save().map_err(local_error)?;
+            Transfer::clear(&transfer).map_err(local_error)?;
             fs::remove_file(queue).map_err(local_error)?;
         }
         Submission::Expired => {
@@ -270,6 +276,7 @@ pub(super) async fn send(
                 &bytes,
             )
             .await?;
+            Transfer::clear(&transfer).map_err(local_error)?;
             local(move || save_json(&queue, &replacement).map_err(local_error)).await?;
         }
     }
@@ -523,7 +530,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
     // The second Storage POST will find the immutable blob already exists.
     // Let push commit, but simulate losing its ACK by retaining the queue.
     if !matches!(
-        upload.submit(api, session, ciphertext).await?,
+        upload.submit(api, session, ciphertext, &journal.join(TRANSFER_FILE)).await?,
         Submission::Accepted(_)
     ) {
         return Err(

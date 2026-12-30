@@ -7,6 +7,8 @@ sidebar:
 
 Lode Sync is now in production on Windows, Linux, and Android as of Lode 1.4.3. It’s an optional paid service. App settings and plugin data stay local. Visit the [Lode Sync account page](https://lodenotes.com/sync/) to start a trial or manage your subscription.
 
+Visit the account page to see available monthly and annual billing options.
+
 For desktop-to-desktop sync without a Lode subscription, see [Self-hosted sync with Nextcloud or Syncthing](self-hosted-sync.md). For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
 
 | Platform | Sync support |
@@ -80,6 +82,15 @@ On mobile, **Sign out on this device** first shows how many changes are only on 
 Choose **Recover a project from a date** to see available daily backups. Pick a date and review the counts of notes, attachments, and folders. On desktop, choose the destination folder before confirming. On mobile, the separate local copy appears in **Projects**. The review lists queued edits so you can see which changes will stay in the original project.
 
 Lode creates one encrypted backup per UTC day after the project starts syncing, while the account has active Sync access. Lode holds backups for up to seven days. Revisions and attachments still held by backups count toward Sync storage. You can access existing backups during the read-only grace period until they expire. Deleting the cloud project removes access to its backups.
+
+## Sync changes in Lode v1.6.2
+
+These features require Lode v1.6.2 and a compatible Sync service.
+
+- **Writing defaults.** While signed in, open **Settings → Lode Sync → Writing defaults** and enable **Sync writing defaults on this device**. This shares your default view for new note tabs and your Markdown lint preference with other devices where you opt in. The two preferences are stored with your account.
+- **Verify Sync.** Use **Verify Sync** on a desktop or mobile project’s status card to check the local Sync index against the current cloud index. Lode fetches missing or newer records through the normal download and conflict workflow. Files whose indexed revisions already match skip the download.
+- **Attachment uploads.** Open **Sync activity** for per-file progress. Interrupted uploads can resume from confirmed progress when the transfer is still available.
+- **Overlapping note edits.** Open the original note and choose **Resolve conflict**. Preview a saved copy or compare it with the original. Use **Keep this version** to put the selected text at the original path, **Keep both** to retain separate notes, or **Save a merged version** to save your edited Markdown. With several copies, **Keep all versions** preserves them all. Discarded content goes to Lode Trash on the device where you resolved it.
 
 ## Understand encryption, pausing, and cancellation
 

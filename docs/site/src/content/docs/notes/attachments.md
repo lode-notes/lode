@@ -24,6 +24,10 @@ Choose **Settings → Editor → Default image alignment** to position standalon
 
 Use **Use default** in the image menu to remove the override. The attribute supports `left`, `center`, and `right`.
 
+## Search photos and handwriting
+
+Lode Images 0.3.1 adds **Search images** on desktop builds with the local image-search bridge. Set up a compatible local vision model, open the view from the command palette, and click **Update index**. Search for a photo subject in English or a handwritten phrase in its original language. Select a result to preview the image and see the matching region when one was recognized. Photo and handwriting indexing can be enabled independently. [Model setup and indexing options](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids#search-photos-and-handwriting)
+
 ## Edit an image attachment
 
 On desktop with [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids#edit-image-attachments) enabled, open a PNG, JPEG, or WebP attachment and choose **Edit image…** in the preview. Crop a selection, rotate the image, change its dimensions, or permanently cover selected pixels in the saved output. **Save as copy** creates a new attachment next to the original. The original stays intact unless you explicitly replace it; backups and sync history may still hold earlier versions.

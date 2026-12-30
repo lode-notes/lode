@@ -344,7 +344,7 @@ export class TrustedPlugins {
       };
       const registerFileViewer = (extension: string, mount: PluginMount, searchText?: PluginFileViewerOptions['searchText'], searchOnly = false) => {
         const normalized = extension.toLowerCase().replace(/^\./, '');
-        if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
+        if (!validId.test(normalized)) throw new Error(t('Use a file extension such as csv.'));
         if (searchOnly && !grants.includes('attachments:read')) return pass;
         const search = searchText && grants.includes('attachments:read') ? {
           extension: normalized,

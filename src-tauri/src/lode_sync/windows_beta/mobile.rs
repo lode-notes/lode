@@ -1,8 +1,8 @@
 use super::{
-    attachment_upload::{AttachmentEdit, EditReply, Submission, Upload, UploadError},
+    attachment_upload::{AttachmentEdit, EditReply, Submission, Transfer, Upload, UploadError},
     configured, credentials, crypto,
     mobile_store::{self, note_context, note_revision, quota_retry_at, upload_time, EncryptedNote, Store},
-    pull::{Checkpoint, Outcome},
+    pull::{self, Checkpoint, Outcome},
     Api, ApiError, Session, STATE, STORAGE_QUOTA_MESSAGE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -93,6 +93,9 @@ pub(crate) enum Action {
     Attachments {
         project: Uuid,
     },
+    AttachmentProgress {
+        project: Uuid,
+    },
     QueueAttachment {
         project: Uuid,
         folder: String,
@@ -140,6 +143,10 @@ pub(crate) enum Action {
         item: Uuid,
         operation: Uuid,
     },
+    NoteConflicts { project: Uuid, item: Uuid },
+    ResolveConflicts { project: Uuid, item: Uuid, revision: String, keep_both: bool, text: Option<String> },
+    ConflictTrash { project: Uuid },
+    RestoreConflictTrash { project: Uuid, item: Uuid, path: String },
     NoteHistory { project: Uuid, item: Uuid, before: Option<String> },
     CompareNoteHistory { project: Uuid, item: Uuid, before: String, after: String },
     RestoreNoteText { project: Uuid, item: Uuid, revision: String, current_revision: String },
@@ -178,6 +185,7 @@ pub(crate) enum Action {
         text: String,
     },
     Tick,
+    VerifySync { project: Uuid },
 }
 
 #[derive(Deserialize)]
@@ -205,6 +213,7 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             ).await
         }
         Action::Tick => Ok(json!(tick(api, &target).await?)),
+        Action::VerifySync { project } => verify_sync(api, &target, project).await,
         action @ (Action::NoteHistory { .. } | Action::CompareNoteHistory { .. } | Action::RestoreNoteText { .. }) => {
             history::run(api, &target, action).await
         }
@@ -438,6 +447,7 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         | Action::BatchNotes { project, .. }
         | Action::UndoBatch { project, .. }
         | Action::Attachments { project }
+        | Action::AttachmentProgress { project }
         | Action::QueueAttachment { project, .. }
         | Action::EditAttachment { project, .. }
         | Action::CancelAttachment { project }
@@ -445,6 +455,10 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         | Action::RemoveOfflineAttachment { project, .. }
         | Action::Read { project, .. }
         | Action::ConflictSource { project, .. }
+        | Action::NoteConflicts { project, .. }
+        | Action::ResolveConflicts { project, .. }
+        | Action::ConflictTrash { project, .. }
+        | Action::RestoreConflictTrash { project, .. }
         | Action::Save { project, .. }
         | Action::CreateNote { project, .. }
         | Action::RenameNote { project, .. }
@@ -463,6 +477,9 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     let _lock = mobile_store::lock().map_err(local_error)?;
     if credentials::identity(target)?.is_none_or(|current| current.id != user.id) {
         return Err("The Lode Sync account changed. Reopen the project.".into());
+    }
+    if matches!(action, Action::AttachmentProgress { .. }) {
+        return Ok(json!(Transfer::read(&store.attachment_transfer()).map_err(local_error)?.map(Transfer::progress)));
     }
     store.resume_batch().map_err(local_error)?;
     match action {
@@ -519,6 +536,20 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         } => Ok(json!(store
             .conflict_source(item, operation)
             .map_err(local_error)?)),
+        Action::NoteConflicts { item, .. } => store.note_conflicts(item).map_err(local_error),
+        Action::ResolveConflicts { item, revision, keep_both, text, .. } => {
+            let applied = store.resolve_conflicts(item, &revision, keep_both, text).map_err(local_error)?;
+            #[cfg(target_os = "android")]
+            if applied { target.schedule_sync(); }
+            Ok(json!(applied))
+        }
+        Action::ConflictTrash { .. } => Ok(json!(store.conflict_trash().map_err(local_error)?)),
+        Action::RestoreConflictTrash { item, path, .. } => {
+            store.restore_conflict_trash(item, path).map_err(local_error)?;
+            #[cfg(target_os = "android")]
+            target.schedule_sync();
+            Ok(Value::Null)
+        }
         Action::Save {
             item,
             operation,
@@ -622,6 +653,39 @@ struct ProjectSync {
     more: bool,
     issue: Option<String>,
     attachment_issue: Option<String>,
+}
+
+async fn verify_sync(api: &Api, target: &credentials::Target, project: Uuid) -> Result<Value> {
+    let active = || {
+        if target.active().map_err(io::Error::other)? {
+            Ok(())
+        } else {
+            Err(io::Error::other("Reopen Lode to resume syncing."))
+        }
+    };
+    let mut state = STATE.lock().await;
+    active().map_err(local_error)?;
+    if !state.restore(api, target).await? {
+        return Err("Sign in to Lode Sync to continue.".into());
+    }
+    let session = state.session.as_ref().expect("restored session");
+    let account = target.account_dir(session.id)?;
+    let key = target.project_key(session.id, project)?.ok_or("Unlock this project again.")?;
+    let store = Store::new(&account, project, &key);
+    let index = {
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store.resume_batch().map_err(local_error)?;
+        store.verification_index().map_err(local_error)?
+    };
+    let report = pull::verify(api, session, project, index, active, |row| {
+        let _lock = mobile_store::lock()?;
+        store.resume_batch()?;
+        store.apply(row)?;
+        Ok(())
+    }).await.map_err(local_error)?;
+    let _lock = mobile_store::lock().map_err(local_error)?;
+    store.recover_conflicts().map_err(local_error)?;
+    Ok(json!(report))
 }
 
 async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
@@ -870,7 +934,7 @@ async fn send_attachment(
     }
     let ciphertext = STANDARD.decode(&upload.ciphertext).map_err(io::Error::other).map_err(local_error)?;
     let bytes = blob.verify(key, &ciphertext)?;
-    match upload.submit(api, session, ciphertext).await? {
+    match upload.submit(api, session, ciphertext, &store.attachment_transfer()).await? {
         Submission::Accepted(_) => {
             let _lock = mobile_store::lock().map_err(local_error)?;
             // Keeping the exact request until last makes cleanup safe to retry.

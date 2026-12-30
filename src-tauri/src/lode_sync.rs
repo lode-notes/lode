@@ -14,6 +14,7 @@ pub(crate) enum Action {
     },
     BillingStatus,
     Checkout,
+    CheckoutAnnual,
     Portal,
     UpdatePaymentMethod,
     SignOut,
@@ -56,6 +57,9 @@ struct AccountPreferences {
 struct BillingStatus {
     state: BillingState,
     checkout: Option<CheckoutOffer>,
+    #[serde(default)]
+    annual_checkout: bool,
+    monthly_amount: Option<u32>,
     next_charge_at: Option<String>,
     cancellation_at: Option<String>,
 }
@@ -240,6 +244,9 @@ pub(crate) enum ProjectAction {
     RebuildSync {
         root: String,
     },
+    VerifySync {
+        root: String,
+    },
     UploadCatalog {
         root: String,
     },
@@ -307,6 +314,14 @@ pub(crate) enum ProjectAction {
         root: String,
         path: String,
         keep_both: bool,
+    },
+    NoteConflicts {
+        root: String,
+        path: String,
+        #[serde(default)]
+        keep: Option<String>,
+        #[serde(default)]
+        trashed: Vec<String>,
     },
     HistoryPage {
         root: String,
