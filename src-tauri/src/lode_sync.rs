@@ -7,6 +7,11 @@ pub(crate) enum Action {
     SendCode { email: String },
     VerifyCode { email: String, code: String },
     Refresh,
+    Preferences {
+        account_id: Option<uuid::Uuid>,
+        note_view: Option<PreferenceEdit<NoteView>>,
+        markdown_lint: Option<PreferenceEdit<bool>>,
+    },
     BillingStatus,
     Checkout,
     Portal,
@@ -22,6 +27,29 @@ pub(crate) struct Account {
     usage: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     billing: Option<BillingStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preferences: Option<AccountPreferences>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PreferenceEdit<T> {
+    value: T,
+    revision: u32,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum NoteView {
+    Live,
+    Source,
+    Split,
+    Read,
+}
+
+#[derive(Serialize)]
+struct AccountPreferences {
+    id: uuid::Uuid,
+    values: serde_json::Value,
 }
 
 #[derive(Deserialize, Serialize)]

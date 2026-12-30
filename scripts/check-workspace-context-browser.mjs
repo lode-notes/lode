@@ -2707,6 +2707,62 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await page.getByRole('dialog', { name: 'Lode Sync', exact: true }).getByText(/configured for the Lode Sync service/).waitFor();
 }));
 
+test('Sync writing defaults is opt-in and retries offline edits across restarts', { timeout: 60000 }, () => withApp(async (page) => {
+  const sync = page.getByRole('dialog', { name: 'Lode Sync', exact: true });
+  const optIn = sync.getByRole('checkbox', { name: 'Sync writing defaults on this device' });
+  const lint = sync.getByRole('checkbox', { name: 'Markdown linting' });
+  const noteView = sync.getByLabel('Default view for new note tabs');
+  const openSync = () => page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  await openSync();
+  await optIn.waitFor();
+  assert.equal(await optIn.isChecked(), false);
+  assert.equal(await page.evaluate(() => sessionStorage.preferenceRequests), undefined);
+  await optIn.check();
+  await lint.waitFor();
+  assert.equal(await lint.isChecked(), true);
+  assert.equal(await noteView.inputValue(), 'read');
+
+  await page.evaluate(() => { sessionStorage.preferencesOffline = 'yes'; });
+  await lint.uncheck();
+  await sync.getByText('Couldn’t sync writing defaults. Try again when you’re online.').waitFor();
+  await page.reload();
+  await openSync();
+  await lint.waitFor();
+  assert.equal(await lint.isChecked(), false);
+  await sync.getByText('Couldn’t sync writing defaults. Try again when you’re online.').waitFor();
+  await page.evaluate(() => { delete sessionStorage.preferencesOffline; });
+  await sync.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.writingDefaults).markdownLint.value === false);
+  await sync.getByText('Writing defaults are waiting to sync.').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('lode.markdown-lint.v1')), null);
+  await optIn.uncheck();
+  await lint.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('lode.sync.account-preferences.v1')), null);
+}, () => {
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, { action } = {}) => {
+      if (command === 'lode_sync_beta_available') return true;
+      if (command !== 'lode_sync_account') return null;
+      if (action.type !== 'preferences') return { signedIn: true, email: 'writer@example.test', usage: { can_write: true } };
+      sessionStorage.preferenceRequests = Number(sessionStorage.preferenceRequests ?? 0) + 1;
+      if (sessionStorage.preferencesOffline) throw new Error('Offline');
+      const id = '596c516b-e31d-4e84-a46b-3b681c2c853b';
+      if (action.account_id && action.account_id !== id) return { signedIn: false };
+      const values = JSON.parse(sessionStorage.writingDefaults ?? 'null')
+        ?? { noteView: { value: 'read', revision: 1 }, markdownLint: { value: true, revision: 1 } };
+      const edit = action.markdown_lint;
+      if (edit?.revision === values.markdownLint.revision) {
+        values.markdownLint = { value: edit.value, revision: edit.revision + 1 };
+      }
+      sessionStorage.writingDefaults = JSON.stringify(values);
+      return { signedIn: true, preferences: { id, values } };
+    },
+  };
+}));
+
 test('Ctrl+K edits selections, heading subtrees, and Markdown tasks', { timeout: 60000 }, () => withApp(async (page) => {
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   const input = palette.getByRole('combobox', { name: 'Search the command palette' });

@@ -1,4 +1,4 @@
-use super::{Account, Action, Usage};
+use super::{Account, AccountPreferences, Action, Usage};
 use reqwest::{Client, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -426,6 +426,7 @@ impl State {
             email: self.session.as_ref().map(|session| session.email.clone()),
             usage: self.usage.clone(),
             billing: None,
+            preferences: None,
         }
     }
 
@@ -579,6 +580,46 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             let access = &state.session.as_ref().expect("restored session").access;
             state.usage = Some(api.status(access).await?);
             Ok(state.view(true))
+        }
+        Action::Preferences {
+            account_id,
+            note_view,
+            markdown_lint,
+        } => {
+            if !state.restore(api, &target).await? {
+                return Ok(Account::default());
+            }
+            let session = state.session.as_ref().expect("restored session");
+            let id = session.id;
+            if account_id.is_some_and(|expected| expected != id) {
+                return Ok(Account::default());
+            }
+            if account_id.is_none() && (note_view.is_some() || markdown_lint.is_some()) {
+                return Err("Account ID required for preference updates.".into());
+            }
+            let access = session.access.clone();
+            drop(state);
+            let values = api
+                .post(
+                    "rest/v1/rpc/lode_sync_preferences",
+                    Some(&access),
+                    json!({
+                        "p_note_view": note_view.as_ref().map(|edit| &edit.value),
+                        "p_note_view_revision": note_view.as_ref().map(|edit| edit.revision),
+                        "p_markdown_lint": markdown_lint.as_ref().map(|edit| edit.value),
+                        "p_markdown_lint_revision": markdown_lint.as_ref().map(|edit| edit.revision),
+                    }),
+                )
+                .await
+                .map_err(|error| error.message())?;
+            let state = STATE.lock().await;
+            if !state.session.as_ref().is_some_and(|session| session.id == id) {
+                return Ok(Account::default());
+            }
+            Ok(Account {
+                preferences: Some(AccountPreferences { id, values }),
+                ..state.view(true)
+            })
         }
         #[cfg(mobile)]
         Action::BillingStatus | Action::Checkout | Action::Portal | Action::UpdatePaymentMethod => {

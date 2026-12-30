@@ -114,6 +114,7 @@
   import BackupSettings from './components/BackupSettings.svelte';
   import ProjectBackupSettings from './components/ProjectBackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
+  import { AccountPreferences, accountPreferencesInterval, accountPreferencesKey } from './lib/account-preferences.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
@@ -359,7 +360,9 @@
   let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey));
   let minimizeToTray = $state(loadEnabledPreference(minimizeToTrayStorageKey));
   let trayReady = $state(false);
-  let markdownLint = $state(loadEnabledPreference(markdownLintKey));
+  const writingDefaults = new AccountPreferences();
+  let deviceMarkdownLint = $state(loadEnabledPreference(markdownLintKey));
+  const markdownLint = $derived(writingDefaults.markdownLint ?? deviceMarkdownLint);
   let rememberFoldedSections = $state(loadEnabledPreference(rememberFoldedSectionsKey, true));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   let orderedLists = $state.raw(loadOrderedListSettings());
@@ -2690,6 +2693,9 @@
     };
     const outsideEdits = setInterval(() => { if (!document.hidden && !model.vault?.synced) void checkEditorFile(); }, 2500);
     const scheduledBackups = setInterval(() => { if (!document.hidden) void model.runScheduledBackups(); }, 60_000);
+    const accountDefaultsRefresh = showSync ? setInterval(() => {
+      if (document.hasFocus()) refreshWritingDefaults();
+    }, accountPreferencesInterval) : undefined;
     const appUpdates = desktopWindow ? setInterval(checkDailyAppUpdate, 60_000) : undefined;
     if (desktopWindow) {
       void invoke<AppUpdateStatus>('app_update', { action: 'status' }).then(({ supported }) => {
@@ -2848,6 +2854,7 @@
       if (visualViewport) document.documentElement.style.removeProperty('--mobile-height');
       clearInterval(outsideEdits);
       clearInterval(scheduledBackups);
+      clearInterval(accountDefaultsRefresh);
       clearInterval(appUpdates);
       clearInterval(pluginUpdates);
       clearTimeout(feedbackTimer);
@@ -4912,6 +4919,10 @@
     if (!opened) {
       notify(`Close a tab before opening another file. Up to ${openTabLimit} tabs can be open.`);
       return false;
+    }
+    const noteView = writingDefaults.noteView;
+    if (noteView && isMarkdown(path) && !next[index].tabs.some((tab) => tab.path === path)) {
+      opened[index] = { ...opened[index], view: noteView };
     }
     if (opened.length === panes.length && opened.every((current, position) => position === index || current === panes[position])) {
       const ui = paneUI[index];
@@ -7145,10 +7156,20 @@
   }
 
   function toggleMarkdownLint() {
-    markdownLint = !markdownLint;
-    saveEnabledPreference(markdownLintKey, markdownLint);
-    notify(markdownLint ? 'Markdown linting enabled' : 'Markdown linting disabled');
+    const enabled = !markdownLint;
+    if (writingDefaults.enabled) writingDefaults.edit('markdownLint', enabled);
+    else {
+      deviceMarkdownLint = enabled;
+      saveEnabledPreference(markdownLintKey, enabled);
+    }
+    notify(markdownLint ? t('Markdown linting enabled') : t('Markdown linting disabled'));
   }
+
+  function refreshWritingDefaults(force = false) {
+    if (syncBeta && !networkSettings.offline && !document.hidden) void writingDefaults.refresh(force);
+  }
+
+  $effect(() => { refreshWritingDefaults(); });
 
   function setMarkdownFormatOptions(options: MarkdownFormatOptions) {
     markdownFormatOptions = options;
@@ -9819,6 +9840,7 @@
 </script>
 
 <svelte:document onfullscreenchange={writingFullscreenChanged} onvisibilitychange={() => {
+  refreshWritingDefaults();
   if (!desktopWindow && document.hidden) {
     if (mobileApp && recordingPhase === 'recording') recording?.stop();
     void model.flush();
@@ -9846,7 +9868,8 @@
     if (event.key === bookmarksStorageKey) bookmarks = loadBookmarks();
     if (event.key === commandActivityStorageKey) commandActivity = loadCommandActivity();
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
-    if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === markdownLintKey || event.key === null) deviceMarkdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === accountPreferencesKey || event.key === null) writingDefaults.reload();
     if (event.key === rememberFoldedSectionsKey || event.key === null) rememberFoldedSections = loadEnabledPreference(rememberFoldedSectionsKey, true);
     if (event.key === namePastedImagesKey || event.key === null) namePastedImages = loadEnabledPreference(namePastedImagesKey);
     if (event.key === previewTablePastesKey || event.key === null) previewTablePastes = loadEnabledPreference(previewTablePastesKey);
@@ -9872,7 +9895,8 @@
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
-  onfocus={() => { void checkEditorFile(true); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
+  onfocus={() => { refreshWritingDefaults(); void checkEditorFile(true); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
+  ononline={() => refreshWritingDefaults(true)}
   onpagehide={() => { if (!desktopWindow) void model.flush(); }} />
 
 {#snippet dockHandle(panel: Panel)}
@@ -11648,7 +11672,8 @@
     {/if}
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
-      <LodeSyncSettings mobile editing={mobileSyncEditing || mobileSyncWorking} onreviewsignout={async () => {
+      <LodeSyncSettings mobile {writingDefaults} deviceNoteView={layout.view} {deviceMarkdownLint}
+        editing={mobileSyncEditing || mobileSyncWorking} onreviewsignout={async () => {
         if (model.vault?.synced && !await model.flush()) throw 'Save or resolve your open note changes before signing out.';
       }} onbeforesignout={async () => {
         if (!model.vault?.synced) return;
@@ -11667,7 +11692,8 @@
           }} />
       </LodeSyncSettings>
     {:else if syncBeta}
-      <LodeSyncSettings vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()}
+      <LodeSyncSettings {writingDefaults} deviceNoteView={layout.view} {deviceMarkdownLint}
+        vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()}
         onaccess={(access) => { desktopSyncAccess = access; }}
         onrename={(path, kind) => { void openRenameDialog(kind === 'folder' ? 'rename-folder' : kind === 'note' ? 'rename' : 'rename-attachment', path); }}
         onopen={async (root) => {

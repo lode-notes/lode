@@ -13,10 +13,14 @@
   import { mobileSync, mobileSyncProjectName, type MobileDeviceExport, type MobileLocalChanges } from '../lib/mobile-sync';
   import { syncSignInLabel, type SyncAccess, type SyncRound } from '../lib/sync-activity';
   import { syncErrorCategory, syncSupportReport } from '../lib/sync-support';
+  import type { AccountPreferences } from '../lib/account-preferences.svelte';
+  import { noteViews, type NoteView } from '../lib/layout';
 
-  let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children, onopen, onrename, onsync, onaccess, onreviewsignout, onbeforesignout }: {
+  let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children,
+    writingDefaults, deviceNoteView, deviceMarkdownLint, onopen, onrename, onsync, onaccess, onreviewsignout, onbeforesignout }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
     round?: SyncRound; historyPath?: string;
+    writingDefaults?: AccountPreferences; deviceNoteView?: NoteView; deviceMarkdownLint?: boolean;
     onopen?: (root: string) => Promise<void>;
     onrename?: (path: string, kind: 'folder' | 'note' | 'attachment') => void;
     onsync?: () => void;
@@ -90,6 +94,7 @@
   const showCode = $derived(!!sentTo && !editingEmail);
   const codeAddress = $derived((showCode ? sentTo : email.trim()).toLowerCase());
   const supportErrors = new Set<string>();
+  const viewOptions = $derived({ live: t('Live Preview'), source: t('Source'), split: t('Source and preview'), read: t('Read') });
   let report = $state('');
   let reportInput = $state<HTMLTextAreaElement>();
   let reportNotice = $state('');
@@ -382,6 +387,7 @@
     await run(async () => {
       await onbeforesignout?.();
       account = await request({ type: 'sign_out' });
+      writingDefaults?.disable();
       signOutReview = undefined;
       subscription = undefined;
       clearBillingReturn();
@@ -483,6 +489,49 @@
       <SettingsBackButton label={t("Cancel sign-out")} disabled={busy} onclick={() => { signOutReview = undefined; error = notice = ''; }} />
     </div>
   {:else if account?.signedIn}
+    {#if writingDefaults && deviceNoteView !== undefined && deviceMarkdownLint !== undefined}
+      <fieldset>
+        <legend>{t('Writing defaults')}</legend>
+        <label>
+          <input type="checkbox" checked={writingDefaults.enabled} disabled={busy || (!writingDefaults.enabled && writingDefaults.busy)}
+            onchange={(event) => {
+              if (event.currentTarget.checked) {
+                event.currentTarget.checked = false;
+                void writingDefaults.enable({ noteView: deviceNoteView, markdownLint: deviceMarkdownLint });
+              }
+              else writingDefaults.disable();
+            }} />
+          {t('Sync writing defaults on this device')}
+        </label>
+        <p class="muted">{t('Share the default note view and Markdown linting with other devices where you turn this on. Lode Sync stores these two settings as account data.')}</p>
+        {#if writingDefaults.enabled}
+          <label>
+            {t('Default view for new note tabs')}
+            <select value={writingDefaults.noteView ?? deviceNoteView}
+              onchange={(event) => writingDefaults.edit('noteView', event.currentTarget.value as NoteView)}>
+              {#each noteViews as mode}
+                <option value={mode}>{viewOptions[mode]}</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" checked={writingDefaults.markdownLint ?? deviceMarkdownLint}
+              onchange={(event) => writingDefaults.edit('markdownLint', event.currentTarget.checked)} />
+            {t('Markdown linting')}
+          </label>
+        {/if}
+        {#if writingDefaults.failed}
+          <p role="status">{t('Couldn’t sync writing defaults. Try again when you’re online.')}</p>
+          {#if writingDefaults.enabled}
+            <button class="secondary" disabled={writingDefaults.busy} onclick={() => writingDefaults.refresh(true)}>{t('Retry')}</button>
+          {/if}
+        {:else if writingDefaults.busy || writingDefaults.pending}
+          <p role="status">{t('Writing defaults are waiting to sync.')}</p>
+        {:else if writingDefaults.conflict}
+          <p role="status">{t('Another device already updated a writing default. You can change it again here.')}</p>
+        {/if}
+      </fieldset>
+    {/if}
     {#if mobile}
       {@render children?.()}
       <p class="muted">{t('Set up synced projects and manage your subscription on desktop.')}</p>

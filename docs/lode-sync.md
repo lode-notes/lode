@@ -60,6 +60,14 @@ On the new device, sign into the same Sync account, select the project, and open
 
 Under **Cloud projects**, unlock the project and choose **Download the current cloud copy** to save its current notes, folders, and attachments. **Delete cloud project…** immediately revokes access to that cloud project, its history, and its backups on every device. Confirm with the selected project ID. Files already saved on each device stay there while the server queues cloud cleanup. To remove the local link to a missing cloud project, refresh the cloud project list and choose **Disconnect this project on this device**. Disconnecting keeps local files, saved keys, and recovery journals. Set up Sync and approve a fresh upload review to sync the folder again.
 
+### Account writing defaults
+
+Turn on **Sync writing defaults on this device** in Lode Sync settings on each device that should participate. This shares two settings: the view for new note tabs and whether Markdown linting is enabled. The first device supplies initial values; later devices use the values already on the account. Changing these settings offline queues the latest edit on that device. The next refresh sends each field against the revision it was edited from. If another device already changed the same field, the saved account value wins and you can apply your preference again. Other fields can still sync independently.
+
+Turning this off or signing out restores this device’s defaults and discards its pending preference edits. Saved account values remain available to other opted-in devices. The two settings are account metadata readable by the service and removed from the live database when the auth account is deleted. Project behavior still travels through `.lode`; window geometry, local paths, shortcuts stored on this device, and plugin permissions are outside account preference sync.
+
+The feature uses the existing Supabase database and authentication: one small row per opted-in account, no file storage or realtime subscription, and a refresh at most every five minutes while the app is focused during ordinary use. An edit or reconnect can also trigger a refresh. For example, 100 opted-in accounts active for two hours every day on two devices would make about 144,000 routine calls per 30-day month, plus retries and edits; at 1 KB of response data per call that is about 144 MB. This is an illustrative estimate, excluding headers, and should fit existing low-traffic capacity without a new service or a plan upgrade just for this feature.
+
 ### Cancellation and cloud retention
 
 If you cancel in the billing portal, renewal stops for the whole account. Sync stays writable on all devices until the end of your current trial or paid period. After that, cloud projects become read-only. You can still pull notes, browse retained history, and download attachments. Local editing, saving, and export continue.
@@ -171,6 +179,8 @@ Before distributing a mobile Sync build, build with the authorized [Sync service
 ## Sync API contract
 
 Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rpc/<name>`). IDs are UUIDs. Cursors and revisions in JSON responses are decimal strings; send back those strings for `bigint` RPC inputs. Ciphertext is unwrapped standard base64 at the transport layer (raw bytes for Storage objects).
+
+`lode_sync_preferences` reads the signed-in account’s `noteView` and `markdownLint` as `{value, revision}` fields. Omit all arguments for a read. Send `p_note_view` with `p_note_view_revision` and/or `p_markdown_lint` with `p_markdown_lint_revision` to conditionally update those fields. These preference revisions are JSON integers; an unset field has value `null` and revision `0`. Writes with an old revision return the current values and cannot overwrite a newer edit.
 
 | RPC | Inputs and behavior |
 | --- | --- |
