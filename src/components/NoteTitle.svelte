@@ -28,7 +28,7 @@
   async function finish(save: boolean, restoreFocus = false) {
     if (!editing) return;
     editing = false;
-    if (save && !disabled && draft !== title) await onrename?.(draft);
+    if (save && !disabled && draft !== title) void onrename?.(draft);
     if (restoreFocus) {
       await tick();
       button?.focus();

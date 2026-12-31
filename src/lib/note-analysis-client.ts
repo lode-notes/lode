@@ -50,6 +50,10 @@ export class NoteAnalysisClient {
     return (await this.run({ kind: 'analyze', source, syntax })).analysis;
   }
 
+  async relocate(files: string[], notes: { path: string; previous: string }[], paths: Map<string, string>, syntax: readonly MarkdownSyntaxRule[]) {
+    return (await this.run({ kind: 'relocate', files, notes, paths, syntax })).rewritten;
+  }
+
   async analyzeCanvas(source: string, syntax: readonly MarkdownSyntaxRule[]) {
     return (await this.run({ kind: 'canvas', source, syntax })).analysis;
   }

@@ -1,6 +1,7 @@
 import { parseCanvas } from './json-canvas';
 import { analyzeNote, noteFootnotes, noteMetadata, renderMarkdownMarkup } from './markdown';
 import { encodePath } from './markdown-file-link';
+import { projectRelocationRewriter } from './note-relocation';
 import { safeRelative } from './paths';
 import type { VaultLink } from './paths';
 import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
@@ -12,7 +13,8 @@ export type NoteJob = { kind: 'analyze'; source: string; syntax?: readonly Markd
   | { kind: 'canvas'; source: string; syntax?: readonly MarkdownSyntaxRule[] }
   | { kind: 'footnotes'; source: string; syntax: readonly MarkdownSyntaxRule[] }
   | { kind: 'measure'; source: string; detailed: boolean }
-  | { kind: 'render'; source: string; interactiveTasks: boolean; syntax?: readonly MarkdownSyntaxRule[]; listPattern?: readonly OrderedListMarker[] };
+  | { kind: 'render'; source: string; interactiveTasks: boolean; syntax?: readonly MarkdownSyntaxRule[]; listPattern?: readonly OrderedListMarker[] }
+  | { kind: 'relocate'; files: string[]; notes: { path: string; previous: string }[]; paths: Map<string, string>; syntax: readonly MarkdownSyntaxRule[] };
 
 function analyzeCanvas(raw: string) {
   const { nodes, edges } = parseCanvas(raw);
@@ -36,6 +38,15 @@ export function runNoteJob(job: NoteJob) {
     case 'footnotes': return { kind: job.kind, notes: withMarkdownSyntax(job.syntax, () => noteFootnotes(job.source)) };
     case 'measure': return { kind: job.kind, metrics: writingMetrics(job.source, job.detailed) };
     case 'render': return { kind: job.kind, markup: withMarkdownSyntax(job.syntax ?? emptyMarkdownSyntax, () => renderMarkdownMarkup(job.source, job)) };
+    case 'relocate': return { kind: job.kind, rewritten: withMarkdownSyntax(job.syntax, () => {
+      const rewrite = projectRelocationRewriter(job.files, job.notes, job.paths);
+      const rewritten = new Map<string, string>();
+      for (const { path, previous } of job.notes) {
+        const markdown = rewrite(previous, path);
+        if (markdown !== previous) rewritten.set(path, markdown);
+      }
+      return rewritten;
+    }) };
   }
 }
 

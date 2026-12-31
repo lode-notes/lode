@@ -1,8 +1,8 @@
 import { markdownEditor } from './markdown-syntax';
 import { wikiSyntax } from './markdown';
 import { frontmatter, frontmatterMetadata, noteCover } from './frontmatter';
-import { fileName, isMarkdown, linkFragment, noteTitle } from './paths';
-import type { LinkResolver, VaultLink } from './paths';
+import { fileName, isMarkdown, linkFragment, LinkResolver, noteTitle } from './paths';
+import type { VaultLink } from './paths';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
 export { markdownFileLink } from './markdown-file-link';
 
@@ -86,6 +86,14 @@ export function noteLinkAliases(notes: readonly { path: string; previous: string
     const aliases = header ? frontmatterMetadata(header.text).aliases : [];
     return aliases.length ? [[path, aliases] as const] : [];
   });
+}
+
+export function projectRelocationRewriter(files: readonly string[], notes: readonly { path: string; previous: string }[],
+  paths: ReadonlyMap<string, string>) {
+  const aliases = noteLinkAliases(notes);
+  return noteLinkRewriter(new LinkResolver(files, aliases),
+    new LinkResolver(files.map((path) => paths.get(path) ?? path), aliases.map(([path, names]) => [paths.get(path) ?? path, names])),
+    paths);
 }
 
 export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,

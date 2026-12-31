@@ -2602,9 +2602,10 @@ export class Workspace {
     });
   }
 
-  private manageVaultChange<T>(action: (vault: DesktopVault) => Promise<T>): Promise<T> {
-    return this.manageFiles(async (vault) => navigator.locks
-      ? await navigator.locks.request('lode-vault-change:' + vault.root.toLowerCase(), () => action(vault)) : await action(vault));
+  private manageVaultChange<T>(action: (vault: DesktopVault, prepareToWrite: () => Promise<void>) => Promise<T>, deferEditingLock = false): Promise<T> {
+    return this.manageFiles(async (vault, prepareToWrite) => navigator.locks
+      ? await navigator.locks.request('lode-vault-change:' + vault.root.toLowerCase(), () => action(vault, prepareToWrite))
+      : await action(vault, prepareToWrite), deferEditingLock);
   }
 
   runProjectOperation<T>(expected: DesktopVault, action: () => Promise<T>, changesFiles = false): Promise<T> {
@@ -2823,15 +2824,18 @@ export class Workspace {
     } catch { /* The next refresh can reconcile the files. */ }
   }
 
-  private async manageFiles<T>(action: (vault: DesktopVault) => Promise<T>) {
+  private async manageFiles<T>(action: (vault: DesktopVault, prepareToWrite: () => Promise<void>) => Promise<T>, deferEditingLock = false) {
     const vault = this.vault;
     if (!vault || this.busy) throw new Error('Open a project and wait for any current file operations to finish.');
     this.busy = true;
-    this.managingFiles = true;
     this.error = '';
-    try {
+    const prepareToWrite = async () => {
+      this.managingFiles = true;
       if (!(await this.flush())) throw new Error('Save or copy the current draft before changing project files.');
-      return await action(vault);
+    };
+    try {
+      if (!deferEditingLock) await prepareToWrite();
+      return await action(vault, prepareToWrite);
     } finally {
       this.managingFiles = false;
       this.busy = false;
@@ -3179,12 +3183,13 @@ export class Workspace {
 
   async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
     plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean },
-    onRelocated?: (paths: ReadonlyMap<string, string>) => void) {
+    onRelocated?: (paths: ReadonlyMap<string, string>) => void, backgroundPreparation = false) {
     const updateLinks = Boolean(plugin) || this.linkSettings.updateLinks;
     if (!this.vault) {
       if (this.busy) throw new Error('Wait for the current project operation to finish.');
       this.busy = this.managingFiles = true;
       try {
+        if (backgroundPreparation) await new Promise((resolve) => setTimeout(resolve, 0));
         if (!(await this.flush())) throw new Error('Save your sample notes before moving files.');
         const entries = loadSampleProject();
         const { paths } = planRelocation(entries, requested);
@@ -3207,7 +3212,7 @@ export class Workspace {
         this.busy = this.managingFiles = false;
       }
     }
-    const relocate = async (vault: DesktopVault) => {
+    const relocate = async (vault: DesktopVault, prepareToWrite: () => Promise<void>) => {
       const check = () => {
         if (plugin && !plugin.active()) throw new Error('Project access is no longer active.');
       };
@@ -3238,13 +3243,29 @@ export class Workspace {
       const notes = entries.filter(({ kind }) => kind === 'note');
       const directNotes = new Set(moves.filter(({ kind }) => kind === 'note').map(({ from }) => from));
       const noteTexts = await this.readLinkNotes(vault, updateLinks ? notes : notes.filter(({ path }) => paths.has(path)));
-      const rewrite = updateLinks ? await this.relocationLinkRewriter(files, noteTexts, paths) : undefined;
+      const planLinks = () => this.noteAnalysis.relocate(files, noteTexts, paths, this.pluginMarkdownSyntax);
+      let rewritten = backgroundPreparation && updateLinks ? await planLinks() : undefined;
+      if (backgroundPreparation) {
+        await prepareToWrite();
+        // Autosave can change open notes while the background plan is running. Recheck them before writing.
+        const changed = await Promise.all(noteTexts.filter(({ path, previous }) => {
+          const document = this.documents.get(path);
+          return document && !document.matchesDisk(previous);
+        }).map(async (note) => {
+          const current = await vault.readNote(note.path);
+          if (current === note.previous) return false;
+          note.previous = current;
+          return true;
+        }));
+        if (updateLinks && changed.some(Boolean)) rewritten = await planLinks();
+      }
+      const rewrite = updateLinks && !rewritten ? await this.relocationLinkRewriter(files, noteTexts, paths) : undefined;
       const updates: LinkUpdate[] = [];
       const movedRaw = new Map<string, string>();
       const movedSizes = new Map<string, number>();
       const encoder = new TextEncoder();
       for (const { path, previous } of noteTexts) {
-        const markdown = rewrite?.(previous, path) ?? previous;
+        const markdown = rewritten?.get(path) ?? rewrite?.(previous, path) ?? previous;
         const destination = paths.get(path);
         if (destination) {
           movedSizes.set(path, encoder.encode(markdown).byteLength);
@@ -3380,6 +3401,13 @@ export class Workspace {
           projected.delete(to);
         }
         for (const [from, to] of projected) paths.set(from, to);
+      } else if (backgroundPreparation) {
+        this.pruneFileCaches(new Map(this.entries.map(({ path, kind }) => [path, kind])));
+        for (const { path } of updates) {
+          this.removeIndexedNote(path);
+          this.forgetFileMetadata(path);
+        }
+        this.startIndex(vault, 0, true);
       } else {
         this.clearNoteIndex();
         this.startIndex(vault, 0);
@@ -3396,15 +3424,12 @@ export class Workspace {
       for (const { path, previous, markdown } of updates) this.reportPluginNoteChange(vault, path, previous, markdown);
       return { paths, updated: updates.length };
     };
-    return this.manageVaultChange(relocate);
+    return this.manageVaultChange(relocate, backgroundPreparation);
   }
 
   private async relocationLinkRewriter(files: string[], notes: readonly ProjectText[], paths: ReadonlyMap<string, string>) {
-    const { noteLinkAliases, noteLinkRewriter } = await import('./note-relocation');
-    const aliases = noteLinkAliases(notes);
-    return noteLinkRewriter(new LinkResolver(files, aliases),
-      new LinkResolver(files.map((path) => paths.get(path) ?? path), aliases.map(([path, names]) => [paths.get(path) ?? path, names])),
-      paths);
+    const { projectRelocationRewriter } = await import('./note-relocation');
+    return projectRelocationRewriter(files, notes, paths);
   }
 
   private retargetDocument(path: string, destination: string, raw: string) {

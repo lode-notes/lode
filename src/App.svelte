@@ -821,6 +821,7 @@
   // Keep controls visually steady while the workspace is inert.
   const quietWorkspaceChange = $derived(movingTreeEntry || model.navigatingNotes);
   const workspaceBusy = $derived(model.busy && !quietWorkspaceChange);
+  let pendingTitle = $state<{ path: string; title: string }>();
   const canPickProjectFile = $derived(!desktop || Boolean(model.vault));
   let selectedFiles = $state.raw<ReadonlySet<string>>();
   let selectionCheckboxes = $state(false);
@@ -1036,7 +1037,7 @@
   const activeItem = $derived(pane.active);
   const windowTitle = $derived.by(() => {
     const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? 'Plugin view'
-      : isMarkdown(activeItem) ? noteTitle(activeItem) : fileName(activeItem);
+      : isMarkdown(activeItem) ? displayedNoteTitle(activeItem) : fileName(activeItem);
     const label = name || (panes.length > 1 ? t('Note pane {number}', { number: focusedPane + 1 }) : model.vault?.name);
     return label ? `${label} — Lode` : 'Lode';
   });
@@ -6540,13 +6541,20 @@
 
   async function renameInlineTitle(document: NoteDocument, title: string) {
     const path = document.active;
-    if (model.busy || model.documents.get(path) !== document || title.trim() === noteTitle(path)) return;
+    if (pendingTitle || model.busy || model.documents.get(path) !== document || title.trim() === noteTitle(path)) return;
     uiError = '';
     try {
       const destination = newNotePath(title, parentPath(path));
-      const { paths, updated } = await relocateVaultPaths(new Map([[path, destination]]));
+      if (destination === path) return;
+      pendingTitle = { path, title: noteTitle(destination) };
+      const { paths, updated } = await relocateVaultPaths(new Map([[path, destination]]), false, undefined, true);
       if (paths.size) notifyRelocation('Note renamed', updated);
     } catch (error) { uiError = message(error); }
+    finally { pendingTitle = undefined; }
+  }
+
+  function displayedNoteTitle(path: string) {
+    return pendingTitle?.path === path ? pendingTitle.title : noteTitle(path);
   }
 
   function notifyRelocation(action: string, updated: number) {
@@ -6554,10 +6562,10 @@
   }
 
   async function relocateVaultPaths(requested: ReadonlyMap<string, string>, createArchive = false,
-    plugin?: Parameters<typeof model.relocateFiles>[2]) {
+    plugin?: Parameters<typeof model.relocateFiles>[2], backgroundPreparation = false) {
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      return await model.relocateFiles(requested, createArchive, plugin, retargetVaultPaths);
+      return await model.relocateFiles(requested, createArchive, plugin, retargetVaultPaths, backgroundPreparation);
     } finally {
       panes.forEach(({ active }, index) => {
         if (revisions[index] !== model.documents.get(active)?.documentRevision) paneUI[index].reset();
@@ -10225,7 +10233,8 @@
 </svelte:head>
 
 {#snippet noteTabBar(current: NotePane, index: number)}
-  <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
+  <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy}
+    customTitle={(path) => pendingTitle?.path === path ? pendingTitle.title : pluginViewTitle(path)} iconFor={projectIconFor}
     badges={trustedPlugins.tabBadges.filter(({ paneId }) => paneId === paneUI[index].workspaceId)}
     label={panes.length === 1 ? t('Open files') : t('Open files in note pane {number}', { number: index + 1 })}
     paneNumber={showPaneTabBars ? index + 1 : undefined}
@@ -10664,7 +10673,7 @@
                 </div>
               {/if}
 
-               {@const title = noteTitle(document.active)}
+               {@const title = displayedNoteTitle(document.active)}
                {@const titleIcon = projectIconFor(document.active, 'note')}
                {@const cover = noteCover(frontmatter(document.draftSnapshot)?.text ?? '')}
                {@const editorKey = { document, revision: document.documentRevision }}
@@ -10754,7 +10763,7 @@
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
                 {#if mode !== 'read'}
-                  <div id={id + '-editor'} class="editor-pane" data-lode-part="editor-pane" role="presentation" inert={model.busy}
+                  <div id={id + '-editor'} class="editor-pane" data-lode-part="editor-pane" role="presentation" inert={model.busy && !pendingTitle}
                     oncontextmenu={(event) => editorContextMenu(event, index)}>
                     {#await loadEditor()}
                       <p class="pane-placeholder">{t("Opening editor…")}</p>

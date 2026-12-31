@@ -1737,19 +1737,13 @@
   }
 
   class DocumentTitle extends WidgetType {
-    readonly title: string;
     private component?: ReturnType<typeof NoteTitle>;
-
-    constructor(title: string) {
-      super();
-      this.title = title;
-    }
 
     toDOM() {
       const element = document.createElement('div');
       element.className = 'cm-document-title';
       this.component = mount(NoteTitle, { target: element, props: {
-        title: this.title,
+        get title() { return title ?? ''; },
         get titleIcon() { return titleIcon; },
         get cover() { return cover; },
         get onrename() { return readonly ? undefined : onrename; },
@@ -1763,9 +1757,10 @@
     }
   }
 
+  const hasDocumentTitle = $derived(Boolean(title));
   $effect(() => {
-    const decorations = title
-      ? Decoration.set(Decoration.widget({ widget: new DocumentTitle(title), block: true, side: -1 }).range(0))
+    const decorations = hasDocumentTitle
+      ? Decoration.set(Decoration.widget({ widget: new DocumentTitle(), block: true, side: -1 }).range(0))
       : Decoration.none;
     editor?.dispatch({ effects: documentTitle.reconfigure(EditorView.decorations.of(decorations)) });
   });

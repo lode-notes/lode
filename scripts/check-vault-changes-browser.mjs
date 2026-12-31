@@ -3071,6 +3071,51 @@ test('creates notes and folders from the file tree and drags them between folder
     assert.equal(await read('Copy.md'), '# Copy\n\n');
   }));
 
+test('shows an inline rename immediately and preserves edits made during link planning', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.locator('[data-tree-path="Copy.md"]').click();
+    const editor = page.locator('[data-note-path="Copy.md"] .cm-editor');
+    await editor.waitFor();
+    await page.evaluate(() => {
+      window.fixtureBeforeRead = (path) => {
+        if (path.endsWith('/00 Home.md') && !window.finishRenameRead) {
+          return new Promise((resolve) => { window.finishRenameRead = resolve; });
+        }
+      };
+    });
+    const rename = async (title) => {
+      await page.locator('.cm-document-title .note-title-button').click();
+      const input = page.getByRole('textbox', { name: 'Note title' });
+      await input.fill(title);
+      await input.press('Enter');
+    };
+
+    await rename('Renamed');
+    await page.waitForFunction(() => typeof window.finishRenameRead === 'function');
+    await editor.getByRole('button', { name: 'Rename note: Renamed' }).waitFor();
+    await page.getByRole('tab', { name: 'Renamed', exact: true }).waitFor();
+    assert.equal(await read('Renamed.md'), null);
+
+    const body = editor.locator('.cm-content');
+    await body.press('Control+End');
+    await page.keyboard.insertText('\n\nEdited during rename. [[Copy]]');
+    await body.getByText(/Edited during rename/u).waitFor();
+    await page.evaluate(() => {
+      delete window.fixtureBeforeRead;
+      window.finishRenameRead();
+    });
+    await page.locator('[data-note-path="Renamed.md"] .cm-editor').waitFor();
+    assert.equal(await read('Copy.md'), null);
+    assert.match(await read('Renamed.md'), /Edited during rename\. \[\[Renamed\]\]/u);
+    assert.match(await read('00 Home.md'), /\[\[Renamed#Details\]\]/u);
+
+    const kept = await read('Kept.md');
+    await rename('Kept');
+    await page.getByText(/already exists/u).first().waitFor();
+    await page.getByRole('button', { name: 'Rename note: Renamed' }).waitFor();
+    assert.equal(await read('Kept.md'), kept);
+  }));
+
 test('preserves a destination created just before moving a note', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const original = await read('Copy.md');
@@ -3132,7 +3177,7 @@ test('keeps the editor and workspace steady while dragging notes between folders
     await page.locator('[data-note-path="00 Home.md"] .cm-editor').waitFor();
     await editor.evaluate((element) => { window.originalEditor = element; });
     await page.evaluate(() => { delete window.fixtureBeforeRename; });
-    await row('images/Copy.md').dragTo(page.getByRole('button', { name: 'Vault changes fixture', exact: true }));
+    await row('images/Copy.md').dragTo(page.locator('button.tree-root[title="C:/Vault changes fixture"]'));
     await row('Copy.md').waitFor();
     assert.match(await read('00 Home.md'), /\(Copy\.md\)/u);
     assert.equal(await editor.evaluate((element) => element === window.originalEditor), true);
