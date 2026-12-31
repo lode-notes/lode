@@ -99,14 +99,17 @@ test('plugin discovery stays offline until explicitly requested', { timeout: 75_
     await optIn.check();
     await install.and(page.locator(':enabled')).waitFor();
     assert.equal(await catalog.isDisabled(), true);
-    await community.getByRole('button', { name: 'Back to settings' }).click();
-    await offlineSwitch.uncheck();
-    await navigation.getByRole('button', { name: 'Community plugins', exact: true }).click();
+    const goOnline = community.getByRole('button', { name: 'Turn off Offline mode' });
+    assert.deepEqual(await page.evaluate(() => window.catalogRequests), []);
+    await goOnline.click();
+    await goOnline.waitFor({ state: 'hidden' });
     await catalog.and(page.locator(':enabled')).waitFor();
     assert.deepEqual(await page.evaluate(() => window.catalogRequests), []);
     await catalog.click();
     await community.getByText('No plugins in this catalog').waitFor();
     assert.deepEqual(await page.evaluate(() => window.catalogRequests), ['example/catalog']);
+    await community.getByRole('button', { name: 'Back to settings' }).click();
+    assert.equal(await offlineSwitch.isChecked(), false);
   } finally {
     await browser?.close();
     await server.close();

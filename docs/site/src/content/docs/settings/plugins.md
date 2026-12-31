@@ -22,7 +22,7 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 ## Downloadable official plugins
 
-Turn off **Offline mode** in **Settings → General → Network** to connect to GitHub. Open **Settings → Official plugins** and choose **Load plugin catalog** to see releases compatible with your Lode version. For the latest official plugin updates, [upgrade to Lode 1.6.0 or later](../start/install.md#update-lode). Older builds load a catalog with compatible listings. These packages use Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project.
+Open **Settings → Official plugins**. If Lode is offline, choose **Turn off Offline mode**. Then choose **Load plugin catalog** to connect to GitHub and see releases compatible with your Lode version. For the latest official plugin updates, [upgrade to Lode 1.6.0 or later](../start/install.md#update-lode). Older builds load a catalog with compatible listings. These packages use Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project.
 
 The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Some features also need a newer Lode build or plugin package. See [official plugin updates](../start/plugin-updates.md) for changes and mergers that may not be in the catalog yet.
 
@@ -165,7 +165,7 @@ In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lo
 Install a `.lode-plugin` package of up to 10 MiB that declares Plugin API v15. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
-2. To download through Lode, turn off **Offline mode** in **Settings → General → Network**, return to **Community plugins**, choose **Load plugin catalog**, then select a listing and choose **Install**. To keep Lode offline, download a `.lode-plugin` release asset from the plugin’s GitHub Releases page in your browser. Choose **Install from file** in Lode and select the downloaded package. Plugins that require official catalog verification must be installed through the **Official plugins** catalog.
+2. To download through Lode, choose **Turn off Offline mode** if needed, then choose **Load plugin catalog**. Select a listing and choose **Install**. To keep Lode offline, download a `.lode-plugin` release asset from the plugin’s GitHub Releases page in your browser. Choose **Install from file** in Lode and select the downloaded package. Plugins that require official catalog verification must be installed through the **Official plugins** catalog.
 3. With a project open, you can expand **Review permissions** and choose **Enable** or **Enable and trust** for a trusted release. Choose **Keep disabled** to keep the package installed for later. If you install without a project open, you can enable it from the plugin’s details after opening a project.
 
 The access table uses the validated package, including offline installs. Each row shows grant scope or data passed to a hook, such as pasted Markdown. Trusted plugins can run with app-window privileges and require approval for each release. You can uncheck those privileges under **Project access** while keeping the plugin enabled.

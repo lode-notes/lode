@@ -27,7 +27,7 @@
   import { mobileApp } from '../lib/mobile';
   import { isOfficialLodeAi, LODE_AI_PLUGIN_ID, mountLodeAiSettings } from '../lib/plugin-ai';
   import { revealSetting, type SettingsSearchResult } from '../lib/settings-search';
-  import { networkSettings } from '../lib/network-settings.svelte';
+  import { networkSettings, setOfflineMode } from '../lib/network-settings.svelte';
 
   type BundledPlugin = { id: string; name: string; description: string; icon: typeof Puzzle };
   type PluginCard = {
@@ -465,6 +465,13 @@
   {:else if official && showDownloads && manager.settings?.safeMode}
     <p class="notice warning">{t("Safe mode is on. Restart without")} <code>--safe-mode</code> {t("to use downloaded plugins.")}</p>
   {/if}
+  {#if showDownloads && networkSettings.offline}
+    <div class="actions">
+      <p class="muted" id={`${panelId}-offline-help`}>{t('Turn off Offline mode for this Lode profile to browse and download plugins from GitHub.')}</p>
+      <button type="button" class="secondary" disabled={busy || refreshing} aria-describedby={`${panelId}-offline-help`}
+        onclick={() => act(() => setOfflineMode(false))}>{t('Turn off Offline mode')}</button>
+    </div>
+  {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
   {#if refreshing}<p class="notice muted" role="status">{t('Loading catalog…')}</p>{/if}
@@ -540,8 +547,6 @@
       <p class="muted setting-description">{t("To install this catalog listing, first uninstall the existing copy")}{installed?.official !== official ? ` in ${installed?.official ? 'Official' : 'Community'} plugins` : ''}.</p>
     {:else if !compatible && !sameRelease}
       <p class="muted setting-description">{t("This version is incompatible with this release of Lode.")}</p>
-    {:else if networkSettings.offline && !sameRelease && enabled}
-      <p class="muted setting-description">{t('Turn off Offline mode in Settings → General → Network to download plugins in Lode.')}</p>
     {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
       <p class="muted setting-description">{t("Allow community plugins in this profile to install.")}</p>
     {/if}
@@ -582,9 +587,6 @@
   {:else}
     {#if showDownloads}
       <p class="muted">{t('Lode never accesses the internet by default. Browsing the plugin catalog and downloading plugins in Lode require a connection to GitHub.')}</p>
-      {#if networkSettings.offline}
-        <p class="muted">{t('Turn off Offline mode in Settings → General → Network to download plugins in Lode.')}</p>
-      {/if}
       <p class="muted">{t('To install offline, download a .lode-plugin release asset from the plugin’s GitHub Releases page in your browser. In Lode, go to Settings → Community plugins, allow community plugins, then choose Install from file and select the package.')}</p>
       <p class="muted">{t('Plugins that require official catalog verification must be installed through the Official plugins catalog.')}</p>
     {/if}
