@@ -353,11 +353,13 @@
   let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey, true));
   let autoInstallAppUpdates = $state(loadEnabledPreference(autoInstallAppUpdatesKey));
   type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean; manual: boolean };
+  type AppUpdateCheckSource = 'manual' | 'scheduled' | 'enable-auto-install';
+  type AppUpdateResult = { tag: string | null; downloaded?: boolean; manual?: boolean };
   let appUpdaterAvailable = $state<boolean | undefined>(undefined);
   let lastAppUpdateCheck = 0;
-  let checkingAppUpdates = $state(false);
+  let appUpdateCheck = $state<AppUpdateCheckSource>();
   let downloadingAppUpdate = $state(false);
-  let appUpdateResult = $state<{ tag: string | null; downloaded?: boolean; manual?: boolean }>();
+  let appUpdateResult = $state<AppUpdateResult>();
   let appUpdateError = $state('');
   let autoInstallFailed = false;
   const markdownLintKey = 'lode.markdown-lint.v1';
@@ -2992,41 +2994,50 @@
     const enabled = () => autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates);
     if (!desktopWindow || appUpdaterAvailable === undefined || networkSettings.offline || !enabled()) return;
     if (!navigator.locks) {
-      void checkForAppUpdates(true);
+      void checkForAppUpdates('scheduled');
       return;
     }
     void navigator.locks.request(lastAppUpdateCheckKey, { ifAvailable: true }, (lock) => {
-      if (lock && enabled()) return checkForAppUpdates(true);
+      if (lock && enabled()) return checkForAppUpdates('scheduled');
     }).catch(() => {
-      if (enabled()) void checkForAppUpdates(true);
+      if (enabled()) void checkForAppUpdates('scheduled');
     });
   }
 
-  async function checkForAppUpdates(automatic = false) {
-    if (networkSettings.offline || checkingAppUpdates || downloadingAppUpdate) return;
+  async function checkForAppUpdates(source: AppUpdateCheckSource = 'manual') {
+    if (networkSettings.offline || appUpdateCheck || downloadingAppUpdate) return;
     const now = Date.now();
     try { lastAppUpdateCheck = Math.max(lastAppUpdateCheck, Number(localStorage.getItem(lastAppUpdateCheckKey)) || 0); }
     catch { /* Keep the last check time for this session. */ }
-    if (automatic && now >= lastAppUpdateCheck && now - lastAppUpdateCheck < appUpdateCheckInterval) return;
+    if (source === 'scheduled' && now >= lastAppUpdateCheck && now - lastAppUpdateCheck < appUpdateCheckInterval) return;
     lastAppUpdateCheck = now;
     try { localStorage.setItem(lastAppUpdateCheckKey, String(now)); }
     catch { /* Keep the last check time for this session. */ }
-    checkingAppUpdates = true;
-    appUpdateError = '';
+    appUpdateCheck = source;
+    if (source === 'manual') appUpdateError = '';
     try {
-      appUpdateResult = appUpdaterAvailable
+      const result: AppUpdateResult = appUpdaterAvailable
         ? await invoke<AppUpdateStatus>('app_update', { action: 'check' })
         : { tag: await invoke<string | null>('check_app_update') };
-      if (appUpdateResult.tag && !appUpdateResult.manual && appUpdaterAvailable && autoInstallAppUpdates) {
-        checkingAppUpdates = false;
-        await downloadAppUpdate(false);
-      } else if (automatic && appUpdateResult.tag && autoCheckAppUpdates) {
-        notify(t('Lode {version} is available. See Settings → General.', { version: appUpdateResult.tag }));
+      if (source === 'manual' || result.tag) {
+        appUpdateResult = result;
+        appUpdateError = '';
+      } else if (appUpdateResult?.tag) {
+        appUpdateResult = undefined;
+        appUpdateError = '';
+      }
+      if (result.tag && !result.manual && appUpdaterAvailable && autoInstallAppUpdates) {
+        if (!result.downloaded) {
+          appUpdateCheck = undefined;
+          await downloadAppUpdate(false);
+        }
+      } else if (source === 'scheduled' && result.tag && autoCheckAppUpdates && !autoInstallAppUpdates) {
+        notify(t('Lode {version} is available. See Settings → General.', { version: result.tag }));
       }
     } catch (error) {
-      appUpdateError = message(error);
+      if (source === 'manual') appUpdateError = message(error);
     } finally {
-      checkingAppUpdates = false;
+      appUpdateCheck = undefined;
     }
   }
 
@@ -11806,13 +11817,14 @@
             <option value="system">{t('System default')}</option>
           </select>
         </div>
-        <AppUpdateSettings offline={networkSettings.offline} {checkingAppUpdates} {downloadingAppUpdate}
+        <AppUpdateSettings offline={networkSettings.offline} checkingAppUpdates={!!appUpdateCheck}
+          checkingAppUpdatesManually={appUpdateCheck === 'manual'} {downloadingAppUpdate}
           {appUpdateError} {appUpdateResult} appUpdaterAvailable={appUpdaterAvailable ?? false} {autoInstallAppUpdates} {autoCheckAppUpdates}
           oncheck={() => checkForAppUpdates()} oninstall={() => downloadAppUpdate(true)} onrelease={openAppRelease}
           onautoinstall={(checked) => {
             autoInstallAppUpdates = checked;
             saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
-            if (autoInstallAppUpdates) void checkForAppUpdates();
+            if (autoInstallAppUpdates) void checkForAppUpdates('enable-auto-install');
           }}
           onautocheck={(checked) => {
             autoCheckAppUpdates = checked;

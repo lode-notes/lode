@@ -3,11 +3,12 @@
   import { settingsSwitch } from './SettingsSwitch.svelte';
 
   let {
-    offline, checkingAppUpdates, downloadingAppUpdate, appUpdateError, appUpdateResult, appUpdaterAvailable,
+    offline, checkingAppUpdates, checkingAppUpdatesManually, downloadingAppUpdate, appUpdateError, appUpdateResult, appUpdaterAvailable,
     autoInstallAppUpdates, autoCheckAppUpdates, oncheck, oninstall, onrelease, onautoinstall, onautocheck,
   }: {
     offline: boolean;
     checkingAppUpdates: boolean;
+    checkingAppUpdatesManually: boolean;
     downloadingAppUpdate: boolean;
     appUpdateError: string;
     appUpdateResult: { tag: string | null; downloaded?: boolean; manual?: boolean } | undefined;
@@ -29,7 +30,7 @@
       <strong>{t('Lode updates')}</strong>
       <p class="muted setting-description" role="status">
         {#if downloadingAppUpdate}{t('Downloading or installing the update…')}
-        {:else if checkingAppUpdates}{t('Checking for updates…')}
+        {:else if checkingAppUpdatesManually}{t('Checking for updates…')}
         {:else if appUpdateError}{appUpdateError}
         {:else if !appUpdateResult}{t('Check for a new Lode release.')}
         {:else if appUpdateResult.downloaded && appUpdateResult.tag}{t('Lode {version} is ready to install.', { version: appUpdateResult.tag })}
@@ -39,10 +40,10 @@
     </div>
     <button class="secondary" disabled={offline || checkingAppUpdates || downloadingAppUpdate} onclick={oncheck}>{t('Check for updates')}</button>
   </div>
-  {#if !checkingAppUpdates && appUpdateResult?.tag}
+  {#if !checkingAppUpdatesManually && appUpdateResult?.tag}
     {@const tag = appUpdateResult.tag}
     {#if appUpdaterAvailable && !appUpdateResult.manual}
-      <button class="primary" disabled={downloadingAppUpdate || (offline && !appUpdateResult.downloaded)} onclick={oninstall}>
+      <button class="primary" disabled={checkingAppUpdates || downloadingAppUpdate || (offline && !appUpdateResult.downloaded)} onclick={oninstall}>
         {appUpdateResult.downloaded ? t('Restart and update') : t('Download and update')}
       </button>
     {:else}
