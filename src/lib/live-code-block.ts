@@ -58,6 +58,8 @@ function codeChange(block: Block, text: string): ChangeSpec[] {
 
 type Panel = HTMLElement & { sync(block: Block): void };
 
+let nextLanguagePickerId = 0;
+
 class LiveCodeBlock extends WidgetType {
   constructor(readonly block: Block, readonly canEdit: () => boolean) { super(); }
 
@@ -68,9 +70,24 @@ class LiveCodeBlock extends WidgetType {
     panel.dir = 'ltr';
     const toolbar = doc.createElement('div');
     toolbar.className = 'cm-live-code-toolbar';
-    const language = doc.createElement('select');
+    const picker = doc.createElement('div');
+    picker.className = 'cm-live-code-language';
+    const language = doc.createElement('input');
+    language.type = 'text';
+    language.autocomplete = 'off';
+    language.spellcheck = false;
+    language.setAttribute('autocapitalize', 'off');
+    language.setAttribute('role', 'combobox');
     language.setAttribute('aria-label', t('Code language'));
-    for (const name of codeLanguages) language.add(new Option(name === 'plaintext' ? t('Plain text') : name, name));
+    language.setAttribute('aria-autocomplete', 'list');
+    language.setAttribute('aria-expanded', 'false');
+    const options = doc.createElement('div');
+    options.id = `cm-code-languages-${++nextLanguagePickerId}`;
+    options.setAttribute('role', 'listbox');
+    options.setAttribute('aria-label', t('Code language'));
+    options.hidden = true;
+    language.setAttribute('aria-controls', options.id);
+    picker.append(language, options);
     const copy = doc.createElement('button');
     copy.type = 'button';
     copy.textContent = t('Copy code');
@@ -86,12 +103,15 @@ class LiveCodeBlock extends WidgetType {
     input.setAttribute('autocapitalize', 'off');
     input.setAttribute('aria-label', t('Code block'));
     input.rows = Math.min(12, Math.max(2, this.block.source.split('\n', 12).length));
-    toolbar.append(language, copy, status);
+    toolbar.append(picker, copy, status);
     body.append(mirror, input);
     panel.append(toolbar, body);
 
     let block = this.block;
-    let extra: HTMLOptionElement | undefined;
+    const plainText = t('Plain text');
+    const selectedLanguage = () => block.language || 'plaintext';
+    const languageLabel = (name: string) => name === 'plaintext' ? plainText : name;
+    let activeOption = -1;
     let composing = false;
     let paintedText: string | undefined;
     let paintedLanguage: string | undefined;
@@ -106,23 +126,109 @@ class LiveCodeBlock extends WidgetType {
     };
     const sync = (next: Block) => {
       const changed = next.source !== block.source || next.language !== block.language;
+      const languageChanged = next.language !== block.language;
       block = next;
       if (input.value !== block.source && (!composing || changed)) {
         const { selectionStart, selectionEnd, selectionDirection } = input;
         input.value = block.source;
         input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
       }
-      const selected = block.language || 'plaintext';
-      if (language.value !== selected) {
-        extra?.remove();
-        extra = codeLanguages.includes(selected) ? undefined : new Option(selected, selected);
-        if (extra) language.add(extra, 0);
-        language.value = selected;
-      }
+      if (options.hidden || languageChanged) closeLanguages();
       highlight();
     };
-    sync(block);
     const allowed = () => !view.state.readOnly && this.canEdit() && panel.isConnected;
+    const closeLanguages = () => {
+      options.hidden = true;
+      language.setAttribute('aria-expanded', 'false');
+      language.removeAttribute('aria-activedescendant');
+      language.value = languageLabel(selectedLanguage());
+    };
+    const chooseLanguage = (selected: string) => {
+      closeLanguages();
+      if (!allowed() || selected === selectedLanguage()) return;
+      const from = block.start + block.label;
+      view.dispatch({ changes: { from, to: from + block.language.length, insert: selected },
+        annotations: isolateHistory.of('full'), userEvent: 'input.code.language' });
+    };
+    const activateOption = (index: number) => {
+      options.children[activeOption]?.classList.remove('is-active');
+      activeOption = index;
+      const option = options.children[index];
+      if (option) {
+        option.classList.add('is-active');
+        language.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView({ block: 'nearest' });
+      } else {
+        language.removeAttribute('aria-activedescendant');
+      }
+    };
+    const showLanguages = (query = '') => {
+      if (!allowed()) return;
+      query = query.trim().toLowerCase();
+      const selected = selectedLanguage();
+      const matches = codeLanguages.filter(({ name, aliases }) => name !== 'plaintext'
+        && (name.includes(query) || aliases.some((alias) => alias.includes(query))));
+      const names = ['plaintext', ...matches.map(({ name }) => name)];
+      if (selected !== 'plaintext' && !codeLanguages.some(({ name }) => name === selected) && selected.toLowerCase().includes(query)) {
+        names.splice(1, 0, selected);
+      }
+      options.replaceChildren(...names.map((name, index) => {
+        const option = doc.createElement('div');
+        option.id = `${options.id}-${index}`;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', String(name === selected));
+        option.textContent = languageLabel(name);
+        option.onmousedown = (event) => event.preventDefault();
+        option.onclick = () => chooseLanguage(name);
+        return option;
+      }));
+      options.hidden = false;
+      language.setAttribute('aria-expanded', 'true');
+      options.scrollTop = 0;
+      const bounds = language.getBoundingClientRect();
+      const viewport = view.scrollDOM.getBoundingClientRect();
+      const above = bounds.top - Math.max(0, viewport.top);
+      const below = Math.min(doc.documentElement.clientHeight, viewport.bottom) - bounds.bottom;
+      const openAbove = below < 240 && above > below;
+      options.classList.toggle('opens-above', openAbove);
+      options.style.maxHeight = `${Math.max(40, Math.min(240, (openAbove ? above : below) - 4))}px`;
+      const exact = names.findIndex((name) => name.toLowerCase() === query);
+      const alias = matches.find(({ aliases }) => aliases.includes(query));
+      let initial = exact;
+      if (initial < 0 && alias) initial = names.indexOf(alias.name);
+      if (initial < 0 && query && plainText.toLowerCase().includes(query)) initial = 0;
+      if (initial < 0 && query && names.length > 1) initial = 1;
+      activateOption(initial);
+    };
+    const openLanguages = () => {
+      if (!options.hidden) return;
+      showLanguages();
+      language.select();
+    };
+    language.onfocus = openLanguages;
+    language.onclick = openLanguages;
+    language.onblur = closeLanguages;
+    language.oninput = () => {
+      if (allowed()) showLanguages(language.value);
+      else closeLanguages();
+    };
+    language.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        openLanguages();
+        const count = options.children.length;
+        const next = event.key === 'ArrowDown' ? activeOption + 1 : activeOption < 0 ? count - 1 : activeOption - 1;
+        activateOption(Math.max(0, Math.min(count - 1, next)));
+      } else if (!options.hidden && (event.key === 'Enter' || event.key === 'Escape')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Enter' && activeOption >= 0) (options.children[activeOption] as HTMLElement).click();
+        else closeLanguages();
+      }
+    };
+    sync(block);
     const save = () => {
       if (allowed() && block.source !== input.value) {
         view.dispatch({ changes: codeChange(block, input.value), userEvent: 'input.code' });
@@ -133,15 +239,6 @@ class LiveCodeBlock extends WidgetType {
     input.addEventListener('compositionstart', () => { composing = true; });
     input.addEventListener('compositionend', () => { composing = false; save(); });
     input.oninput = () => { if (composing) highlight(); else save(); };
-    language.onchange = () => {
-      const selected = language.value;
-      if (allowed() && selected !== block.language) {
-        const from = block.start + block.label;
-        view.dispatch({ changes: { from, to: from + block.language.length, insert: selected },
-          annotations: isolateHistory.of('full'), userEvent: 'input.code.language' });
-      }
-      if (panel.isConnected) sync(block);
-    };
     copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(block.source);
@@ -155,7 +252,7 @@ class LiveCodeBlock extends WidgetType {
       if (allowed()) (inputType === 'historyUndo' ? undo : redo)(view);
     };
     panel.onkeydown = (event) => {
-      if (event.isComposing || !allowed()) return;
+      if (event.isComposing || !allowed() || (event.target === language && !options.hidden)) return;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
         event.preventDefault();

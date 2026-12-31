@@ -24,7 +24,10 @@ import { isOrderedListDirective, orderedListDirectiveMarker } from './ordered-li
 import type { OrderedListMarker } from './ordered-list-style';
 import { imageAlignmentAt, type ImageAlignment } from './image-alignment';
 
-export const codeLanguages = hljs.listLanguages().sort();
+export const codeLanguages = hljs.listLanguages().sort().map((name) => ({
+  name,
+  aliases: hljs.getLanguage(name)?.aliases ?? [],
+}));
 
 export function highlightCode(text: string, label?: string) {
   const language = label?.toLowerCase();
