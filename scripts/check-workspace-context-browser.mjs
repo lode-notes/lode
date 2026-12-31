@@ -2421,9 +2421,13 @@ test('the last project reopens after reloading without a folder picker', { timeo
   await openProject.click();
   await picker.getByRole('button', { name: 'Open folder…' }).click();
   await home.waitFor();
-
+  await page.locator('[data-tree-path="Notes"]').getByText('Notes', { exact: true }).click();
+  await page.locator('[data-tree-path="Notes/First.md"]').click();
+  const first = page.getByRole('tab', { name: 'First', exact: true, selected: true });
+  await first.waitFor();
   await page.reload();
-  await home.waitFor();
+  await first.waitFor();
+  await page.getByRole('tab', { name: '00 Home', exact: true, selected: false }).waitFor();
   await picker.waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => window.watchFixture.restoredProjects), ['C:/Projects/Native watch']);
   assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), []);

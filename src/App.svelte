@@ -176,7 +176,7 @@
   import type { CommandShortcut, KeyboardSettings } from './lib/keyboard';
   import { closeTab, closeTabs, cycleTab, notePane, openTab, openTabInPanes, openTabLimit, pinTab, pruneTabs, reorderTab, replaceActiveTab, retargetTabList, retargetTabs, stepTab, toggleRecentTab, transferTab } from './lib/note-tabs';
   import type { NotePane, NoteTab } from './lib/note-tabs';
-  import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
+  import { loadSavedWorkspaces, readProjectTabs, rememberProjectTabs, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
   import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, namePastedImagesKey, pasteOptionsStorageKey, previewTablePastesKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
@@ -4777,6 +4777,14 @@
     wakeMobileSync();
   }
 
+  // Only persist panes once they belong to the newly opened project.
+  let tabSessionVault = $state.raw<DesktopVault>();
+  $effect(() => {
+    if (tabSessionVault && tabSessionVault === model.vault) {
+      rememberProjectTabs(tabSessionVault.root, panes, focusedPane, trustedLayout);
+    }
+  });
+
   async function switchVault(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string | DesktopVault, preferredNote?: string): Promise<void> {
     if (recordingPhase) {
       notify('Finish the audio recording before switching projects.');
@@ -4817,6 +4825,18 @@
       revealFolder = { path: '' };
       if (model.vault) recentVaults = rememberVault(recentVaults, model.vault.root);
       paneUI.forEach((ui) => ui.reset());
+      if (model.vault && !detachedToken && !secondaryWorkspace) {
+        const vault = model.vault;
+        const session = !requested && readProjectTabs(vault.root);
+        if (session) {
+          const files = new Set(model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path));
+          const restored = restoreWorkspace(session, files);
+          if (!restored.missing || restored.panes.some((pane) => pane.tabs.length)) {
+            await changePanes(restored.panes, session.focused, session.paneTree ?? null);
+          }
+        }
+        tabSessionVault = vault;
+      }
       lastGrant = null;
       if (currentModal === 'recent-vaults') closeModal();
     } else if ((currentModal === 'recent-vaults' || currentModal === 'capture') && model.error) {

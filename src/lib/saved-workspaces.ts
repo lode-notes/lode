@@ -17,6 +17,25 @@ export interface SavedWorkspace {
 }
 
 export const workspacesStorageKey = 'lode.workspaces.v1';
+const sessionPrefix = 'lode.project-tabs.v1:';
+
+export function readProjectTabs(root: string) {
+  try {
+    const session = workspaceFromStorage(JSON.parse(localStorage.getItem(sessionPrefix + root) ?? 'null'));
+    return session?.vault === root ? session : undefined;
+  } catch { return undefined; }
+}
+
+export function rememberProjectTabs(root: string, panes: NotePane[], focused: number, paneTree?: PluginWorkspaceTree) {
+  try {
+    localStorage.setItem(sessionPrefix + root, JSON.stringify({
+      name: 'session', vault: root, focused, paneTree,
+      panes: panes.map(({ tabs, active, view, sidebars }) => ({
+        tabs: tabs.map(({ path, pinned }) => ({ path, pinned })), active, view, sidebars,
+      })),
+    }));
+  } catch { /* Storage may be unavailable or full. */ }
+}
 
 function workspaceFromStorage(value: unknown): SavedWorkspace | undefined {
   if (!value || typeof value !== 'object') return;
