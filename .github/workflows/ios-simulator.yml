@@ -9,9 +9,9 @@ on:
         description: Existing release tag to build with this workflow
         type: string
       runner:
-        description: Apple silicon runner image
+        description: macOS runner image
         type: choice
-        options: [macos-15, macos-26]
+        options: [macos-15, macos-26, macos-15-intel]
         default: macos-15
       publish:
         description: Attach the verified ZIP to an existing published release
@@ -69,8 +69,43 @@ jobs:
           save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - run: npm ci
       - name: Build for the iOS simulator
+        if: runner.arch == 'ARM64'
         run: |
           npm run build:ios -- --debug --target aarch64-sim --ci --no-sign
+      - name: Cross-build the Apple silicon simulator app
+        if: runner.arch == 'X64'
+        env:
+          TAURI_ENV_PLATFORM: ios
+          TAURI_ENV_ARCH: aarch64
+        run: |
+          node scripts/mobile.mjs ios init
+          npm run build
+          export SDKROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET="$(node -p 'require("./src-tauri/tauri.ios.conf.json").bundle.iOS.minimumSystemVersion')"
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --lib \
+            --target aarch64-apple-ios-sim --features tauri/custom-protocol
+
+          # Tauri's generated Xcode phase builds Rust for the host simulator
+          # architecture. Supply the cross-compiled library to Xcode instead.
+          project="$PWD/src-tauri/gen/apple"
+          python3 - "$project/project.yml" <<'PY'
+          import pathlib, re, sys
+
+          path = pathlib.Path(sys.argv[1])
+          spec = path.read_text()
+          spec, count = re.subn(r"(?ms)^    preBuildScripts:\n.*?(?=^ {0,4}\S|\Z)", "", spec)
+          if count != 1 or "Build Rust Code" in spec:
+              raise SystemExit("Unexpected Tauri-generated Rust build phase")
+          path.write_text(spec)
+          PY
+          mkdir -p "$project/Externals/arm64/debug"
+          cp src-tauri/target/aarch64-apple-ios-sim/debug/liblode_lib.a "$project/Externals/arm64/debug/libapp.a"
+          (cd "$project" && xcodegen generate)
+          /usr/libexec/PlistBuddy -c "Merge $PWD/src-tauri/Info.ios.plist" "$project/lode_iOS/Info.plist"
+          xcodebuild -project "$project/lode.xcodeproj" -scheme lode_iOS -configuration debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            "CONFIGURATION_BUILD_DIR=$project/build/arm64-sim" build
       - name: Archive simulator build
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -83,6 +118,10 @@ jobs:
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
           lipo "$app/$binary" -verify_arch arm64
           xcrun vtool -show-build "$app/$binary" | grep -q IOSSIMULATOR
+          extension="$app/PlugIns/CaptureShare.appex"
+          extension_binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$extension/Info.plist")
+          lipo "$extension/$extension_binary" -verify_arch arm64
+          xcrun vtool -show-build "$extension/$extension_binary" | grep -q IOSSIMULATOR
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/Lode-iOS-simulator.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

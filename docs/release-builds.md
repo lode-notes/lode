@@ -2,7 +2,7 @@
 
 Follow the [version-bump policy](building-and-publishing.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
 
-Before publishing a Sync-enabled candidate on GitHub, the website, or a store, complete the [Windows and physical Android Sync release check](lode-sync-release-check.md) for its exact commit. Keep the release as a draft until both the automated and device checks pass.
+Use the automated build and package checks for GitHub, website, and store releases on every platform. The [Windows and Android Sync smoke checklist](lode-sync-release-check.md) and other manual checks are optional troubleshooting tools.
 
 Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [platform prerequisites and desktop checks](platform-compatibility.md) and [mobile prerequisites and device checklist](mobile.md#build-and-install).
 
@@ -17,13 +17,13 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 
 In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm commands that pass flags. Hosted sign-in requires the build-time `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY`. See [Sync client builds](lode-sync.md#build-and-test-the-client).
 
-Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Android APK to the matching GitHub Release with SHA-256 checksums. Use the desktop updater workflow below to stage signed Windows and Linux updates and optional macOS updates on the draft. Update the website and the install guide to point to those assets and the available mobile distribution links.
+Before publishing, verify package versions, architectures, and required signatures. Attach the Android APK to the matching GitHub Release with SHA-256 checksums. Use the desktop updater workflow below to stage signed Windows and Linux updates and optional macOS updates on the draft. Update the website and the install guide to point to those assets and the available mobile distribution links.
 
 Write release highlights and any upgrade instructions in the release description. After the Linux, Nix, and desktop updater jobs finish, the workflow adds a download table with platform logos, architecture labels, installation guidance, and direct links to the assets on that release. For an older release or a manual upload after the table was generated, open **Actions → Release download guide → Run workflow** and enter the published tag. The workflow replaces its existing table and preserves the surrounding release notes.
 
-### Project Git desktop smoke check
+### Optional Project Git desktop smoke check
 
-For a release that changes Project Git, install the candidate app and plugin together. On Windows, macOS, and Linux, use disposable HTTPS and SSH repositories to check branch discovery, clone, first publish, and opening a recovery copy. Use a test repository and normal Git credentials. The targeted native smoke test lists branches and clones the default branch. Set `LODE_TEST_GIT_CLONE_REMOTE` to the read-access test repository URL and run this command once per transport.
+To investigate a Project Git change, install the candidate app and plugin together. On Windows, macOS, and Linux, use disposable HTTPS and SSH repositories to check branch discovery, clone, first publish, and opening a recovery copy. Use a test repository and normal Git credentials. The targeted native smoke test lists branches and clones the default branch. Set `LODE_TEST_GIT_CLONE_REMOTE` to the read-access test repository URL and run this command once per transport.
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml git_clone_live_remote -- --ignored
@@ -37,7 +37,7 @@ GitHub Actions signs the update bundles with Lode's Tauri updater key and genera
 2. Set the repository variable `LODE_UPDATER_PUBLIC_KEY` to the contents of the `.pub` file. Set the Actions secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key file and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password.
 3. Push the stable version tag from the default branch and save a GitHub release as a draft for that existing tag. Leave the desktop updater assets off the draft.
 4. In [Linux and Android packages](../.github/workflows/platform-packages.yml), run the workflow on the default branch with `draft_tag` set to the release tag. It builds the Windows x64 NSIS installer and portable executable and, for the standalone Flatpak channel, stages AppImage, Debian, RPM, and Flatpak packages for both Linux architectures from one build per architecture. Select `include_macos` for a universal macOS build, `include_android` for the signed GitHub APK, and `include_ios_simulator` for the Apple silicon simulator ZIP.
-5. Wait for the selected package jobs and **Verify and attach the desktop packages and update manifest** to succeed. Verify the draft assets and complete the device checks before publishing. The release event skips the Linux build when both full Linux checksum files and `latest.json` are attached. Repositories configured with the signed Flatpak feed still publish that feed on the release event and reuse the staged AppImages. If attachment fails partway through, rerun the failed job to reuse the same build artifacts.
+5. Wait for the selected package jobs and **Verify and attach the desktop packages and update manifest** to succeed. Verify the draft assets and publish. The release event skips the Linux build when both full Linux checksum files and `latest.json` are attached. Repositories configured with the signed Flatpak feed still publish that feed on the release event and reuse the staged AppImages. If attachment fails partway through, rerun the failed job to reuse the same build artifacts.
 
 The updater reads `releases/latest/download/latest.json`. Existing users need to install the first updater-enabled release once. Keep an AppImage in a writable directory and install the macOS app into Applications. Test updating from an earlier updater-enabled build. Verify that **Download and update** saves open work and restarts into the new version, automatic updates install on quit, and vaults and preferences survive. On Windows, verify that both paths reuse the existing install directory.
 
@@ -65,7 +65,7 @@ The [macOS release workflow](https://github.com/lode-notes/lode/actions/workflow
 3. Push `main` and the release tag. Open **Run workflow** in the [macOS release workflow](https://github.com/lode-notes/lode/actions/workflows/macos-release.yml), select `main`, and enter the tag, such as `v1.4.2`. For a build-only run, leave **Publish** unchecked and download `lode-macos-universal` when the run passes.
 4. For a macOS-only release, check **Publish** when running the workflow. It uploads the verified DMG and `SHA256SUMS-macos.txt` to the matching release. A new release is created without marking it as GitHub’s latest release. For an existing draft, review the attached files and finish publishing the draft yourself. A release created using the workflow token leaves the Linux and Microsoft Store release workflows idle. [GitHub Actions token behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
 
-Before sharing the download, test opening the app from a browser-downloaded disk image on a Mac with a fresh profile. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+For optional troubleshooting, open the app from a browser-downloaded disk image on a Mac with a fresh profile. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 
 ## Linux packages
 

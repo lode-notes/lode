@@ -17,15 +17,15 @@ Read this guide when preparing builds, investigating packaging failures, or publ
 3. Push the candidate to `main` once. Windows, Linux, Android, and macOS preview jobs run there. Read their results before creating the release tag. Documentation-only pushes skip those package jobs.
 4. Tag the final candidate once and create its draft release.
 5. Dispatch **Linux and Android packages** once with `draft_tag`. Select `include_macos`, `include_android`, and `include_ios_simulator` for the packages you can ship. Windows and both Linux architectures build in parallel with the selected Apple and Android jobs. See the [signed update procedure](release-builds.md#signed-desktop-updates).
-6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Publish the draft after the required checks pass and its packages and signatures are attached. The release event prepares the Nix package, runs the configured Windows distribution jobs, and refreshes the download guide. For recovery, run **Nix release package** separately once both AppImages are public, then refresh the guide.
+6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Publish the draft after the automated package checks pass and its packages and signatures are attached. Manual device tests and tests against live services are optional on every platform. The release event prepares the Nix package, runs the configured Windows distribution jobs, and refreshes the download guide. For recovery, run **Nix release package** separately once both AppImages are public, then refresh the guide.
 
-The iOS simulator workflow uses an Apple silicon runner. Its manual dispatch accepts an existing tag so a simulator retry can use updated workflow steps while building the original tagged source. Select `publish` on the default branch to attach the verified ZIP and refresh the guide for an already-published release. If the default runner stays queued, dispatch on the other Apple silicon runner image and keep the first successful build for that tag.
+The iOS simulator workflow accepts an existing tag so a retry can use updated workflow steps while building the original tagged source. Select `publish` on the default branch to attach the verified ZIP and refresh the guide for an already-published release. Use the Intel runner to cross-build the Apple silicon simulator app when native runners are at capacity.
 
 Keep the release tag fixed while its jobs run. A source correction requires a new candidate and fresh artifacts for the affected platforms. Record the commit and workflow run IDs so results from different candidates stay identifiable. Keep build caches through release verification and remove rebuildable local outputs after publication.
 
 ## iOS simulator signing
 
-The simulator build passes Tauri's `--no-sign` option and verifies the ARM64 simulator executable and embedded share extension. Physical-device and App Store builds use the [iPhone distribution procedure](release-builds.md).
+Both simulator build paths skip signing and verify that the app and its embedded share extension contain ARM64 simulator executables. Physical-device and App Store builds use the [iPhone distribution procedure](release-builds.md).
 
 ## Failed release attempts
 
