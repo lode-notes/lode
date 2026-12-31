@@ -312,6 +312,8 @@
   const audioRecordingAvailable = desktopWindow || (mobileApp && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
   const detachedToken = windowTransferToken(location.hash, 'detached');
   const projectToken = windowTransferToken(location.hash, 'project');
+  const newWorkspace = desktopWindow && getCurrentWindow().label.startsWith('project-new-');
+  const secondaryWorkspace = !!projectToken || newWorkspace;
   const showSync = desktop && (!desktopWindow || !getCurrentWindow().label.startsWith('note-'));
   const windowsDesktop = desktop && /Win/.test(navigator.platform);
   let customWindowFrame = $state(false);
@@ -880,7 +882,7 @@
   let openingCaptureWindow = $state(false);
   let captureWindowListener: Promise<() => void> | undefined;
   let mobileStartupPending = $state(mobileApp);
-  let desktopStartupPending = $state(desktopWindow && !projectToken && !detachedToken && untrack(() => recentVaults.length > 0));
+  let desktopStartupPending = $state(desktopWindow && !secondaryWorkspace && !detachedToken && untrack(() => recentVaults.length > 0));
   let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
   const rememberedOcr = desktop ? loadPdfOcr() : undefined;
@@ -2695,7 +2697,7 @@
     const firstLaunch = !recentVaults.length;
     const hasCaptureAtStartup = () => captureRequests.length || mobileApp && mobileCaptureDrafts.length;
     const offerTour = () => {
-      if (transferToken || disposed || hasCaptureAtStartup() || !firstLaunch) return;
+      if (transferToken || newWorkspace || disposed || hasCaptureAtStartup() || !firstLaunch) return;
       try { if (localStorage.getItem(guidedTourKey) || hasSavedSampleNotes()) return; }
       catch { /* The tour can still be dismissed for this session. */ }
       openGuidedTour();
@@ -2739,7 +2741,7 @@
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
-    const checkPluginUpdates = () => { if (pluginsReady && !networkSettings.offline && !document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
+    const checkPluginUpdates = () => { if (pluginsReady && !networkSettings.offline && !document.hidden && !detachedToken && !secondaryWorkspace) void community.checkUpdates(); };
     const pluginUpdates = setInterval(checkPluginUpdates, 60_000);
     // Give the workspace a rendering opportunity before starting optional plugin work.
     const afterPaint = () => new Promise<void>((resolve) => {
@@ -2776,7 +2778,7 @@
             const external = pluginGlobalUrl(request.url);
             if (external) routeExternalPlugin(external);
           }
-          else if (!model.vault && !model.busy && !currentModal && !transferToken) {
+          else if (!model.vault && !model.busy && !currentModal && !secondaryWorkspace) {
             await afterPaint();
             if (disposed) return;
             await community.initialize();
@@ -2792,10 +2794,10 @@
       pluginLaunchStartup = getCurrentWindow().listen('plugin-launch-requested', () => { void readPluginLaunches().catch(reportLaunchError); }).then(async (stop) => {
         if (disposed) { stop(); return; }
         unlistenPluginLaunches = stop;
-        if (!projectToken) await readPluginLaunches();
+        if (!secondaryWorkspace) await readPluginLaunches();
       }).catch(reportLaunchError);
     }
-    if (desktopWindow && !detachedToken && !projectToken) {
+    if (desktopWindow && !detachedToken && !secondaryWorkspace) {
       const route = (urls: string[] | null) => {
         if (!disposed) for (const url of urls ?? []) void trustedPlugins.dispatchProtocol(url, true);
       };
@@ -2844,14 +2846,14 @@
         : getCurrentWindow().listen('quick-capture-requested', checkCaptureRequest)).then(async (stop) => {
         if (disposed) stop();
         else unlistenCapture = stop;
-        if (!disposed && !projectToken) {
+        if (!disposed && !secondaryWorkspace) {
           await checkCaptureRequest();
           if (receivesSharedCaptures) await checkSharedCaptures();
         }
       }).catch((error) => { if (!disposed) uiError = message(error); })
       : undefined;
     if (desktopWindow) {
-      if (!transferToken && captureReady) startup = captureReady.then(async () => {
+      if (!secondaryWorkspace && !detachedToken && captureReady) startup = captureReady.then(async () => {
         await pluginLaunchStartup;
         if (!await looseFileViewer?.openedAtStartup()) await openStartupProject();
       }).finally(() => { desktopStartupPending = false; });
@@ -4510,10 +4512,15 @@
       await launchProjectWindow(vault.root);
       if (currentModal === 'recent-vaults') closeModal();
     } catch (error) {
-      const issue = `Could not open a new project window. ${message(error)}`;
+      const issue = `${t('Could not open a new project window.')} ${message(error)}`;
       if (currentModal === 'recent-vaults') modalError = issue;
       else uiError = issue;
     } finally { model.busy = model.managingFiles = false; }
+  }
+
+  async function openNewWorkspace() {
+    try { await invoke('open_project_window'); }
+    catch (error) { uiError = `${t('Could not open a new project window.')} ${message(error)}`; }
   }
 
   async function cloneGitProject(remote: string, name: string, branch: string, source?: string) {
@@ -8947,6 +8954,8 @@
         run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
       { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
+      { id: 'new-window', title: t('New window'), detail: t('Project'), icon: FolderOpen, run: openNewWorkspace,
+        unavailable: desktopOnly, keywords: 'open another project workspace instance' },
       { id: 'open-loose-file', title: t('Open file'), detail: t('Outside the project'), icon: FileText,
         unavailable: !desktop ? t('Available in the installed app.') : detachedToken ? t('Available in a project or main window.') : busy,
         run: () => looseFileViewer?.pick(), keywords: 'loose external README markdown txt image standalone' },

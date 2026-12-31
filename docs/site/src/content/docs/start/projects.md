@@ -15,7 +15,9 @@ In Lode Desktop, choose **Open project** on the left. Select a recent project to
 
 If your notes are in another app, see [Move notes into Lode](../import-export/migrate-notes.md) for export and conversion steps.
 
-Choose **Open in new window…** to select another folder while you keep working in your current project. Recent and favorite projects also have an **Open in new window** button beside their names.
+Choose **Open in new window…** to select a folder while you keep working in your current project. To open the same folder again, use **Open current project in new window** beside the current project. Recent and favorite projects also have an **Open in new window** button beside their names.
+
+Run **New window** from the command palette to open a fresh project picker. Starting the Lode executable again while it is already running also opens a fresh picker. Each window has its own tabs and panes. Windows with the same project share the files on disk, so conflicting edits to the same note use Lode’s normal save-conflict handling.
 
 Use the **…** button beside a recent or favorite project to **Show in file manager**, **Copy path**, or **Forget project**. Forgetting removes the entry from Recent projects and Favorites without closing the project or deleting its files.
 

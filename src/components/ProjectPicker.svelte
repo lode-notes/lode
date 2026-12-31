@@ -272,6 +272,10 @@
       <div class="current-project">
         <CircleCheck size={16} />
         <div><small>{t('Current project')}</small><strong>{current.name}</strong>{@render gitBranch(current.root)}<small class="item-path" title={current.root}>{current.root}</small></div>
+        {#if onnewwindow && !current.synced}
+          <button type="button" class="icon-button" disabled={pending} aria-label={t('Open current project in new window')}
+            title={t('Open current project in new window')} onclick={() => onnewwindow?.(current.root)}><ExternalLink size={15} /></button>
+        {/if}
       </div>
     {/if}
     {#if openProjects.some(({ label }) => label !== windowLabel) && onfocusproject}
@@ -545,6 +549,7 @@
     color: var(--accent);
   }
   .current-project div, .recent-project span { display: grid; min-width: 0; gap: 2px; }
+  .current-project div { flex: 1; }
   .current-project strong, .recent-project strong { overflow: hidden; color: var(--text); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
   .current-project small, .recent-project small { color: var(--muted); font-size: .82rem; }
   .item-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -54,37 +54,31 @@ mod tray;
 #[cfg(desktop)]
 #[tauri::command]
 async fn open_detached_note(app: tauri::AppHandle, token: String) -> Result<(), String> {
-    open_workspace_window(app, token, false)
+    open_workspace_window(app, Some(token), false)
 }
 
 #[cfg(desktop)]
 #[tauri::command]
-async fn open_project_window(app: tauri::AppHandle, token: String) -> Result<(), String> {
+async fn open_project_window(app: tauri::AppHandle, token: Option<String>) -> Result<(), String> {
     open_workspace_window(app, token, true)
 }
 
 #[cfg(desktop)]
 fn open_workspace_window(
     app: tauri::AppHandle,
-    token: String,
+    token: Option<String>,
     project: bool,
 ) -> Result<(), String> {
-    if token.len() != 36
-        || !token.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
-    {
+    if token.as_deref().is_some_and(|token| {
+        uuid::Uuid::parse_str(token).map_or(true, |id| !id.to_string().eq_ignore_ascii_case(token))
+    }) {
         return Err("Invalid window transfer token.".into());
     }
     let (fragment, label, title, width, height, min_width, min_height) = if project {
         (
             "project",
             "project",
-            "Opening project — Lode",
+            "Lode",
             1320.0,
             880.0,
             760.0,
@@ -101,8 +95,12 @@ fn open_workspace_window(
             420.0,
         )
     };
-    let url = tauri::WebviewUrl::App(format!("index.html#{fragment}={token}").into());
-    let builder = tauri::WebviewWindowBuilder::new(&app, format!("{label}-{token}"), url)
+    let (label, path) = match token {
+        Some(token) => (format!("{label}-{token}"), format!("index.html#{fragment}={token}")),
+        None => (format!("project-new-{}", uuid::Uuid::new_v4()), "index.html".into()),
+    };
+    let url = tauri::WebviewUrl::App(path.into());
+    let builder = tauri::WebviewWindowBuilder::new(&app, label, url)
         .title(title)
         .inner_size(width, height)
         .min_inner_size(min_width, min_height);

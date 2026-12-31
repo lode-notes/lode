@@ -1735,7 +1735,7 @@ test('cross-project wiki links open the requested note in a separate project win
   await page.reload();
   const openFolder = async () => {
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
-    await page.getByRole('button', { name: 'Open folder…' }).click();
+    await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
   };
   const sourceTab = page.getByRole('tab', { name: 'Plan', exact: true, selected: true });
   await openFolder();
@@ -2533,7 +2533,7 @@ test('recent project actions show and copy the folder and forget it without clos
   await picker.getByText('No recent projects yet.').waitFor();
 }, installWatchFixture));
 
-test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 90000 }, () => withApp(async (page) => {
+test('desktop opens the same or a different project in another window with Sync sign-in', { timeout: 90000 }, () => withApp(async (page) => {
   await page.context().addInitScript(() => {
     const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };
     const hash = location.hash.slice(1).split('=');
@@ -2598,6 +2598,15 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await picker.getByRole('button', { name: 'Add Studio to favorites', exact: true }).click();
   await picker.getByRole('list', { name: 'Favorites' }).getByText('Studio', { exact: true }).waitFor();
 
+  const duplicatePopup = page.waitForEvent('popup');
+  await picker.getByRole('button', { name: 'Open current project in new window', exact: true }).click();
+  const duplicate = await duplicatePopup;
+  await duplicate.getByRole('tab', { name: 'Manuscript', exact: true, selected: true }).waitFor();
+  await picker.waitFor({ state: 'hidden' });
+  await duplicate.close();
+  await firstNote.waitFor();
+
+  await openPicker();
   await page.evaluate(() => window.chooseFolder('/Projects/Fieldnotes'));
   const popup = page.waitForEvent('popup');
   await picker.getByRole('button', { name: 'Open in new window…' }).click();

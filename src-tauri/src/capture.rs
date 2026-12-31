@@ -280,6 +280,15 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
     use tauri::{Emitter, Manager};
 
     let launch_args = args.get(1..).unwrap_or_default();
+    if launch_args.is_empty() || launch_args == ["--portable"] {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(error) = crate::open_workspace_window(app, None, true) {
+                eprintln!("Could not open a new project window: {error}");
+            }
+        });
+        return;
+    }
     if let Some(path) = crate::loose_file::launch_path(launch_args, std::path::Path::new(&cwd)) {
         crate::loose_file::forward_launch(app, path);
         return;
