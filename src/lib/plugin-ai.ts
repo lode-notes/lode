@@ -44,6 +44,7 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
     });
   }
   return {
+    t,
     async key(provider: Provider, endpoint: Endpoint, action: 'status' | 'save' | 'remove', key?: string) {
       check();
       const saved = await invoke<boolean>('community_ai_key', { ...identity, provider, endpoint, action, key: key ?? null });

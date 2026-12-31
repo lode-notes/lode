@@ -776,6 +776,10 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('group', { name: 'Suggested actions' }).getByRole('button', { name: 'Rewrite for clarity' }).click();
         const starterDraft = await question.inputValue();
         assert.match(starterDraft, /Rewrite the attached text/);
+        await dialog.getByRole('button', { name: 'Choose a model', exact: true }).click();
+        await dialog.getByRole('button', { name: 'local-model:latest', exact: true }).waitFor();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        assert.equal(await question.inputValue(), starterDraft);
         await dialog.getByText('Connect AI', { exact: true }).click();
         const model = dialog.getByRole('textbox', { name: 'Model ID', exact: true });
         const available = dialog.getByLabel('Available models');
@@ -808,10 +812,20 @@ for (const mobile of [false, true]) {
         await dialog.getByText('Answer 1', { exact: true }).waitFor();
         assert.equal(await dialog.getByLabel('AI service').isDisabled(), true);
         await dialog.getByRole('textbox', { name: 'Follow-up question' }).fill('Make it shorter.');
+        await dialog.getByRole('button', { name: 'Model: test-model:latest', exact: true }).click();
+        const modelSearch = dialog.getByRole('searchbox', { name: 'Search models' });
+        await modelSearch.fill('unmatched');
+        await dialog.getByRole('status').filter({ hasText: 'No matching models.' }).waitFor();
+        await modelSearch.fill('NEW-MODEL');
+        await dialog.getByRole('button', { name: 'new-model:latest', exact: true }).waitFor();
+        await modelSearch.press('Enter');
+        await dialog.getByRole('button', { name: 'Model: new-model:latest', exact: true }).waitFor();
+        assert.equal(await dialog.getByRole('textbox', { name: 'Follow-up question' }).inputValue(), 'Make it shorter.');
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 2', { exact: true }).waitFor();
         const [firstQuestion, followUp] = await page.evaluate(() => window.fixture.questions);
         assert.equal(firstQuestion.model, 'test-model:latest');
+        assert.equal(followUp.model, 'new-model:latest');
         assert.deepEqual(followUp.history, [{ question: 'Improve this label.', answer: 'Answer 1' }]);
         assert.deepEqual(followUp.sources, [{ label: null, markdown: '@review-' }]);
         const followUpQuestion = dialog.getByRole('textbox', { name: 'Follow-up question' });
@@ -849,7 +863,7 @@ for (const mobile of [false, true]) {
 
         await launch.click();
         await dialog.getByText(/^Connection settings/).click();
-        assert.equal(await model.inputValue(), 'test-model:latest');
+        assert.equal(await model.inputValue(), 'new-model:latest');
         await question.fill('Summarize this.\n@Tod');
         await dialog.getByRole('group', { name: 'Choose notes as context' }).getByRole('button', { name: 'Today.md' }).click();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selected-notes');
