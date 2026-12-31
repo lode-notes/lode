@@ -1524,6 +1524,8 @@ test('Ctrl+O, the plus button, and the tab menu open the same file picker with o
     }
 
     await opens[0]();
+    await scope.getByRole('button', { name: 'Search by meaning' }).click();
+    await dialog.getByText('Search by meaning requires Lode AI. Download it from Official plugins in Lode Desktop.', { exact: true }).waitFor();
     await search.fill('Paste to Markdown');
     await scope.getByRole('button', { name: 'Attachments' }).click();
     await dialog.getByText('No matches.', { exact: true }).waitFor();

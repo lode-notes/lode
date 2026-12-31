@@ -1108,6 +1108,15 @@
   }
   let pluginsReady = $state(false);
   const activeCommunity = $derived(!pluginsReady || model.vault?.synced ? [] : community.forProject(vaultKey));
+  const paletteMeaningUnavailable = $derived.by(() => {
+    if (!desktopWindow) return t('Search by meaning requires Lode AI. Download it from Official plugins in Lode Desktop.');
+    if (!community.plugins.some(hasLodeAiUi)) return t('Search by meaning requires Lode AI. Download or update it from Official plugins.');
+    if (!vaultKey || model.vault?.synced) return t('Open a local project.');
+    if (!activeCommunity.some((plugin) => hasLodeAiUi(plugin) && community.hasPermission(plugin, vaultKey, 'ai:ask'))) {
+      return t('Enable Lode AI and allow AI access for this project in Official plugins.');
+    }
+    return '';
+  });
   const projectGitPlugin = $derived(community.plugins.find((plugin) => plugin.official && plugin.manifest.id === projectGitId));
   function projectGitBadgesAllowed(root: string) {
     const plugin = projectGitPlugin;
@@ -11308,6 +11317,8 @@
       {destinationReason} actionsFor={paletteResultActions} bulkActions={paletteBulkActions} previewFor={previewPaletteFile} {feedback}
       fileSearch={{ client: searchClient, documents: () => model.searchCorpus, excludedFolders: treePreferences.hidden,
         indexing: model.indexing || model.searchAttachmentsPending }}
+      meaningSearch={{ project: vaultKey, unavailable: paletteMeaningUnavailable,
+        openPlugins: desktopWindow ? () => void showModal('plugins') : undefined }}
       projectSearch={desktopWindow ? { windows: windowsDesktop, open: openProjectSearchHit,
         draftFor: (root, path) => model.vault?.root === root ? model.documents.get(path)?.draft : undefined } : undefined}
       {recentEditStatus} onscope={(scope) => shownPaletteScope = scope} onchoose={runPaletteEntry} onclose={closeModal} />

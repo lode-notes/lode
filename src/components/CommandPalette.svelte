@@ -15,7 +15,7 @@
   import type { ContextAction } from '../lib/context-menu';
   import { fileName, isMarkdown } from '../lib/paths';
   import type { ProjectSearchFolders, ProjectSearchHit } from '../lib/all-projects-search';
-  import type { VaultSearchClient } from '../lib/search-client';
+  import { fuseSearchPaths, type SearchPage, type VaultSearchClient } from '../lib/search-client';
   import { quoteSearchTerm } from '../lib/search-query';
   import type { SearchDocument, VaultSearchResult } from '../lib/vault-search';
   import PalettePreview from './PalettePreview.svelte';
@@ -24,7 +24,7 @@
   let { initialScope, initialQuery, commands, headings, projectHeadings, projectIndexing, linkedNotesStatus, activePath, symbolsFor,
     bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
     pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose,
-    fileSearch, projectSearch }: {
+    fileSearch, meaningSearch, projectSearch }: {
     initialScope: PaletteScope;
     initialQuery: string;
     commands: PaletteEntry[];
@@ -57,6 +57,7 @@
     onchoose: (result: PaletteEntry, destination?: ResultDestination) => void;
     onclose: () => void;
     fileSearch: { client: VaultSearchClient; documents: () => readonly SearchDocument[]; excludedFolders: readonly string[]; indexing: boolean };
+    meaningSearch: { project: string | null; unavailable: string; openPlugins?: () => void };
     projectSearch?: { windows: boolean; draftFor: (root: string, path: string) => string | undefined;
       open: (root: string, hit: ProjectSearchHit) => Promise<void> };
   } = $props();
@@ -75,15 +76,30 @@
   const fileFilters = $derived({
     names: { label: t('File names'), accepts: undefined },
     contents: { label: t('File contents'), accepts: undefined },
+    meaning: { label: t('Search by meaning'), accepts: undefined },
     notes: { label: t('Notes'), accepts: ({ id }: PaletteEntry) => isMarkdown(id) },
     attachments: { label: t('Attachments'), accepts: ({ id }: PaletteEntry) => !isMarkdown(id) },
   });
   type FileFilter = keyof typeof fileFilters;
   const fileResultLimit = 40;
+  const recommendedEmbeddingModel = 'qwen3-embedding:0.6b';
+  const embeddingModelKey = 'lode.file-picker.embedding-model.v1';
+  function loadEmbeddingModel() {
+    try { return localStorage.getItem(embeddingModelKey)?.trim().slice(0, 120) || recommendedEmbeddingModel; }
+    catch { return recommendedEmbeddingModel; }
+  }
   let mode = $state<PaletteScope>('all');
   let fileFilter = $state<FileFilter>('names');
   let fileMatches = $state.raw<VaultSearchResult[]>([]);
   let fileSearchStatus = $state('');
+  let embeddingModel = $state(loadEmbeddingModel());
+  let modelDraft = $state(loadEmbeddingModel());
+  let modelOptionsOpen = $state(false);
+  let meaningAttempt = $state(0);
+  let meaningPage = $state.raw<SearchPage>();
+  let meaningPending = $state(false);
+  let meaningFailed = $state(false);
+  let meaningProgress = $state.raw<{ completed: number; total: number }>();
   let query = $state('');
   let index = $state(0);
   let moreResults = $state(0);
@@ -134,12 +150,13 @@
   const term = $derived((prefix ? query.slice(prefix.length)
     : !drill && (mode === 'tags' || mode === 'rename-tag') ? query.replace(/^[>#]/, '') : query).trim());
   const searchingContents = $derived(scope === 'new-tab' && fileFilter === 'contents');
+  const searchingMeaning = $derived(scope === 'new-tab' && fileFilter === 'meaning');
 
   $effect(() => {
     fileMatches = [];
     fileSearchStatus = '';
     const text = term;
-    if (!searchingContents || !text) return;
+    if ((!searchingContents && !searchingMeaning) || !text) return;
     const { client, documents, excludedFolders } = fileSearch;
     const corpus = documents();
     // Ask for enough results to fill the picker after skipping already-open tabs.
@@ -161,6 +178,50 @@
     }, 140);
     return () => { clearTimeout(timer); controller.abort(); };
   });
+
+  $effect(() => {
+    meaningAttempt;
+    meaningPage = undefined;
+    meaningPending = false;
+    meaningFailed = false;
+    meaningProgress = undefined;
+    const text = term;
+    const { project, unavailable } = meaningSearch;
+    if (!searchingMeaning || !text || !project || unavailable) return;
+    meaningPending = true;
+    if (fileSearch.indexing) return;
+    const model = embeddingModel;
+    const { client, documents, excludedFolders } = fileSearch;
+    const corpus = documents();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const page = await client.runSemantic(corpus, project, model, text, excludedFolders, signal, (completed, total) => {
+          if (!signal.aborted) meaningProgress = { completed, total };
+        });
+        if (!signal.aborted) meaningPage = page;
+      } catch {
+        if (!signal.aborted) meaningFailed = true;
+      } finally {
+        if (!signal.aborted) meaningPending = false;
+      }
+    }, 400);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+
+  function saveEmbeddingModel(event: SubmitEvent) {
+    event.preventDefault();
+    const model = modelDraft.trim();
+    if (!model) return;
+    embeddingModel = modelDraft = model;
+    modelOptionsOpen = false;
+    meaningAttempt++;
+    index = 0;
+    try { localStorage.setItem(embeddingModelKey, model); }
+    catch { /* Keep the choice for this picker session. */ }
+    input.focus();
+  }
 
   async function chooseSearchFolders(parent: boolean) {
     pickingFolders = true;
@@ -249,14 +310,22 @@
     }
     if (scope === 'new-tab') {
       const files = projectEntries['new-tab'];
-      if (searchingContents) {
+      if (searchingContents || searchingMeaning) {
+        if (!term) return [];
         const byPath = new Map(files.map((entry) => [entry.id, entry]));
-        const entries = fileMatches.flatMap(({ path, matches: [match] }) => {
+        const matches = new Map(meaningPage?.results.map((result) => [result.path, result]));
+        for (const result of fileMatches) matches.set(result.path, result);
+        const namePaths = searchingMeaning ? rankPaletteEntries(files.filter(({ id }) =>
+          !fileSearch.excludedFolders.some((folder) => id.startsWith(folder + '/'))), term).map(({ id }) => id) : [];
+        const keywordPaths = [...new Set([...namePaths, ...fileMatches.map(({ path }) => path)])];
+        const rankedPaths = meaningPage ? fuseSearchPaths(keywordPaths, meaningPage.paths) : keywordPaths;
+        const entries = rankedPaths.flatMap((path) => {
           const entry = byPath.get(path);
           if (!entry) return [];
+          const match = matches.get(path)?.matches[0];
           return [{ ...entry, detail: match ? `${entry.detail} · ${match.before}${match.text}${match.after}` : entry.detail }];
         }).slice(0, fileResultLimit);
-        return entries.length ? [{ title: fileFilters.contents.label, entries }] : [];
+        return entries.length ? [{ title: fileFilters[fileFilter].label, entries }] : [];
       }
       const { accepts } = fileFilters[fileFilter];
       const entries = rankPaletteEntries(accepts ? files.filter(accepts) : files, term).slice(0, fileResultLimit);
@@ -345,6 +414,7 @@
     : scope === 'symbols' ? symbolStatus || (!term && t('No symbols in this note.'))
     : (scope === 'project-headings' || scope === 'all') && projectIndexing ? t('Indexing project headings…')
     : scope === 'linked-notes' ? linkedNotesStatus || (!term && t('No notes link to or from this note.'))
+    : searchingMeaning ? fileSearchStatus || (!term && t('Type to search by meaning.'))
     : searchingContents ? fileSearchStatus || (!term && t('Type to search inside files.'))
       || (fileSearch.indexing && t('Indexing…'))
     : scope === 'recent-edits' ? recentEditStatus
@@ -486,7 +556,7 @@
   <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; moreResults = 0; actionError = ''; }} onkeydown={keys}
     role="combobox" aria-label={t('Search the command palette')} aria-controls="palette-results" aria-expanded="true"
     aria-autocomplete="list" aria-activedescendant={results.length ? `palette-choice-${active}` : undefined}
-    placeholder={searchingContents ? t('Search inside files…') : placeholders[scope]}
+    placeholder={searchingMeaning ? t('Describe the file you want to find…') : searchingContents ? t('Search inside files…') : placeholders[scope]}
     autocomplete="off" spellcheck="false" />
   <button class="icon-button small" aria-label={t('Close command palette')} onclick={onclose}><X size={17} /></button>
 </div>
@@ -507,6 +577,33 @@
       }}>{fileFilters[filter].label}</button>
     {/each}
   </div>
+  {#if searchingMeaning}
+    <div class="palette-meaning">
+      {#if meaningSearch.unavailable}
+        <p role="status">{meaningSearch.unavailable}</p>
+        {#if meaningSearch.openPlugins}
+          <button class="secondary" onclick={meaningSearch.openPlugins}>{t('Official plugins')}</button>
+        {/if}
+      {:else}
+        <details bind:open={modelOptionsOpen}>
+          <summary>{t('Ollama model')}: <code>{embeddingModel}</code></summary>
+          <form onsubmit={saveEmbeddingModel}>
+            <label>{t('Ollama model')} <input bind:value={modelDraft} maxlength={120} required spellcheck="false" /></label>
+            <button class="secondary" type="submit" disabled={!modelDraft.trim()}>{t('Use this model')}</button>
+          </form>
+          <p>{t('For quick results, download a small embedding model such as Qwen3 Embedding 0.6B. Run this command with Ollama installed:')}</p>
+          <code>ollama pull {recommendedEmbeddingModel}</code>
+        </details>
+        {#if meaningPending}
+          <p role="status">{fileSearch.indexing ? t('Indexing…') : meaningProgress
+            ? t('Embedding {completed} of {total} passages…', meaningProgress) : t('Searching by meaning…')}</p>
+        {:else if meaningFailed}
+          <p role="status">{t('Meaning search is unavailable. Start Ollama and check that the selected embedding model is installed. Keyword results are still available.')}</p>
+          <button class="secondary" onclick={() => { meaningAttempt++; input.focus(); }}>{t('Try again')}</button>
+        {/if}
+      {/if}
+    </div>
+  {/if}
 {:else if scope !== 'rename-tag' && scope !== 'note-results'}
 <div class="palette-filters" aria-label={t('Search scope')}>
   {#each paletteScopes as [value] (value)}
@@ -576,7 +673,7 @@
       {/each}
     </div>
   {/each}
-  {#if !results.length}
+  {#if !results.length && !meaningPending}
     <p class="palette-empty" role="status">{(scope === 'all-projects' && projectSearchNotice) || emptyStatus}</p>
   {/if}
 </div>
@@ -652,6 +749,12 @@
 </footer>
 
 <style>
+  .palette-meaning { padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: .86rem; color: var(--muted); }
+  .palette-meaning summary { cursor: pointer; }
+  .palette-meaning p { margin: 4px 0; }
+  .palette-meaning form, .palette-meaning label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .palette-meaning form { margin-top: 6px; }
+  .palette-meaning input { min-width: 0; max-width: 100%; }
   .project-search-folders { flex: 1 0 100%; min-width: 0; padding-top: 4px; border-top: 1px solid var(--line); }
   .project-search-folders > div { padding: 4px 9px 0; color: var(--muted); }
 </style>

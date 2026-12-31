@@ -263,6 +263,12 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       let resumeEmbeddings;
       let failEmbeddings = false;
       const embeddedPassages = [];
+      const embeddingModels = [];
+      const aiPlugin = { official: true, blocked: false, sha256: 'a'.repeat(64), settings: {},
+        manifest: { id: 'lode-tools.ai', name: 'Lode AI', version: '1.0.0', apiVersion: 15, permissions: ['ai:ask', 'app:trusted'] } };
+      localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+        project: root, id: aiPlugin.manifest.id, fingerprint: aiPlugin.sha256, permissions: ['ai:ask'],
+      }]));
       let systemPdfOpens = 0;
       const loosePdfPath = 'C:/Outside/Loose guide.pdf';
       const write = (name, value) => files.set(name, { bytes: typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value),
@@ -270,6 +276,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
       write('Home.md', '# Home');
       write('Related ideas.md', '# Index');
       write('Literal.md', '# Notes\n\nThese are related ideas.');
+      write('Route.md', '# Trolley route');
       write('Guide.pdf', pdf);
       write('Screenshot.png', image);
       write('Voice.vtt', 'WEBVTT\n\n00:01.125 --> 00:02.000\nSpoken compass');
@@ -286,7 +293,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         return { isFile: Boolean(file), isDirectory: !file, isSymlink: false, size: file?.bytes.length ?? 0,
           mtime: file?.mtime, birthtime: '2026-01-01T00:00:00Z' };
       };
-      window.fixture = { write, ocrCalls: () => ocr, embeddedPassages: () => embeddedPassages, systemPdfOpens: () => systemPdfOpens,
+      window.fixture = { write, ocrCalls: () => ocr, embeddedPassages: () => embeddedPassages, embeddingModels: () => embeddingModels, systemPdfOpens: () => systemPdfOpens,
         resumeEmbeddings: () => resumeEmbeddings(), failEmbeddings: () => { failEmbeddings = true; },
         saveFiles: () => sessionStorage.setItem('search-fixture-files',
           JSON.stringify([...files].map(([name, file]) => [name, { ...file, bytes: [...file.bytes] }]))) };
@@ -298,7 +305,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         invoke: async (command, args = {}, options) => {
           const { path, paths, rid, len, inputs, oldPath, newPath } = args;
           switch (command) {
-            case 'select_project_folder': return args.recent ?? root;
+            case 'select_project_folder': return args.rememberedOnly ? null : args.recent ?? root;
             case 'plugin:dialog|open': return args.options.multiple ? [root] : library;
             case 'loose_file':
               if (args.request.action === 'pick') return { path: loosePdfPath, name: 'Loose guide.pdf', kind: 'pdf' };
@@ -309,7 +316,9 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
               return pdf;
             case 'open_pdf_attachment': systemPdfOpens++; return null;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
-            case 'plugin:event|listen': return 1;
+             case 'plugin:event|listen': return 1;
+            case 'community_settings': return { enabled: true, safeMode: false };
+            case 'community_plugins': return [aiPlugin];
             case 'plugin:fs|read_dir': return [...directories, ...[...files.keys()].map((name) => name.startsWith('C:/') ? name : root + '/' + name)]
               .filter((child) => child.startsWith(path + '/') && !child.slice(path.length + 1).includes('/'))
               .map((child) => ({ name: child.slice(path.length + 1), ...stat(child) }));
@@ -348,15 +357,16 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
             case 'recognize_pdf_page':
               ocr++;
               return options.headers['x-lode-ocr-width'] === '32' ? 'Pixel glyph' : 'Scanned ledger';
-            case 'search_embeddings':
-              if (failEmbeddings) throw new Error('Ollama is offline.');
+             case 'search_embeddings':
+              embeddingModels.push(args.model);
+               if (failEmbeddings) throw new Error('Ollama is offline.');
               if (inputs[0] !== 'related ideas') {
                 const firstBatch = embeddedPassages.length === 0;
                 embeddedPassages.push(...inputs);
                 if (firstBatch && !savedFiles) await new Promise((resolve) => { resumeEmbeddings = resolve; });
               }
-              return { digest: 'fixture', embeddings: inputs.map((text) =>
-                text === 'related ideas' || text.includes('Searchable manual') ? [1, 0] : [0, 1]) };
+              return { digest: args.model === 'nomic-embed-text' ? 'fixture' : args.model, embeddings: inputs.map((text) =>
+                text === 'related ideas' || text === 'public transport' || text.includes('Searchable manual') || text.includes('Trolley route') ? [1, 0] : [0, 1]) };
             default: return null;
           }
         },
@@ -522,7 +532,33 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
     await combined.click();
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.fixture.embeddedPassages()), ['# Revised notes heading']);
+
+    const newTab = page.locator('.note-tabs').getByRole('button', { name: 'New tab', exact: true });
+    await newTab.click();
+    await palette.getByRole('button', { name: 'Search by meaning' }).click();
+    const modelOptions = palette.locator('summary', { hasText: 'Ollama model' });
+    await modelOptions.click();
+    await palette.getByText('ollama pull qwen3-embedding:0.6b', { exact: true }).waitFor();
+    await modelOptions.click();
+    await paletteSearch.fill('public transport');
+    const routeHit = palette.getByRole('option', { name: /Route.*Trolley route/ });
+    await routeHit.waitFor();
+    assert.equal(await page.evaluate(() => window.fixture.embeddingModels().at(-1)), 'qwen3-embedding:0.6b');
+    await modelOptions.click();
+    await palette.getByRole('textbox', { name: 'Ollama model' }).fill('embeddinggemma');
+    await palette.getByRole('button', { name: 'Use this model' }).click();
+    await page.waitForFunction(() => window.fixture.embeddingModels().at(-1) === 'embeddinggemma');
+    await routeHit.waitFor();
+    await paletteSearch.press('Escape');
+    await newTab.click();
+    await palette.getByRole('button', { name: 'Search by meaning' }).click();
+    await palette.getByText('embeddinggemma', { exact: true }).waitFor();
+
     await page.evaluate(() => window.fixture.failEmbeddings());
+    await paletteSearch.fill('related ideas');
+    await palette.getByText(/Meaning search is unavailable/).waitFor();
+    await palette.getByRole('option', { name: /^Related ideas/ }).waitFor();
+    await paletteSearch.press('Escape');
     await combined.click();
     await page.getByText('Meaning search unavailable: Ollama is offline.', { exact: true }).waitFor();
     await keywordHit.waitFor();
