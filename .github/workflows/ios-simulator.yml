@@ -13,6 +13,10 @@ on:
         type: choice
         options: [macos-15, macos-26]
         default: macos-15
+      publish:
+        description: Attach the verified ZIP to an existing published release
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tag:
@@ -26,18 +30,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-${{ inputs.tag || github.ref_name }}-${{ inputs.runner || 'macos-15' }}
+  group: ios-simulator-${{ inputs.tag || github.ref_name }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.publish && 'publish' || 'build' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   simulator:
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     steps:
+      - name: Validate the published release request
+        if: inputs.publish
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REPOSITORY" = lode-notes/lode
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.commit || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || github.sha }}
           persist-credentials: false
+      - id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
@@ -74,26 +91,29 @@ jobs:
           if-no-files-found: error
 
   stage:
-    if: inputs.commit != ''
+    if: inputs.commit != '' || inputs.publish
     needs: simulator
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
+    concurrency:
+      group: ios-simulator-attach-${{ inputs.tag }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: lode-ios-simulator
-      - name: Attach the simulator build to the draft
+      - name: Attach the simulator build to the release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-          SOURCE_COMMIT: ${{ inputs.commit }}
+          SOURCE_COMMIT: ${{ needs.simulator.outputs.commit }}
+          PUBLISH: ${{ inputs.publish || false }}
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
           test "$current" = "$SOURCE_COMMIT"
-          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
-          jq -e '.isDraft' <<< "$release" >/dev/null
+          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets)
+          jq -e --argjson publish "$PUBLISH" '(.isPrerelease | not) and (.isDraft != $publish)' <<< "$release" >/dev/null
           asset=Lode-iOS-simulator.zip
           published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
           if [[ -z "$published" ]]; then
@@ -101,3 +121,12 @@ jobs:
           else
             test "$published" = "sha256:$(sha256sum "$asset" | cut -d ' ' -f1)"
           fi
+
+  refresh-guide:
+    if: inputs.publish
+    needs: stage
+    uses: ./.github/workflows/release-download-guide.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ inputs.tag }}
