@@ -2,7 +2,8 @@ import type { EditorState, TransactionSpec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { Parser, SyntaxNode } from '@lezer/common';
 import type { PaletteEntry } from './commands';
-import { orderedListBreak } from './list-subtree';
+import { listDirective, listItemOnLine, orderedListBreak, orderedListStyle } from './list-subtree';
+import { isOrderedListDirective, orderedListDirective, outlinePattern, type OrderedListMarker } from './ordered-list-style';
 import { insertTable } from './markdown-tables';
 import { matchesSlashQuery } from './slash-menu';
 import type { SlashQuery } from './slash-menu';
@@ -280,14 +281,55 @@ export function blockStyleActive(state: EditorState, id: string) {
   return active;
 }
 
-export function formatMarkdownLines(state: EditorState, action: MarkdownAction, parser: Parser): TransactionSpec | undefined {
+// A marker belongs to the list, not to each item. Keep its start, nesting and continuations intact.
+function selectedOrderedLists(state: EditorState) {
+  const { start, end } = selectedLineNumbers(state);
+  const lists = new Map<number, SyntaxNode>();
+  for (let n = start; n <= end; n++) {
+    const line = state.doc.line(n);
+    if (!line.text.trim() || isOrderedListDirective(line.text)) continue;
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(line.from + line.text.length - line.text.trimStart().length, 1);
+    while (node && node.name !== 'OrderedList') node = node.parent;
+    if (!node) return;
+    lists.set(node.from, node);
+  }
+  if (lists.size) return [...lists.values()].map((list) => {
+    let depth = 0;
+    for (let parent = list.parent; parent; parent = parent.parent) {
+      if (parent.name === 'OrderedList' && lists.has(parent.from)) depth++;
+    }
+    return { list, outline: outlinePattern[depth % outlinePattern.length] };
+  });
+}
+
+export function orderedStyleActive(state: EditorState, marker: OrderedListMarker, pattern?: readonly OrderedListMarker[]) {
+  return selectedOrderedLists(state)?.every(({ list, outline }) =>
+    orderedListStyle(state.doc, list, pattern).style === (marker === 'I' ? outline : marker)) ?? false;
+}
+
+export function formatMarkdownLines(state: EditorState, action: MarkdownAction, parser: Parser,
+  marker: OrderedListMarker = '1', pattern?: readonly OrderedListMarker[]): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const { start, end } = selectedLineNumbers(state);
   const changes = [];
+  const numbered = action.id === 'insert-numbered-list';
+  const lists = numbered && selectedOrderedLists(state);
+  if (lists && (!orderedStyleActive(state, marker, pattern) || !blockStyleActive(state, action.id) || lists.length > 1)) {
+    for (const { list, outline } of lists) {
+      const line = state.doc.lineAt(list.from);
+      const indent = line.text.slice(0, list.from - line.from);
+      if (indent.trim()) continue;
+      const previous = listDirective(state.doc, list)?.line;
+      changes.push({ from: previous?.from ?? line.from, to: line.from, insert: indent + orderedListDirective(marker === 'I' ? outline : marker) + '\n' });
+    }
+    const edits = state.changes(changes);
+    return { changes: edits, selection: state.selection.map(edits, 1), scrollIntoView: true };
+  }
   const remove = blockStyleActive(state, action.id);
   let ordinal = 1;
   for (let number = start; number <= end; number++) {
     const line = state.doc.line(number);
+    if (action.detail === 'List' && isOrderedListDirective(line.text)) continue;
     if (start !== end && !line.text.trim() && action.id !== 'insert-quote') continue;
     const indent = /^[ \t]*/.exec(line.text)![0].length;
     const text = line.text.slice(indent);
@@ -297,13 +339,20 @@ export function formatMarkdownLines(state: EditorState, action: MarkdownAction, 
       : /^>[ \t]?/.exec(text)?.[0];
     if (prefix === existing || (!remove && action.id === 'insert-task' && existing && /\[[ xX]\]/.test(existing))) continue;
     const from = line.from + indent;
+    if (action.detail === 'List' && existing && /^\d/.test(existing)) {
+      const list = listItemOnLine(state, line.from)?.parent;
+      const previous = list?.from === from && listDirective(state.doc, list)?.line;
+      if (previous) changes.push({ from: previous.from, to: line.from, insert: '' });
+    }
     changes.push({ from, to: from + (existing?.length ?? 0), insert: prefix });
   }
   if (!changes.length) return;
   if (!remove && action.id === 'insert-numbered-list') {
     const first = changes[0];
     const doc = state.doc.replace(first.from, first.to, state.toText(first.insert));
-    first.insert = orderedListBreak(state, parser, doc, first.from) + first.insert;
+    const indent = state.doc.sliceString(state.doc.lineAt(first.from).from, first.from);
+    first.insert = (marker !== '1' || pattern?.[0] && pattern[0] !== '1'
+      ? orderedListDirective(marker) + '\n' + indent : orderedListBreak(state, parser, doc, first.from)) + first.insert;
   }
   const edits = state.changes(changes);
   const { main } = state.selection;

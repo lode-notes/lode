@@ -1,5 +1,5 @@
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { ChangeSet, countColumn, findColumn } from '@codemirror/state';
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 import type { Parser, SyntaxNode } from '@lezer/common';
@@ -56,7 +56,7 @@ export function orderedListBreak(state: EditorState, parser: Parser, doc: Text, 
     ? orderedListSeparator + '\n' + doc.sliceString(line.from, markerAt) : '';
 }
 
-function listDirective(doc: Text, list: SyntaxNode) {
+export function listDirective(doc: Text, list: SyntaxNode) {
   const first = doc.lineAt(list.from);
   const comment = list.prevSibling;
   if (first.number === 1 || comment?.name !== 'CommentBlock') return;
@@ -66,12 +66,24 @@ function listDirective(doc: Text, list: SyntaxNode) {
   }
 }
 
-export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly OrderedListMarker[],
-  cache?: Map<number, number>): { text: string; explicit: boolean } {
-  const list = item.parent!;
-  const mark = item.getChild('ListMark')!;
+export function preservePastedNumbers(state: EditorState, from: number, to: number, insert: Text) {
+  if (!/^[ \t]*\d{1,9}[.)][ \t]/m.test(insert.toString())) return insert;
+  const next = state.update({ changes: { from, to, insert } }).state;
+  const end = from + insert.length;
+  const start = bodyStart(next);
+  const changes: { from: number; insert: string }[] = [];
+  ensureSyntaxTree(next, end, 100)?.iterate({ from, to: end, enter(node) {
+    if (node.name !== 'OrderedList' || node.from < Math.max(from, start) || node.from >= end) return;
+    const line = next.doc.lineAt(node.from);
+    const indent = leadingSpace(line.text);
+    if (line.from + indent.length !== node.from || listDirective(next.doc, node.node)) return;
+    changes.push({ from: node.from - from, insert: orderedListDirective('1') + '\n' + indent });
+  } });
+  return ChangeSet.of(changes, insert.length).apply(insert);
+}
+
+export function orderedListStyle(doc: Text, list: SyntaxNode, pattern?: readonly OrderedListMarker[]) {
   const explicit = listDirective(doc, list)?.marker;
-  if (!explicit && !pattern?.length) return { text: doc.sliceString(mark.from, mark.to), explicit: false };
   let depth = 0;
   if (!explicit && pattern?.length) {
     for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
@@ -85,7 +97,15 @@ export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly
       }
     }
   }
-  const style = explicit ?? pattern?.[depth % pattern.length] ?? '1';
+  return { explicit, style: explicit ?? pattern?.[depth % pattern.length] ?? '1' };
+}
+
+export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly OrderedListMarker[],
+  cache?: Map<number, number>): { text: string; explicit: boolean } {
+  const list = item.parent!;
+  const mark = item.getChild('ListMark')!;
+  const { explicit, style } = orderedListStyle(doc, list, pattern);
+  if (!explicit && !pattern?.length) return { text: doc.sliceString(mark.from, mark.to), explicit: false };
   const first = list.getChild('ListItem')!.getChild('ListMark')!;
   if (explicit === '1' && first.from === mark.from) return { text: doc.sliceString(mark.from, mark.to), explicit: true };
   let ordinal = Number(doc.sliceString(first.from, first.to - 1));

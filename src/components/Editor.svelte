@@ -41,6 +41,7 @@
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import List from '@lucide/svelte/icons/list';
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
+  import ListTree from '@lucide/svelte/icons/list-tree';
   import MessageSquareText from '@lucide/svelte/icons/message-square-text';
   import Quote from '@lucide/svelte/icons/quote';
   import Redo2 from '@lucide/svelte/icons/redo-2';
@@ -76,12 +77,12 @@
   import type { CaretPreferences } from '../lib/editor-caret';
   import { headingShortcuts, pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
-  import { detachOrderedListItem, listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit, startTypedOrderedList } from '../lib/list-subtree';
+  import { detachOrderedListItem, listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit, preservePastedNumbers, startTypedOrderedList } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
   import type { Visibility, WritingContext, WritingFocus } from '../lib/layout';
   import { dimOutsideWritingFocus, limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { completeMarkdown, deleteMarkdownPair, markdownArrowEnd, markdownCompletionState } from '../lib/markdown-completion';
-  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection, trimmedMarkdownSelection } from '../lib/editor-commands';
+  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, orderedStyleActive, textStyleSelection, trimmedMarkdownSelection } from '../lib/editor-commands';
   import type { MarkdownAction } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
   import type { TextAttributes } from '../lib/markdown-text-attributes';
@@ -283,6 +284,7 @@
   const emojiShortcut = $derived(shortcutLabel(keyboard, 'insert-emoji'));
   const footnoteShortcut = $derived(shortcutLabel(keyboard, inlineFootnoteAction.id));
   const listTools = toolbarItems({ 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks });
+  listTools.splice(2, 0, { id: 'outline-list', icon: ListTree, action: listTools[1].action });
   const [quoteTool] = toolbarItems({ 'insert-quote': Quote });
   type ToolbarItem = (typeof inlineTools)[number];
   const highlightColors = [
@@ -1048,7 +1050,10 @@
     const { from, to } = range;
     if (block) markdown = attachmentBlock(markdown, view.state.sliceDoc(Math.max(0, from - 2), from),
       view.state.sliceDoc(to, Math.min(view.state.doc.length, to + 2)));
-    const insert = view.state.toText(markdown);
+    let insert = view.state.toText(markdown);
+    if (live && userEvent === 'input.paste' && listPattern?.some((marker) => marker !== '1')) {
+      insert = preservePastedNumbers(view.state, from, to, insert);
+    }
     const end = from + insert.length;
     view.dispatch({ changes: { from, to, insert }, selection: { anchor: end },
       annotations: userEvent === 'input.attach' ? isolateHistory.of('full') : undefined, scrollIntoView: true, userEvent });
@@ -1328,9 +1333,10 @@
     return view;
   }
 
-  function toolbarPressed({ action }: ToolbarItem) {
+  function toolbarPressed({ id, action }: ToolbarItem) {
     const state = tableState;
     if (!state || !action) return undefined;
+    if (action.id === 'insert-numbered-list') return orderedStyleActive(state, id === 'outline-list' ? 'I' : '1', listPattern);
     if (action.block) return blockStyleActive(state, action.id);
     if (action.detail !== 'Formatting') return undefined;
     if (action.id === 'insert-bold' && activeAttributes?.bold || action.id === 'insert-italic' && activeAttributes?.italic ||
@@ -1353,7 +1359,7 @@
       }
     } else {
       const parser = language.language.parser;
-      const change = action.block ? formatMarkdownLines(view.state, action, parser) : insertMarkdownAction(view.state, action, parser);
+      const change = action.block ? formatMarkdownLines(view.state, action, parser, id === 'outline-list' ? 'I' : '1', listPattern) : insertMarkdownAction(view.state, action, parser);
       if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
     }
     view.focus();
@@ -1929,7 +1935,7 @@
 </script>
 
 {#snippet formatButton(item: ToolbarItem)}
-  {@const label = item.action ? commandLabel(item.action.title) : t('Insert table')}
+  {@const label = item.id === 'outline-list' ? t('Outline (I. → A. → 1. → a. → i.)') : item.action ? commandLabel(item.action.title) : t('Insert table')}
   {@const shortcut = shortcutLabel(keyboard, item.id)}
   <button class="icon-button small" type="button" title={shortcut ? `${label} (${shortcut})` : label} aria-label={label} aria-pressed={toolbarPressed(item)}
     disabled={toolbarDisabled} onclick={() => useToolbar(item)}><item.icon size={16} /></button>

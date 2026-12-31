@@ -1906,7 +1906,9 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     assert.equal(await line(/Next sibling$/).textContent(), '   4. Next sibling');
 
     await page.keyboard.insertText('\n\nA separate paragraph.\n\nNew outline');
-    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    const outline = page.getByRole('button', { name: /^Outline \(I\./ });
+    const numbered = page.getByRole('button', { name: 'Numbered list', exact: true });
+    await outline.click();
     assert.equal(await line(/New outline$/).textContent(), '1. New outline');
     await openSettings();
     await mode.selectOption('outline');
@@ -1923,14 +1925,14 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.keyboard.type('Toolbar bullet');
     await line(/Toolbar bullet$/).filter({ hasText: /^  - Toolbar bullet$/ }).locator('.cm-live-editing-bullet').waitFor({ timeout: 5000 });
     await page.keyboard.insertText('\n\n');
-    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    await outline.click();
     await page.keyboard.type('Toolbar outline');
     await line(/Toolbar outline$/).filter({ hasText: /^I\. Toolbar outline$/ }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    await outline.click();
     await page.keyboard.type('Restarted outline');
     await line(/Restarted outline$/).filter({ hasText: /^I\. Restarted outline$/ }).waitFor({ timeout: 5000 });
     await page.keyboard.insertText('\n\n');
@@ -1991,7 +1993,24 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.keyboard.type('Detached decimal');
     await line(/^7\. Detached decimal$/).waitFor();
 
+    await page.keyboard.press('Control+End');
+    await editor.evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '\n\nSteps:\n\n1. Paste one\n2. Paste two\n3. Paste three');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await line(/^3\. Paste three$/).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Shift+ArrowUp');
+    await page.keyboard.press('Shift+ArrowUp');
+    await page.keyboard.press('Shift+Home');
+    await outline.click();
+    await line(/^III\. Paste three$/).waitFor({ timeout: 5000 });
+    await numbered.click();
+    await line(/^3\. Paste three$/).waitFor({ timeout: 5000 });
     await switchMode('Switch to Read');
+    assert.equal(await lists.filter({ hasText: 'Paste three' }).getAttribute('type'), null);
     const restarted = lists.filter({ hasText: 'Restarted outline' });
     await restarted.waitFor();
     assert.equal((await restarted.textContent()).trim(), 'Restarted outline');
