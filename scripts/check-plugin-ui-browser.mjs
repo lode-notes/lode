@@ -85,6 +85,7 @@ test('plugin discovery stays offline until explicitly requested', { timeout: 75_
     const community = page.getByRole('dialog', { name: 'Community plugins' });
     const offlineSwitch = page.getByRole('switch', { name: 'Offline mode', exact: true });
     assert.equal(await offlineSwitch.isChecked(), true);
+    assert.equal(await page.getByRole('switch', { name: 'Automatically check for updates' }).isChecked(), false);
     await navigation.getByRole('button', { name: 'Community plugins', exact: true }).click();
     const catalog = community.getByRole('button', { name: 'Load plugin catalog' });
     const install = community.getByRole('button', { name: 'Install from file' });
@@ -535,10 +536,10 @@ for (const mobile of [false, true]) {
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Official plugins', exact: true }).click();
         const official = page.getByRole('dialog', { name: 'Official plugins' });
+        await official.getByRole('button', { name: 'Load plugin catalog' }).click();
         await official.getByText('Newer official plugins require Lode 1.6.0 or later.').waitFor();
         await official.getByRole('button', { name: 'Get the latest Lode' }).waitFor();
         await official.getByRole('button', { name: /^Installed/ }).click();
-        await official.getByRole('button', { name: 'Load plugin catalog' }).click();
         await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
         await official.getByRole('button', { name: 'Settings for Lode AI' }).click();
         await official.getByRole('textbox', { name: 'Model ID', exact: true }).fill('setup-model');
@@ -655,6 +656,7 @@ for (const mobile of [false, true]) {
       const searchPlugins = community.getByRole('searchbox', { name: 'Search community plugins' });
       const backToPlugins = community.getByRole('button', { name: 'Back to plugins', exact: true });
       const installReview = page.getByRole('dialog', { name: 'Plugin installed', exact: true });
+      await community.getByRole('button', { name: 'Load plugin catalog' }).click();
       await catalogOnly.waitFor();
       assert.equal(await reviewCard.count(), 1);
       assert.equal(await community.getByRole('article').count(), 0);
@@ -676,7 +678,6 @@ for (const mobile of [false, true]) {
       await catalogOnly.click();
       await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).waitFor();
       await pluginList.waitFor({ state: 'hidden' });
-      await community.getByRole('button', { name: 'Load plugin catalog' }).click();
       await backToPlugins.click();
       await catalogOnly.and(page.locator(':focus')).waitFor();
       await reviewCard.waitFor({ state: 'hidden' });
@@ -1428,6 +1429,7 @@ for (const mobile of [false, true]) {
         await peer.getByRole('button', { name: 'Open project', exact: true }).first().click();
         await peer.getByRole('dialog').getByRole('button', { name: 'Open folder…', exact: true }).click();
         await peer.waitForFunction(() => window.fixture.api);
+        if (await peer.locator('dialog[data-dialog="recent-vaults"][open]').count()) await peer.keyboard.press('Escape');
         await page.evaluate(() => {
           window.fixture.beforeRevocation = window.fixture.api;
           window.fixture.priorCleanups = window.fixture.cleanups;

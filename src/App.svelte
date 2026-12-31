@@ -350,7 +350,7 @@
   const autoInstallAppUpdatesKey = 'lode.auto-install-app-updates.v1';
   const lastAppUpdateCheckKey = 'lode.last-app-update-check.v1';
   const appUpdateCheckInterval = 24 * 60 * 60 * 1000;
-  let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey, true));
+  let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey));
   let autoInstallAppUpdates = $state(loadEnabledPreference(autoInstallAppUpdatesKey));
   type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean; manual: boolean };
   type AppUpdateCheckSource = 'manual' | 'scheduled' | 'enable-auto-install';
@@ -10195,7 +10195,7 @@
       minimizeToTray = loadEnabledPreference(minimizeToTrayStorageKey);
     }
     if (event.key === autoCheckAppUpdatesKey || event.key === autoInstallAppUpdatesKey || event.key === null) {
-      autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey, true);
+      autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey);
       autoInstallAppUpdates = loadEnabledPreference(autoInstallAppUpdatesKey);
       checkDailyAppUpdate();
     }

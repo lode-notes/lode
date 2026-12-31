@@ -221,8 +221,8 @@
         await manager.browse(source);
         repository = manager.repository;
       }
-    } catch (problem) {
       loadedHere = true;
+    } catch (problem) {
       catalogError = problem instanceof Error ? problem.message : String(problem);
     } finally {
       refreshing = false;
@@ -540,9 +540,9 @@
       <p class="muted setting-description">{t("To install this catalog listing, first uninstall the existing copy")}{installed?.official !== official ? ` in ${installed?.official ? 'Official' : 'Community'} plugins` : ''}.</p>
     {:else if !compatible && !sameRelease}
       <p class="muted setting-description">{t("This version is incompatible with this release of Lode.")}</p>
-    {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
     {:else if networkSettings.offline && !sameRelease && enabled}
       <p class="muted setting-description">{t('Turn off Offline mode in Settings → General → Network to download plugins in Lode.')}</p>
+    {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
       <p class="muted setting-description">{t("Allow community plugins in this profile to install.")}</p>
     {/if}
     {#if installed && !differentSource && !sameRelease}
@@ -580,7 +580,6 @@
       </article>
     {/key}
   {:else}
-    <div class="catalog-toolbar">
     {#if showDownloads}
       <p class="muted">{t('Lode never accesses the internet by default. Browsing the plugin catalog and downloading plugins in Lode require a connection to GitHub.')}</p>
       {#if networkSettings.offline}
@@ -589,6 +588,7 @@
       <p class="muted">{t('To install offline, download a .lode-plugin release asset from the plugin’s GitHub Releases page in your browser. In Lode, go to Settings → Community plugins, allow community plugins, then choose Install from file and select the package.')}</p>
       <p class="muted">{t('Plugins that require official catalog verification must be installed through the Official plugins catalog.')}</p>
     {/if}
+    <div class="catalog-toolbar">
       <div class="actions">
         <label class="search-field">
           <Search size={18} aria-hidden="true" />
