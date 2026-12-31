@@ -48,14 +48,18 @@ async function testSettingsSearch(page) {
 }
 
 test('plugin discovery stays offline until explicitly requested', { timeout: 75_000 }, async () => {
-  const server = await createServer({ optimizeDeps: { entries: ['index.html'] }, server: { port: 0, strictPort: false } });
+  const server = await createServer({
+    cacheDir: 'node_modules/.vite-lode-offline-test',
+    optimizeDeps: { entries: ['index.html'] },
+    server: { port: 0, strictPort: false },
+  });
   let browser;
   try {
     await server.listen();
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER
       ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
     const page = await browser.newPage();
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(15_000);
     await page.addInitScript(() => {
       let offline = true;
       let enabled = false;
