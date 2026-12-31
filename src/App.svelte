@@ -3828,6 +3828,18 @@
     ];
   }
 
+  function treeLocationActions({ path, kind }: VaultEntry): ContextAction[] {
+    if (kind !== 'note' && kind !== 'folder') return [];
+    const vault = model.vault;
+    return [
+      ...(desktopWindow && vault && !vault.synced ? [
+        { label: t('Show in file manager'), icon: FolderOpen,
+          run: () => vault.showInFileManager(path, kind === 'folder' ? 'folder' : 'file') },
+      ] : []),
+      ...projectPathActions(path),
+    ];
+  }
+
   function externalAttachmentActions(path: string): ContextAction[] {
     const vault = model.vault;
     if (!desktopWindow || !vault || vault.synced || !supportsExternalAttachment(path)) return [];
@@ -4201,7 +4213,8 @@
     const { path, kind } = entry;
     const terminal = kind === 'folder' ? terminalHereActions(path) : kind === 'note' ? terminalHereActions(parentPath(path)) : [];
     if (selectedFiles?.has(path)) {
-      sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries), selectedFiles.size === 1 ? terminal : []], path);
+      sidebarContextMenu(event, 'explorer', [treeSelectionActions(selectedEntries),
+        selectedFiles.size === 1 ? [...treeLocationActions(entry), ...terminal] : []], path);
       return;
     }
     const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle },
@@ -4226,7 +4239,7 @@
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
       if (kind === 'note') extra.push({ label: t('Copy note link'), run: () => copyNoteLink(path) });
-      extra.push(...projectPathActions(path));
+      if (kind !== 'note' && kind !== 'folder') extra.push(...projectPathActions(path));
       const vault = model.vault;
       if (kind === 'attachment' && vault) extra.push({ label: t('Save a copy'), run: () => saveAttachmentCopy(vault, path) });
     }
@@ -4267,6 +4280,7 @@
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? t("Unhide folder") : t("Hide folder"), run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), [...primary, ...terminal],
+      treeLocationActions(entry),
       [...(folder ? [folderSortMenu(path)] : []), ...treeReorderActions(path)],
       [...fileInfoActions(path, kind === 'folder'), { label: t('Customize icon'), run: () => openProjectIcon(path, kind === 'folder') }],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);

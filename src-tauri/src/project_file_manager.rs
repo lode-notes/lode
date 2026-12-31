@@ -5,7 +5,8 @@ use tauri_plugin_opener::OpenerExt;
 
 fn project_item(
     root: &Path,
-    file: Option<&Path>,
+    item: Option<&Path>,
+    is_folder: bool,
     is_allowed: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf, String> {
     let outside = "Select a file or folder inside the open project.";
@@ -16,15 +17,20 @@ fn project_item(
     if !root.is_dir() || !is_allowed(&root) {
         return Err(outside.into());
     }
-    let Some(file) = file else { return Ok(root) };
-    if !file.is_absolute() || !is_allowed(file) {
+    let Some(item) = item else { return Ok(root) };
+    if !item.is_absolute() || !is_allowed(item) {
         return Err(outside.into());
     }
-    let file = dunce::canonicalize(file).map_err(|error| error.to_string())?;
-    if !file.starts_with(&root) || !file.is_file() || !is_allowed(&file) {
+    let item = dunce::canonicalize(item).map_err(|error| error.to_string())?;
+    let matches_kind = if is_folder {
+        item.is_dir()
+    } else {
+        item.is_file()
+    };
+    if item == root || !item.starts_with(&root) || !matches_kind || !is_allowed(&item) {
         return Err(outside.into());
     }
-    Ok(file)
+    Ok(item)
 }
 
 #[tauri::command]
@@ -32,15 +38,19 @@ pub async fn show_project_in_file_manager(
     window: tauri::WebviewWindow,
     root: String,
     file: Option<String>,
+    is_folder: Option<bool>,
 ) -> Result<(), String> {
     let scope = window.fs_scope();
     let root = Path::new(&root);
-    let path = match project_item(root, file.as_deref().map(Path::new), |path| scope.is_allowed(path)) {
+    let is_folder = is_folder.unwrap_or(false);
+    let path = match project_item(root, file.as_deref().map(Path::new), is_folder, |path| {
+        scope.is_allowed(path)
+    }) {
         Err(_) if file.is_none() => remembered_project_directory(&window, root)?,
         result => result?,
     };
     let opener = window.opener();
-    if file.is_some() {
+    if file.is_some() && !is_folder {
         opener.reveal_item_in_dir(path)
     } else {
         opener.open_path(path.to_string_lossy(), None::<&str>)
@@ -68,7 +78,7 @@ pub async fn open_project_attachment(
 ) -> Result<(), String> {
     let scope = window.fs_scope();
     let original = Path::new(&file);
-    let path = project_item(Path::new(&root), Some(original), |path| {
+    let path = project_item(Path::new(&root), Some(original), false, |path| {
         scope.is_allowed(path)
     })?;
     if !supported_attachment(original) || !supported_attachment(&path) {
@@ -130,24 +140,33 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("Project");
         let sibling = directory.path().join("Project backups");
+        let folder = root.join("Notes");
         std::fs::create_dir(&root).unwrap();
         std::fs::create_dir(&sibling).unwrap();
+        std::fs::create_dir(&folder).unwrap();
         let note = root.join("Note.md");
         let other = sibling.join("Note.md");
         std::fs::write(&note, "note").unwrap();
         std::fs::write(&other, "outside").unwrap();
 
         assert_eq!(
-            project_item(&root, None, |_| true).unwrap(),
+            project_item(&root, None, false, |_| true).unwrap(),
             dunce::canonicalize(&root).unwrap()
         );
         assert_eq!(
-            project_item(&root, Some(&note), |_| true).unwrap(),
+            project_item(&root, Some(&note), false, |_| true).unwrap(),
             dunce::canonicalize(&note).unwrap()
         );
-        assert!(project_item(&root, Some(&other), |_| true).is_err());
-        assert!(project_item(&root, Some(&root), |_| true).is_err());
-        assert!(project_item(&root, Some(&note), |path| path == root).is_err());
+        assert_eq!(
+            project_item(&root, Some(&folder), true, |_| true).unwrap(),
+            dunce::canonicalize(&folder).unwrap()
+        );
+        assert!(project_item(&root, Some(&other), false, |_| true).is_err());
+        assert!(project_item(&root, Some(&sibling), true, |_| true).is_err());
+        assert!(project_item(&root, Some(&root), true, |_| true).is_err());
+        assert!(project_item(&root, Some(&folder), false, |_| true).is_err());
+        assert!(project_item(&root, Some(&note), true, |_| true).is_err());
+        assert!(project_item(&root, Some(&note), false, |path| path == root).is_err());
     }
 
     #[test]

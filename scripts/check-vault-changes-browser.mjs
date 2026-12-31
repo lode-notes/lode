@@ -2939,6 +2939,38 @@ test('selects files and folders together and moves, bookmarks, copies, and trash
     assert.equal(await read('Zulu/images/Child.md'), '# Child');
   }));
 
+test('Files menu reveals notes and opens folders in the file manager and copies their absolute paths', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    await page.evaluate(() => {
+      window.fileManagerCalls = [];
+      window.copiedPaths = [];
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async (path) => { window.copiedPaths.push(path); } });
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+        if (command === 'show_project_in_file_manager') {
+          window.fileManagerCalls.push(args);
+          return;
+        }
+        return invoke(command, args, options);
+      };
+    });
+    const root = 'C:/Vault changes fixture';
+    const paths = ['00 Home.md', 'images'];
+    for (const path of paths) {
+      const row = page.locator(`#panel-files [data-tree-path="${path}"]`);
+      await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Show in file manager', exact: true }).click();
+      await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Copy absolute path', exact: true }).click();
+    }
+    await page.waitForFunction(() => window.fileManagerCalls.length === 2 && window.copiedPaths.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.fileManagerCalls), [
+      { root, file: `${root}/00 Home.md`, isFolder: false },
+      { root, file: `${root}/images`, isFolder: true },
+    ]);
+    assert.deepEqual(await page.evaluate(() => window.copiedPaths), paths.map((path) => `${root}/${path}`));
+  }));
+
 test('opens folder bookmarks and persists bookmark nesting and drag order', { timeout: 60_000 }, () =>
   withProject(async ({ page, openProject }) => {
     const folder = page.locator('#panel-files [data-tree-path="images"]');

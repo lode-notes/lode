@@ -1162,9 +1162,9 @@ export class DesktopVault {
     await invoke('open_project_attachment', { root: this.root, file: await this.checkedEntry(path, 'file'), chooseApp });
   }
 
-  async showInFileManager(path?: string) {
-    const file = path ? await this.checkedEntry(path, 'file') : null;
-    await invoke('show_project_in_file_manager', { root: this.root, file });
+  async showInFileManager(path?: string, kind: 'file' | 'folder' = 'file') {
+    const file = path ? await this.checkedEntry(path, kind) : null;
+    await invoke('show_project_in_file_manager', { root: this.root, file, isFolder: kind === 'folder' });
   }
 }
 
