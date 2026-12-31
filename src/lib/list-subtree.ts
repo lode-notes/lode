@@ -66,17 +66,22 @@ export function listDirective(doc: Text, list: SyntaxNode) {
   }
 }
 
-export function preservePastedNumbers(state: EditorState, from: number, to: number, insert: Text) {
-  if (!/^[ \t]*\d{1,9}[.)][ \t]/m.test(insert.toString())) return insert;
+export function preservePastedNumbers(state: EditorState, from: number, to: number, insert: Text, mixedPattern: boolean) {
   const next = state.update({ changes: { from, to, insert } }).state;
   const end = from + insert.length;
   const start = bodyStart(next);
   const changes: { from: number; insert: string }[] = [];
   ensureSyntaxTree(next, end, 100)?.iterate({ from, to: end, enter(node) {
-    if (node.name !== 'OrderedList' || node.from < Math.max(from, start) || node.from >= end) return;
+    if (node.name !== 'ListItem' || node.from < Math.max(from, start) || node.from >= end) return;
+    const list = node.node.parent;
+    if (list?.name !== 'OrderedList') return;
+    // Markdown can absorb pasted items into a list that began before the paste.
+    if (list.from < from) {
+      if ((node.node.prevSibling?.from ?? -1) >= from) return;
+    } else if (!mixedPattern || node.from !== list.from || listDirective(next.doc, list)) return;
     const line = next.doc.lineAt(node.from);
     const indent = leadingSpace(line.text);
-    if (line.from + indent.length !== node.from || listDirective(next.doc, node.node)) return;
+    if (line.from + indent.length !== node.from) return;
     changes.push({ from: node.from - from, insert: orderedListDirective('1') + '\n' + indent });
   } });
   return ChangeSet.of(changes, insert.length).apply(insert);

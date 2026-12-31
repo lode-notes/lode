@@ -1047,12 +1047,18 @@
   function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean,
     userEvent = 'input.paste', formats?: ClipboardFormats, format = 'normal') {
     if (!markdown || editor !== view || !view.dom.isConnected || readonly || !pending.has(range)) return false;
-    const { from, to } = range;
+    let { from, to } = range;
     if (block) markdown = attachmentBlock(markdown, view.state.sliceDoc(Math.max(0, from - 2), from),
       view.state.sliceDoc(to, Math.min(view.state.doc.length, to + 2)));
     let insert = view.state.toText(markdown);
-    if (live && userEvent === 'input.paste' && listPattern?.some((marker) => marker !== '1')) {
-      insert = preservePastedNumbers(view.state, from, to, insert);
+    if (live && userEvent === 'input.paste' && /^[ \t]*\d{1,9}[.)][ \t]/m.test(markdown)) {
+      const line = view.state.doc.lineAt(from);
+      // Replace the empty marker created by Enter instead of pasting "4. 1. ...".
+      if (from === to && from === line.to && /^\d{1,9}[.)][ \t]/.test(markdown)
+        && /^[ \t]*\d{1,9}[.)][ \t]+$/.test(line.text) && listItemOnLine(view.state, line.from)) {
+        from = line.from + line.text.search(/\d/);
+      }
+      insert = preservePastedNumbers(view.state, from, to, insert, !!listPattern?.some((marker) => marker !== '1'));
     }
     const end = from + insert.length;
     view.dispatch({ changes: { from, to, insert }, selection: { anchor: end },

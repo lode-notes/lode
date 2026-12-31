@@ -2009,7 +2009,19 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await line(/^III\. Paste three$/).waitFor({ timeout: 5000 });
     await numbered.click();
     await line(/^3\. Paste three$/).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await line(/^4\.\s*$/).waitFor({ timeout: 5000 });
+    await editor.evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '1. Fresh one\n2. Fresh two\n3. Fresh three');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await line(/^1\. Fresh one$/).waitFor({ timeout: 5000 });
+    await line(/^3\. Fresh three$/).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
     await switchMode('Switch to Read');
+    assert.equal(await lists.filter({ hasText: 'Fresh one' }).locator(':scope > li').count(), 3);
     assert.equal(await lists.filter({ hasText: 'Paste three' }).getAttribute('type'), null);
     const restarted = lists.filter({ hasText: 'Restarted outline' });
     await restarted.waitFor();
