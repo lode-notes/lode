@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
 
 pub(crate) const PAUSED: &str = "Network activity is paused in Offline mode.";
-static OFFLINE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+static OFFLINE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(true));
 static SAVE: Mutex<()> = Mutex::new(());
 
 fn marker(app: &AppHandle) -> Result<PathBuf, String> {
@@ -18,12 +18,12 @@ fn marker(app: &AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?
-        .join("offline"))
+        .join("online-enabled"))
 }
 
 pub(crate) fn initialize(app: &AppHandle) {
-    let saved = marker(app).and_then(|path| path.try_exists().map_err(|error| error.to_string()));
-    OFFLINE.send_replace(saved.unwrap_or(true));
+    // Older profiles used an `offline` marker. Its absence was never an opt-in.
+    OFFLINE.send_replace(!marker(app).is_ok_and(|path| path.is_file()));
 }
 
 pub(crate) fn enabled() -> bool {
@@ -59,7 +59,7 @@ pub(crate) fn offline_mode(app: AppHandle, enabled: Option<bool>) -> Result<bool
     let _save = SAVE.lock().map_err(|error| error.to_string())?;
     if let Some(next) = enabled.filter(|next| *next != self::enabled()) {
         let path = marker(&app)?;
-        let result = if next {
+        let result = if !next {
             std::fs::create_dir_all(path.parent().expect("offline marker has a parent"))
                 .and_then(|()| std::fs::File::create(path).map(drop))
         } else {

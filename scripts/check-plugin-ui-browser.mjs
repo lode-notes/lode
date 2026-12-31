@@ -47,6 +47,67 @@ async function testSettingsSearch(page) {
   await community.getByRole('button', { name: 'Close dialog' }).click();
 }
 
+test('plugin discovery stays offline until explicitly requested', { timeout: 75_000 }, async () => {
+  const server = await createServer({ optimizeDeps: { entries: ['index.html'] }, server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER
+      ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      let offline = true;
+      let enabled = false;
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      window.catalogRequests = [];
+      window.isTauri = true;
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' } },
+        transformCallback: () => 1,
+        async invoke(command, args = {}) {
+          switch (command) {
+            case 'offline_mode': return offline = args.enabled ?? offline;
+            case 'community_settings': return { enabled, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins' };
+            case 'community_plugins': return [];
+            case 'community_opt_in': enabled = args.enabled; return;
+            case 'community_catalog':
+              window.catalogRequests.push(args.repositoryName);
+              return { plugins: [], stale: false };
+            default: return null;
+          }
+        },
+      };
+    });
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const navigation = page.getByRole('navigation', { name: 'Settings sections' });
+    const community = page.getByRole('dialog', { name: 'Community plugins' });
+    const offlineSwitch = page.getByRole('switch', { name: 'Offline mode', exact: true });
+    assert.equal(await offlineSwitch.isChecked(), true);
+    await navigation.getByRole('button', { name: 'Community plugins', exact: true }).click();
+    const catalog = community.getByRole('button', { name: 'Load plugin catalog' });
+    const install = community.getByRole('button', { name: 'Install from file' });
+    const optIn = community.getByRole('switch', { name: 'Allow community plugins in this Lode profile' });
+    await community.getByText(/Lode never accesses the internet by default/).waitFor();
+    assert.equal(await install.isDisabled(), true);
+    await optIn.check();
+    await install.and(page.locator(':enabled')).waitFor();
+    assert.equal(await catalog.isDisabled(), true);
+    await community.getByRole('button', { name: 'Back to settings' }).click();
+    await offlineSwitch.uncheck();
+    await navigation.getByRole('button', { name: 'Community plugins', exact: true }).click();
+    await catalog.and(page.locator(':enabled')).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.catalogRequests), []);
+    await catalog.click();
+    await community.getByText('No plugins in this catalog').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.catalogRequests), ['example/catalog']);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 let workbookBytes;
 if (spreadsheetPackage) {
   const { utils, write } = await import('xlsx');
@@ -307,6 +368,7 @@ for (const mobile of [false, true]) {
                 return;
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
+              case 'offline_mode': return false;
               case 'community_settings':
                 await pluginStartup;
                 return { enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins' };
@@ -473,6 +535,7 @@ for (const mobile of [false, true]) {
         await official.getByText('Newer official plugins require Lode 1.6.0 or later.').waitFor();
         await official.getByRole('button', { name: 'Get the latest Lode' }).waitFor();
         await official.getByRole('button', { name: /^Installed/ }).click();
+        await official.getByRole('button', { name: 'Load plugin catalog' }).click();
         await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
         await official.getByRole('button', { name: 'Settings for Lode AI' }).click();
         await official.getByRole('textbox', { name: 'Model ID', exact: true }).fill('setup-model');
@@ -488,7 +551,7 @@ for (const mobile of [false, true]) {
         });
       }
       await page.getByRole('button', { name: 'Open project', exact: true }).first().click();
-      await page.getByRole('button', { name: mobile ? 'Review fixture' : 'Open folder…', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: mobile ? 'Review fixture' : 'Open folder…', exact: true }).click();
       if (mobile || !aiPackage) {
         await page.locator('.cm-content').getByText('Note', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => window.fixture.activations), 0);
@@ -592,6 +655,7 @@ for (const mobile of [false, true]) {
       await catalogOnly.click();
       await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).waitFor();
       await pluginList.waitFor({ state: 'hidden' });
+      await community.getByRole('button', { name: 'Load plugin catalog' }).click();
       await backToPlugins.click();
       await catalogOnly.and(page.locator(':focus')).waitFor();
       await reviewCard.waitFor({ state: 'hidden' });
@@ -1341,7 +1405,7 @@ for (const mobile of [false, true]) {
         await peer.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
         await peer.evaluate(() => window.fixture.finishPluginStartup());
         await peer.getByRole('button', { name: 'Open project', exact: true }).first().click();
-        await peer.getByRole('button', { name: 'Open folder…', exact: true }).click();
+        await peer.getByRole('dialog').getByRole('button', { name: 'Open folder…', exact: true }).click();
         await peer.waitForFunction(() => window.fixture.api);
         await page.evaluate(() => {
           window.fixture.beforeRevocation = window.fixture.api;

@@ -7,11 +7,11 @@ const mediaKey = 'lode.remote-media';
 const changes = new EventTarget();
 let network = new AbortController();
 
-export const networkSettings = $state({ offline: false, remoteMedia: false });
+export const networkSettings = $state({ offline: true, remoteMedia: false });
 
 function saved(key: string) {
-  try { return localStorage.getItem(key) === 'true'; }
-  catch { return false; }
+  try { return localStorage.getItem(key); }
+  catch { return null; }
 }
 
 function apply(offline: boolean, remoteMedia: boolean) {
@@ -29,19 +29,19 @@ export async function initializeNetworkSettings() {
   const native = isTauri();
   window.addEventListener('storage', ({ key }) => {
     if (key === mediaKey || key === offlineKey || key === null) {
-      apply(native ? networkSettings.offline : saved(offlineKey), saved(mediaKey));
+      apply(native ? networkSettings.offline : saved(offlineKey) !== 'false', saved(mediaKey) === 'true');
     }
   });
   if (native) {
     let changed = false;
     await listen<boolean>('offline-mode-changed', ({ payload }) => {
       changed = true;
-      apply(payload, saved(mediaKey));
+      apply(payload, saved(mediaKey) === 'true');
     });
     const offline = await invoke<boolean>('offline_mode');
-    if (!changed) apply(offline, saved(mediaKey));
+    if (!changed) apply(offline, saved(mediaKey) === 'true');
   } else {
-    apply(saved(offlineKey), saved(mediaKey));
+    apply(saved(offlineKey) !== 'false', saved(mediaKey) === 'true');
   }
 }
 
@@ -61,6 +61,6 @@ export function onNetworkSettingsChange(update: () => void, signal: AbortSignal)
 }
 
 export function onlineSignal() {
-  network.signal.throwIfAborted();
+  if (networkSettings.offline) throw new Error(t('Network activity is paused in Offline mode.'));
   return network.signal;
 }

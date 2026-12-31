@@ -52,11 +52,14 @@ test('remote embeds follow both switches and cancel pending downloads', { timeou
   t.after(() => lifetime.abort());
 
   await preferences.initializeNetworkSettings();
-  const online = preferences.onlineSignal();
+  assert.equal(preferences.networkSettings.offline, true);
+  assert.throws(preferences.onlineSignal, /Offline mode/);
   const rendered = Promise.withResolvers();
   hydrateRemoteMedia({ querySelectorAll: () => [local, remote] }, lifetime.signal, rendered.resolve);
-  assert.equal(requests.length, 0);
   preferences.setRemoteMedia(true);
+  assert.equal(requests.length, 0);
+  await preferences.setOfflineMode(false);
+  const online = preferences.onlineSignal();
   await rendered.promise;
   assert.match(remote.textContent, /^blob:/);
 

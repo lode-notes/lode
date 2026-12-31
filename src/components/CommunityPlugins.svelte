@@ -27,6 +27,7 @@
   import { mobileApp } from '../lib/mobile';
   import { isOfficialLodeAi, mountLodeAiSettings } from '../lib/plugin-ai';
   import { revealSetting, type SettingsSearchResult } from '../lib/settings-search';
+  import { networkSettings } from '../lib/network-settings.svelte';
 
   type BundledPlugin = { id: string; name: string; description: string; icon: typeof Puzzle };
   type PluginCard = {
@@ -58,6 +59,7 @@
   let selectedVersion = $state('');
   let busy = $state(false);
   let refreshing = $state(false);
+  let loadedHere = $state(false);
   let error = $state('');
   let catalogError = $state('');
   let status = $state('');
@@ -67,6 +69,7 @@
   const pendingGrants = new SvelteMap<string, PluginPermission[]>();
   const title = $derived(official ? t('Official plugins') : t('Community plugins'));
   const enabled = $derived(manager.enabledFor(official));
+  const catalogEnabled = $derived(enabled && !networkSettings.offline);
   const catalog = $derived(official ? manager.officialCatalog : manager.catalog);
   const catalogRepository = $derived(official ? manager.officialRepository : manager.catalogRepository);
   const sourceRepository = $derived(official ? manager.officialRepository : manager.repository);
@@ -163,10 +166,7 @@
   }
 
   onMount(() => {
-    if (showDownloads) {
-      initialization = initialize();
-      void initialization.then(() => { if (!error) void loadCatalog(); });
-    }
+    if (showDownloads) initialization = initialize();
   });
 
   async function initialize() {
@@ -210,7 +210,7 @@
   }
 
   async function loadCatalog(source = sourceRepository) {
-    if (!source || busy || refreshing) return;
+    if (!catalogEnabled || !source || busy || refreshing) return;
     refreshing = true;
     catalogError = '';
     try {
@@ -221,6 +221,7 @@
         repository = manager.repository;
       }
     } catch (problem) {
+      loadedHere = true;
       catalogError = problem instanceof Error ? problem.message : String(problem);
     } finally {
       refreshing = false;
@@ -521,7 +522,7 @@
     {@const compatible = supportsPluginApi(release)}
     <div class="actions">
       {#if !sameRelease && !differentSource && compatible && enabled}
-        <button class="primary" disabled={busy || refreshing} onclick={() => install(release)}>
+        <button class="primary" disabled={!catalogEnabled || busy || refreshing} onclick={() => install(release)}>
           <Download size={15} aria-hidden="true" /> {installed ? t('Install listed version') : t('Install')}
         </button>
       {/if}
@@ -539,6 +540,8 @@
     {:else if !compatible && !sameRelease}
       <p class="muted setting-description">{t("This version is incompatible with this release of Lode.")}</p>
     {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
+    {:else if networkSettings.offline && !sameRelease && enabled}
+      <p class="muted setting-description">{t('Turn off Offline mode in Settings → General → Network to download plugins in Lode.')}</p>
       <p class="muted setting-description">{t("Allow community plugins in this profile to install.")}</p>
     {/if}
     {#if installed && !differentSource && !sameRelease}
@@ -571,12 +574,20 @@
           {#if listing}{@render catalogActions(listing)}{/if}
           {#if settingsPlugin}{@render pluginSettings(settingsPlugin)}{/if}
           {#if plugin}{@render access(plugin)}{/if}
-          {#if listing?.image}<div class="catalog-preview"><PluginCover item={listing} catalog={catalogRepository} /></div>{/if}
+          {#if listing?.image && catalogEnabled && loadedHere}<div class="catalog-preview"><PluginCover item={listing} catalog={catalogRepository} /></div>{/if}
         {/if}
       </article>
     {/key}
   {:else}
     <div class="catalog-toolbar">
+    {#if showDownloads}
+      <p class="muted">{t('Lode never accesses the internet by default. Browsing the plugin catalog and downloading plugins in Lode require a connection to GitHub.')}</p>
+      {#if networkSettings.offline}
+        <p class="muted">{t('Turn off Offline mode in Settings → General → Network to download plugins in Lode.')}</p>
+      {/if}
+      <p class="muted">{t('To install offline, download a .lode-plugin release asset from the plugin’s GitHub Releases page in your browser. In Lode, go to Settings → Community plugins, allow community plugins, then choose Install from file and select the package.')}</p>
+      <p class="muted">{t('Plugins that require official catalog verification must be installed through the Official plugins catalog.')}</p>
+    {/if}
       <div class="actions">
         <label class="search-field">
           <Search size={18} aria-hidden="true" />
@@ -584,8 +595,9 @@
             placeholder={t('Search plugins…')} bind:this={searchInput} bind:value={query} />
         </label>
         {#if showDownloads}
-          <button class="secondary catalog-refresh" aria-label={t("Refresh catalog")} title={t("Refresh catalog")}
-            disabled={busy || refreshing || !sourceRepository} onclick={() => loadCatalog()}><RefreshCw size={16} aria-hidden="true" /></button>
+          <button class="secondary" disabled={!catalogEnabled || busy || refreshing || !sourceRepository} onclick={() => loadCatalog()}>
+            <RefreshCw size={16} aria-hidden="true" /> {catalog ? t('Refresh catalog') : t('Load plugin catalog')}
+          </button>
         {/if}
         {#if !official}
           <button class="secondary" disabled={!enabled || busy || refreshing} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> {t("Install from file")}</button>
@@ -641,7 +653,7 @@
           </li>
         {/each}
       </ul>
-    {:else if !busy && !refreshing}
+    {:else if !busy && !refreshing && (catalog || search || filter !== 'all')}
       <div class="plugin-empty">
         <span class="settings-plugin-icon" aria-hidden="true"><Search size={21} /></span>
         {#if search}
@@ -651,7 +663,7 @@
           <h3>{filter === 'installed' ? 'No plugins installed' : 'No uninstalled plugins'}</h3>
           <button class="secondary" onclick={() => filter = 'all'}>{t('Show all plugins')}</button>
         {:else}
-          <h3>{catalog ? t('No plugins in this catalog') : t('Catalog unavailable')}</h3>
+          <h3>{t('No plugins in this catalog')}</h3>
         {/if}
       </div>
     {/if}
@@ -667,7 +679,7 @@
 
 {#snippet catalogTools()}
   <div class="plugin-toolbar updates-panel">
-    <label><input class="settings-switch" type="checkbox" role="switch" checked={manager.autoUpdates} disabled={manager.settings?.safeMode || busy || refreshing}
+    <label><input class="settings-switch" type="checkbox" role="switch" checked={manager.autoUpdates} disabled={(!catalogEnabled && !manager.autoUpdates) || busy || refreshing}
       onchange={(event) => {
         const checked = event.currentTarget.checked;
         event.currentTarget.checked = manager.autoUpdates;
@@ -676,7 +688,7 @@
           if (checked) status = `${await manager.checkUpdates(true)} catalog packages updated.`;
         });
       }} /> {t("Automatically update catalog plugins")}</label>
-    <button class="secondary" disabled={manager.settings?.safeMode || busy || refreshing} onclick={() => act(async () => {
+    <button class="secondary" disabled={!catalogEnabled || busy || refreshing} onclick={() => act(async () => {
       status = `${await manager.checkUpdates(true)} catalog packages updated.`;
     })}><RefreshCw size={15} aria-hidden="true" /> {t("Check for plugin updates")}</button>
   </div>
@@ -712,7 +724,7 @@
         <label for="community-repository">{t("Catalog repository")}</label>
         <div class="actions">
           <input id="community-repository" placeholder={t("owner/repository")} maxlength="140" bind:value={repository} required />
-          <button class="secondary" type="submit" disabled={busy || refreshing || !repository.trim()}>{t("Load source")}</button>
+          <button class="secondary" type="submit" disabled={!catalogEnabled || busy || refreshing || !repository.trim()}>{t("Load source")}</button>
         </div>
         <p class="muted">{t("Use the catalog’s public GitHub repository.")}</p>
         {#if catalog}<button class="secondary back-button" type="button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${catalogRepository}/issues`))}>{t("Report a catalog listing")} <ExternalLink size={13} aria-hidden="true" /></button>{/if}

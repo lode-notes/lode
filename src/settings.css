@@ -180,7 +180,6 @@ dialog.plugin-browser-dialog {
 .plugin-browser-dialog .plugin-card:hover:enabled { border-color: var(--accent); background: var(--highlight); }
 .plugin-browser-dialog .catalog-filters button[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .plugin-browser-dialog .catalog-toolbar .secondary, .plugin-browser-dialog .catalog-sort select { min-height: 36px; font-size: .86rem; }
-.plugin-browser-dialog .catalog-toolbar .catalog-refresh { inline-size: 40px; padding-inline: 0; }
 .settings-plugin-icon {
   display: grid;
   flex: none;
