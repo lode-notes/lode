@@ -178,6 +178,17 @@
     });
   }
 
+  async function checkUpdates() {
+    const count = await manager.checkUpdates(true);
+    status = count ? '' : t('No plugin updates found.');
+  }
+
+  function update(id?: string) {
+    return act(async () => {
+      status = t('Plugin updates installed: {count}', { count: await manager.installUpdates(id) });
+    });
+  }
+
   async function act(work: () => Promise<void>) {
     if (busy || refreshing) return;
     busy = true;
@@ -472,6 +483,9 @@
         onclick={() => act(() => setOfflineMode(false))}>{t('Turn off Offline mode')}</button>
     </div>
   {/if}
+  {#if showDownloads && (!selected || selected.installed)}
+    {@render updates()}
+  {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
   {#if refreshing}<p class="notice muted" role="status">{t('Loading catalog…')}</p>{/if}
@@ -680,7 +694,8 @@
   {/if}
 </div>
 
-{#snippet catalogTools()}
+{#snippet updates()}
+  {@const disabled = !catalogEnabled || busy || refreshing || manager.checkingUpdates}
   <div class="plugin-toolbar updates-panel">
     <label><input class="settings-switch" type="checkbox" role="switch" checked={manager.autoUpdates} disabled={(!catalogEnabled && !manager.autoUpdates) || busy || refreshing}
       onchange={(event) => {
@@ -688,13 +703,30 @@
         event.currentTarget.checked = manager.autoUpdates;
         void act(async () => {
           manager.setAutoUpdates(checked);
-          if (checked) status = `${await manager.checkUpdates(true)} catalog packages updated.`;
+          if (checked) await checkUpdates();
         });
-      }} /> {t("Automatically update catalog plugins")}</label>
-    <button class="secondary" disabled={!catalogEnabled || busy || refreshing} onclick={() => act(async () => {
-      status = `${await manager.checkUpdates(true)} catalog packages updated.`;
-    })}><RefreshCw size={15} aria-hidden="true" /> {t("Check for plugin updates")}</button>
+      }} /> {t('Automatically check for plugin updates')}</label>
+    <button class="secondary" {disabled} onclick={() => act(checkUpdates)}><RefreshCw size={15} aria-hidden="true" /> {t("Check for plugin updates")}</button>
   </div>
+  {#if enabled && manager.availableUpdates.length}
+    <div class="updates-panel">
+      <div class="plugin-toolbar">
+        <strong>{t('Plugin updates available: {count}', { count: manager.availableUpdates.length })}</strong>
+        {#if manager.availableUpdates.length > 1}
+          <button class="primary" {disabled} onclick={() => update()}>{t('Update all')}</button>
+        {/if}
+      </div>
+      {#each manager.availableUpdates as { current, version, release } (release.id)}
+        <div class="plugin-toolbar">
+          <span>{displayLabel(current.manifest.name)} · {current.official ? t('Official catalog') : t('Community catalog')} · v{current.manifest.version} → v{version}</span>
+          <button class="secondary" {disabled} onclick={() => update(release.id)}>{t('Update {name}', { name: displayLabel(current.manifest.name) })}</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet catalogTools()}
   {#if !official && enabled && !busy && !refreshing}
     <div class="drop-area" data-plugin-package-drop role="region" aria-label={t("Plugin package drop area")} ondragover={(event) => event.preventDefault()}
       ondrop={(event) => { event.preventDefault(); void importFile(event.dataTransfer?.files[0]); }}><Upload size={15} aria-hidden="true" /> <span>{t("Drop a")} <code>.lode-plugin</code> {t("package here")}</span></div>

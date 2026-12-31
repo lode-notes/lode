@@ -45,6 +45,8 @@ Set the first ready version in `manifest.json` and smoke-test the package. Every
 
 [Submit the published catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin) for your first listing and each update. Catalog maintainers review listings before they appear in Lode. You can also attach the two assets manually. If you built locally, use your actual `owner/repo` in the entry.
 
+For [in-place updates](https://github.com/lode-notes/community-plugins#deliver-in-place-updates), keep the same manifest ID and publisher repository, increment the manifest version, and replace the listing with the new release’s `catalog-entry.json` in your catalog PR. After merge, Lode offers the new version to catalog installs. No updater code is needed in your plugin.
+
 Add your own license if you want to grant others rights to your source; Lode doesn’t require plugin source to be public.
 
 ## Contributing

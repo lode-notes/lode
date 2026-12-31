@@ -181,7 +181,9 @@ Search by name, author, or keyword. Choose **All**, **Installed**, or **Not inst
 | Browse or pick a release | Select a card. Catalogs with multiple releases show a release picker in the details. |
 | Review access, missing dependencies, or logs | **Project access** for the selected plugin or **Catalog tools → Plugin logs** |
 | Change plugin preferences | **Settings** for the selected plugin |
-| Update manually or automatically | Open **Catalog tools** and choose **Check for plugin updates** or **Automatically update catalog plugins**. |
+| Check for updates | In **Official plugins** or **Community plugins**, choose **Check for plugin updates**. Turn on **Automatically check for plugin updates** to check at startup and every six hours while Lode is visible and online. |
+| Install updates | Review current and available versions across enabled catalogs. Choose **Update** beside a plugin or **Update all** for the whole list. Checks never install updates. You may need to approve project access again. |
+| Update other plugins | For file installs, choose **Install from file** with the newer `.lode-plugin`. Bundled plugins update with Lode. |
 | Revert or uninstall | **Switch to** the previous version or **Uninstall** in the selected plugin’s details |
 | Temporarily disable downloaded plugins | Launch Lode with `--safe-mode`. |
 

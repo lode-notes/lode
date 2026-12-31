@@ -206,6 +206,12 @@ export class CommunityPlugins {
   );
   watchedFile = $state('');
   autoUpdates = $state(readPreference(updatesKey) === 'true');
+  private candidates = $state.raw<{ release: CatalogRelease; version: string; current: InstalledPlugin }[]>([]);
+  availableUpdates = $derived(this.candidates.filter(({ current }) =>
+    this.enabledFor(!!current.official) && this.plugins.some(plugin =>
+      plugin.manifest.id === current.manifest.id && plugin.sha256 === current.sha256 &&
+      plugin.repository === current.repository && plugin.catalog === current.catalog)));
+  checkingUpdates = $state(false);
   private updating?: Promise<number>;
   private lastUpdateCheck = 0;
   private stopWatch?: () => void;
@@ -257,27 +263,34 @@ export class CommunityPlugins {
     if (!this.settings || this.settings.safeMode
       || (!manual && (!this.autoUpdates || Date.now() - this.lastUpdateCheck < 6 * 60 * 60_000))) return Promise.resolve(0);
     this.lastUpdateCheck = Date.now();
-    this.updating = this.updateFromCatalogs(manual).finally(() => { this.updating = undefined; });
+    this.checkingUpdates = true;
+    this.updating = this.updateFromCatalogs(manual).catch(error => {
+      this.record('lode', 'warn', String(error));
+      if (manual) throw error;
+      return 0;
+    }).finally(() => { this.updating = undefined; this.checkingUpdates = false; });
     return this.updating;
   }
 
   private async updateFromCatalogs(manual: boolean) {
-    let updated = 0;
     const errors: string[] = [];
     const before = this.plugins;
-    const releases: CatalogRelease[] = [];
+    const candidates: typeof this.candidates = [];
     const sources = new Set(before.filter((plugin) => this.enabledFor(!!plugin.official))
       .flatMap((plugin) => plugin.catalog ? [plugin.catalog] : []));
     for (const repositoryName of sources) {
       try {
         const catalog = await invoke<Catalog>('community_catalog', { repositoryName });
-        if (catalog.stale) throw new Error('The catalog is offline.');
+        if (catalog.stale) throw new Error(t('The catalog is offline.'));
+        if (repositoryName === this.officialRepository) this.officialCatalog = catalog;
+        else if (repositoryName === this.catalogRepository) this.catalog = catalog;
         for (const item of catalog.plugins) {
           const prior = before.find((plugin) => plugin.manifest.id === item.id);
           if (!prior || !this.enabledFor(!!prior.official) || prior.catalog !== repositoryName || prior.repository !== item.repository
             || !supportsPluginApi(item) || compareVersions(item.version, prior.manifest.version) <= 0
             || (!manual && item.version === prior.previousVersion)) continue;
-          releases.push({ repository: repositoryName, id: item.id, sha256: item.sha256 });
+          candidates.push({ current: prior, version: item.version,
+            release: { repository: repositoryName, id: item.id, sha256: item.sha256 } });
         }
       } catch (error) {
         const problem = `${repositoryName}: ${String(error)}`;
@@ -285,23 +298,20 @@ export class CommunityPlugins {
         errors.push(problem);
       }
     }
-    if (releases.length && (manual || this.autoUpdates)) {
-      try {
-        await this.install({ kind: 'catalogBatch', releases });
-        for (const plugin of this.plugins) {
-          const prior = before.find((item) => item.manifest.id === plugin.manifest.id);
-          if (prior?.sha256 === plugin.sha256) continue;
-          this.record(plugin.manifest.id, 'info', `Installed catalog version ${plugin.manifest.version}.`);
-          updated++;
-        }
-      } catch (error) {
-        const problem = String(error);
-        this.record('lode', 'warn', problem);
-        errors.push(problem);
-      }
-    } else if (sources.size) await this.reload();
-    if (manual && errors.length) throw new Error(`${updated} updated. ${errors.join(' ')}`);
-    return updated;
+    if (sources.size) await this.reload();
+    this.candidates = candidates;
+    if (errors.length) throw new Error(errors.join(' '));
+    return this.availableUpdates.length;
+  }
+
+  async installUpdates(id?: string) {
+    const releases = this.availableUpdates.filter(update => !id || update.release.id === id)
+      .map(update => update.release);
+    if (!releases.length) throw new Error(t('Check for plugin updates'));
+    await this.install({ kind: 'catalogBatch', releases });
+    this.candidates = this.availableUpdates;
+    return releases.filter(release => this.plugins.some(plugin =>
+      plugin.manifest.id === release.id && plugin.sha256 === release.sha256)).length;
   }
 
   async browse(repository = this.repository) {

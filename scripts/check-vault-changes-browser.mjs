@@ -1657,14 +1657,23 @@ test('Plugin mounts trusted UI, uses host CodeMirror, routes links, and resumes 
     await page.keyboard.press('Enter');
     await page.locator('[data-trusted-markdown="reading"]').getByText('Open plugin', { exact: true }).click();
     await page.getByText('Scripted view body', { exact: true }).waitFor();
+  }, false, 'trusted'));
+
+test('Plugin update checks keep the active release until the user installs', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    const widget = page.getByText('Trusted widget', { exact: true });
+    await widget.waitFor();
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /^Installed/ }).click();
     await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
-    await page.getByText('Catalog tools', { exact: true }).click();
-    await page.getByLabel('Automatically update catalog plugins').check();
-    await page.getByText('1 catalog packages updated.', { exact: true }).waitFor();
+    await page.getByLabel('Automatically check for plugin updates').check();
+    await page.getByText('Plugin updates available: 1', { exact: true }).waitFor();
+    assert.equal(await page.locator('style[data-lode-plugin="fixture.shortcuts"]').count(), 1);
+    await page.getByRole('button', { name: 'Check for plugin updates', exact: true }).click();
+    await page.getByRole('button', { name: 'Update Shortcut Fixture' }).click();
+    await page.getByText('Plugin updates installed: 1', { exact: true }).waitFor();
     await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
     await widget.waitFor({ state: 'detached' });
     assert.equal(await page.locator('style[data-lode-plugin="fixture.shortcuts"]').count(), 0);
