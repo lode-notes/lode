@@ -401,7 +401,10 @@ for (const mobile of [false, true]) {
               }
               case 'community_catalog': {
                 if (args.repositoryName === 'lode-notes/official-plugins') {
-                  return { plugins: [], stale: false, officialUpdatesRequireLode: '1.6.0' };
+                  return { plugins: [
+                    catalogListing,
+                    { ...catalogListing, id: 'lode-tools.ai', name: 'Lode AI', author: 'Lode', repository: 'lode-notes/official-plugins' },
+                  ], stale: false, officialUpdatesRequireLode: '1.6.0' };
                 }
                 if (args.repositoryName !== 'example/catalog') return { plugins: [], stale: false };
                 if (fixture.catalogOffline) throw new Error('Catalog is offline');
@@ -561,6 +564,24 @@ for (const mobile of [false, true]) {
       assert.equal(await page.evaluate(() => window.fixture.api.platform), mobile ? 'mobile' : 'desktop');
 
       await testSettingsSearch(page);
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Official plugins', exact: true }).click();
+      const official = page.getByRole('dialog', { name: 'Official plugins' });
+      await official.getByRole('button', { name: /^(Load plugin catalog|Refresh catalog)$/ }).click();
+      const officialList = official.getByRole('list', { name: 'Official plugins' });
+      await officialList.getByRole('button', { name: 'Catalog-only fixture' }).waitFor();
+      const officialSort = official.getByRole('combobox', { name: 'Sort' });
+      const firstOfficialCard = officialList.getByRole('button').first();
+      const lodeAiCard = officialList.getByRole('button', { name: 'Lode AI', exact: true });
+      for (const sort of ['name', 'name-desc', 'installed']) {
+        await officialSort.selectOption(sort);
+        await firstOfficialCard.and(lodeAiCard).waitFor();
+      }
+      const officialSearch = official.getByRole('searchbox', { name: 'Search official plugins' });
+      await officialSearch.fill('Daily Notes');
+      await firstOfficialCard.and(officialList.getByRole('button', { name: 'Daily Notes', exact: true })).waitFor();
+      assert.equal(await lodeAiCard.count(), 0);
+      await official.getByRole('button', { name: 'Close dialog' }).click();
 
       const findCommand = async (title) => {
         await page.getByRole('button', { name: 'Command palette', exact: true }).click();

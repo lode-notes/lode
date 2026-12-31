@@ -25,7 +25,7 @@
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
-  import { isOfficialLodeAi, mountLodeAiSettings } from '../lib/plugin-ai';
+  import { isOfficialLodeAi, LODE_AI_PLUGIN_ID, mountLodeAiSettings } from '../lib/plugin-ai';
   import { revealSetting, type SettingsSearchResult } from '../lib/settings-search';
   import { networkSettings } from '../lib/network-settings.svelte';
 
@@ -114,7 +114,8 @@
   const visiblePlugins = $derived(plugins.filter((item) =>
     (filter === 'all' || isInstalled(item) === (filter === 'installed'))
     && [item.id, item.name, item.author, item.description, displayLabel(item.name), displayLabel(item.description ?? '')].join(' ').toLowerCase().includes(search))
-    .sort((a, b) => (sort === 'installed' ? Number(isInstalled(b)) - Number(isInstalled(a)) : 0)
+    .sort((a, b) => (official ? Number(b.id === LODE_AI_PLUGIN_ID) - Number(a.id === LODE_AI_PLUGIN_ID) : 0)
+      || (sort === 'installed' ? Number(isInstalled(b)) - Number(isInstalled(a)) : 0)
       || (sort === 'name-desc' ? displayLabel(b.name).localeCompare(displayLabel(a.name)) : displayLabel(a.name).localeCompare(displayLabel(b.name)))
       || a.id.localeCompare(b.id)));
   const selected = $derived(plugins.find((item) => item.id === selection));

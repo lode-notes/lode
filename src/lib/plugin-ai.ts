@@ -5,8 +5,10 @@ import { t } from './i18n.svelte';
 import { supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
 import type { PluginPerformance } from '../plugins/performance';
 
+export const LODE_AI_PLUGIN_ID = 'lode-tools.ai';
+
 export function isOfficialLodeAi(plugin: InstalledPlugin) {
-  return !!plugin.official && plugin.manifest.id === 'lode-tools.ai'
+  return !!plugin.official && plugin.manifest.id === LODE_AI_PLUGIN_ID
     && supportsPluginApi(plugin.manifest) && plugin.manifest.permissions.includes('ai:ask');
 }
 
