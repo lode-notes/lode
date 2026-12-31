@@ -22,8 +22,9 @@ import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { NoteLinkIndex } from './note-link-index';
-import { tagInBranch, tagKey, tagName } from './note-tags';
+import { tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
+import type { TagMove } from './tag-browser';
 import { collectTagSchemas } from './tag-schemas';
 import { canvasByteLimit } from './json-canvas';
   import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, numberedNotePath, parentPath, pathInFolder, portableFolder, portableProjectPath, projectLinkTarget, safeRelative } from './paths';
@@ -3602,23 +3603,24 @@ export class Workspace {
     });
   }
 
-  async renameTag(from: string, to: string, confirmed: readonly string[] = []) {
-    const current = tagName(from);
-    const destination = tagName(to);
-    if (!current || !destination) throw new Error('Use letters, numbers, underscores, hyphens, and slashes, with at least one letter.');
-    const key = tagKey(current);
+  async renameTags(moves: readonly TagMove[], confirmed: readonly string[] = []) {
+    const normalized = moves.map(({ from, to }) => {
+      const current = tagName(from), destination = tagName(to);
+      if (!current || !destination) throw new Error(t('Use letters, numbers, underscores, hyphens, and slashes, with at least one letter.'));
+      return { from: current, to: destination };
+    });
     return this.manageFiles(async (vault) => {
       const { entries, skippedFolders } = await vault.list();
-      if (skippedFolders) throw new Error('Some project folders could not be read. Restore access before renaming tags.');
-      const { tagRename } = await import('./note-tag-rename');
-      const rename = tagRename(current, destination);
+      if (skippedFolders) throw new Error(t('Some project folders could not be read. Restore access before renaming tags.'));
+      const { renameTagBranches } = await import('./note-tag-rename');
+      const rename = renameTagBranches(normalized);
       const notes = entries.filter(({ kind }) => kind === 'note');
       const updates: LinkUpdate[] = [];
       const stale: { path: string; source: string }[] = [];
       let skippedHeaders = 0;
       for (let offset = 0; offset < notes.length; offset += 8) {
         const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => {
-          const previous = await vault.readNote(path).catch((error) => { throw new Error(`Could not read “${path}”. ${message(error)}`); });
+          const previous = await vault.readNote(path).catch((error) => { throw new Error(t('Could not read “{path}”. {reason}', { path, reason: message(error) })); });
           return { path, previous, ...rename.update(previous) };
         }));
         for (const { path, previous, markdown, skippedHeader } of batch) {
@@ -3626,7 +3628,7 @@ export class Workspace {
           if (markdown !== previous) updates.push({ path, previous, markdown });
           else {
             const entry = this.index.get(path);
-            if (entry && [...entry.tags, ...entry.tagAliases].some((name) => tagInBranch(tagKey(name), key))) {
+            if (entry && [...entry.tags, ...entry.tagAliases].some((name) => rename.move(name) !== undefined)) {
               stale.push({ path, source: previous });
             }
           }
@@ -3643,7 +3645,7 @@ export class Workspace {
       const files = new Set(notes.map(({ path }) => path));
       for (const path of this.index.keys()) if (!files.has(path)) this.removeIndexedNote(path);
       this.startIndex(vault, 0);
-      return { kind: 'renamed' as const, updated: updates.length, skippedHeaders, name: destination };
+      return { kind: 'renamed' as const, updated: updates.length, skippedHeaders };
     });
   }
 

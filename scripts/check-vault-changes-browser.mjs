@@ -2115,6 +2115,55 @@ test('organizes tag branches, opens tag pages, and confirms tag merges before wr
     await page.locator('.document-pane[data-active] [data-note-path="Tag - work - review.md"]').waitFor();
   }));
 
+test('sorts, recolors, applies, and moves selected tag branches', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.fixture.write('Copy.md', '# Copy\n\n#zeta/child #alpha\n');
+      window.fixture.write('Other.md', '# Other\n\n#zeta/child #target\n');
+      window.fixture.write('Kept.md', '# Kept\n\n#newest\n');
+    });
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Refresh project');
+    await page.getByRole('option').filter({ hasText: 'Refresh project' }).click();
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    const panel = page.locator('#panel-tags');
+    const row = (tag) => panel.getByRole('button', { name: new RegExp(`^#${tag},`) });
+    const firstTag = () => panel.locator('.tag-branch-label').first().getAttribute('aria-label');
+    await panel.getByRole('button', { name: '#zeta/child, 2 notes', exact: true }).waitFor();
+    await panel.getByLabel('Sort tags').selectOption('usage');
+    assert.equal(await firstTag(), '#zeta, 2 notes');
+    await panel.getByLabel('Sort tags').selectOption('recent');
+    await page.waitForFunction(() => document.querySelector('#panel-tags .tag-branch-label')?.getAttribute('aria-label') === '#newest, 1 note');
+
+    const selectTags = async () => {
+      await panel.getByRole('button', { name: 'Select tags', exact: true }).click();
+      await panel.getByRole('checkbox', { name: 'Select #zeta/child', exact: true }).check();
+      await panel.getByRole('checkbox', { name: 'Select #alpha', exact: true }).check();
+    };
+    await selectTags();
+    await panel.getByLabel('Set tag color').selectOption('purple');
+    await panel.getByLabel('Filter by color').selectOption('purple');
+    assert.equal(await panel.locator('.tag-branch-label').count(), 2);
+    await panel.getByRole('button', { name: 'Apply to current note', exact: true }).click();
+    await page.getByText('Tags applied to the current note.', { exact: true }).waitFor();
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(() => /"tags": \[[^\n]*"zeta\/child"[^\n]*"alpha"/u.test(window.fixture.read('00 Home.md')));
+
+    await selectTags();
+    await panel.getByRole('button', { name: 'Move tags…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Move tags', exact: true });
+    await dialog.getByLabel('Destination parent tag').fill('zeta/child');
+    assert.equal(await dialog.getByRole('button', { name: 'Move tags', exact: true }).isDisabled(), true);
+    await dialog.getByLabel('Destination parent tag').fill('target');
+    await dialog.getByRole('button', { name: 'Move tags', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await read('Copy.md'), /#target\/child #target\/alpha/u);
+    assert.match(await read('00 Home.md'), /"tags": \[[^\n]*"target\/child"[^\n]*"target\/alpha"/u);
+    assert.match(await row('target/child').getAttribute('aria-label'), /Purple$/u);
+    assert.match(await row('target/alpha').getAttribute('aria-label'), /Purple$/u);
+    assert.equal(await panel.locator('.tag-branch-label').count(), 2);
+  }));
+
 test('scopes the Tags sidebar to the active note, its folder tree, or the project', { timeout: 90_000 }, () =>
   withProject(async ({ page }) => {
     await page.evaluate(() => {

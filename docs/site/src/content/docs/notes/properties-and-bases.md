@@ -53,6 +53,10 @@ Controls write to YAML, creating missing properties on change. Check Source view
 
 Open **Tags** in the sidebar to browse nested tags. Selecting `#work` lists notes tagged `#work` or any of its subtags, with each note listed once. Use the tag’s actions menu or right-click a tag in a note to start a search, require or exclude the tag in your current search, or open a random matching note.
 
+Sort tags by name, number of matching notes, or **Last used**, which uses the most recently modified matching note. Sorting keeps nested tags together. Use **Filter by color** to find tags with a specific color or tags without one.
+
+Choose **Select tags**, then check one or more tags. **Set tag color** saves colors for this project on the current device. **Move tags** moves the branches and their subtags under the parent you enter. Leave the parent blank to move them to the top level. **Apply to current note** adds the selected tags to the active note’s properties.
+
 Use **Rename tag** or **Rename tag across project** to update Markdown tags, YAML tags, and tag page aliases. Renaming `#work` to `#projects` also renames `#work/review` to `#projects/review`. Drag a tag onto another to fill in its new parent, or drag it into the editor to insert its text. If the target exists, review and choose **Merge tags**. Originals are available in File Recovery.
 
 Choose **Create tag page** to create a note for the tag. You can also associate an existing note by adding a quoted tag alias such as `aliases: ["#work/review"]` to its frontmatter. The alias stays with the note when it moves. Use **Open tag page**, find it by its alias in the command palette, or Alt-click (Option-click on Mac) the tag. When several notes share the alias, the Tags sidebar lists the matching pages.

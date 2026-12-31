@@ -23,7 +23,8 @@ const { analyzeNote, findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnot
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { automaticFootnotes, markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
-const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
+const { renameTagBranches, tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
+const { moveTagColors, planTagMoves } = await server.ssrLoadModule('/src/lib/tag-browser.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
@@ -792,6 +793,18 @@ test('renames nested tags and tag page aliases while preserving unrelated Markdo
   assert.equal(caseOnly.update('#work/child\n').markdown, '#Work/child\n');
   assert.deepEqual(caseOnly.collisions(), []);
   assert.throws(() => tagRename('Projects', 'projects/active'), /outside this tag branch/);
+});
+
+test('moving overlapping selections moves each branch once and detects shared destinations', () => {
+  const moves = planTagMoves(['work/review/detail', 'work/review', 'drafts/review'], '#Archive');
+  assert.deepEqual(moves, [{ from: 'work/review', to: 'Archive/review' }, { from: 'drafts/review', to: 'Archive/review' }]);
+  assert.equal(planTagMoves(['work/review'], 'work/review/detail'), undefined);
+  const rename = renameTagBranches(moves);
+  assert.equal(rename.update('#work/review/detail #drafts/review/detail #archive/review').markdown,
+    '#Archive/review/detail #Archive/review/detail #archive/review');
+  assert.deepEqual(rename.collisions(), ['archive/review/detail']);
+  const colors = new Map([['work/review/detail', 'red'], ['drafts/review/detail', 'blue'], ['archive/review/detail', 'green']]);
+  assert.deepEqual([...moveTagColors(colors, moves)], [['archive/review/detail', 'green']]);
 });
 
 test('new note frontmatter fills only the local date and preserves supplied frontmatter', () => {

@@ -293,6 +293,7 @@
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagKey, tagName } from './lib/note-tags';
   import type { TagScope } from './lib/note-tags';
+  import { loadTagColors, moveTagColors, planTagMoves, saveTagColors, type TagColor } from './lib/tag-browser';
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { androidApp, closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
@@ -547,7 +548,7 @@
     'recent-vaults': t('Open project'), paste: t('Paste Lab'), 'import-pdf': t('Import PDF'),
     'heading-color': t('Heading color'), recovery: t('File Recovery'), compare: t('Compare versions'),
     workspaces: t('Workspaces'), export: t('Print and export'), properties: t('Note properties'),
-    'add-alias': t('Add alias'), 'add-tag': t('Add tag'), 'rename-tag': t('Rename tag'),
+    'add-alias': t('Add alias'), 'add-tag': t('Add tag'), 'rename-tag': t('Rename tag'), 'move-tags': t('Move tags'),
     'insert-template': t('Insert template'), 'new-template': t('Create template'),
     'note-from-template': t('New note from template'), 'daily-template': t('Create daily note'),
     'extract-note': t('Extract to a new note'), 'merge-notes': t('Merge notes'),
@@ -854,7 +855,9 @@
   let selectedTag = $state('');
   let tagScope = $state<TagScope>('project');
   let renameTagFrom = $state('');
+  let moveTagNames = $state.raw<readonly string[]>([]);
   let tagMerge = $state<string[]>([]);
+  const plannedTagMoves = $derived(currentModal === 'move-tags' ? planTagMoves(moveTagNames, newTitle) : undefined);
   let showHiddenFolders = $state(false);
   let revealFolder = $state<{ path: string; target?: string }>({ path: '' });
   let folderPreview = $state.raw<{ vault: typeof model.vault; path: string }>();
@@ -1068,6 +1071,8 @@
   const draftSnapshot = $derived(note?.draftSnapshot ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  let tagColorOverride = $state.raw<{ project: string | null; colors: ReadonlyMap<string, TagColor> }>();
+  const browserTagColors = $derived(tagColorOverride?.project === vaultKey ? tagColorOverride.colors : loadTagColors(vaultKey));
   const sidebarJournalMonth = $derived(dockJournalMonth?.project === vaultKey ? dockJournalMonth.date : activeJournalDate ?? new Date());
   const linkableProjects = $derived([...recentVaults, ...favoriteVaults, ...(vaultKey ? [vaultKey] : [])]);
   $effect(() => {
@@ -8640,6 +8645,43 @@
     openContextMenu(event, [...tagActions(name, tagScope), extra], { surface: 'explorer' });
   }
 
+  function updateTagColors(colors: ReadonlyMap<string, TagColor>) {
+    saveTagColors(vaultKey, colors);
+    tagColorOverride = { project: vaultKey, colors };
+  }
+
+  function colorTags(names: readonly string[], color?: TagColor) {
+    const next = new Map(browserTagColors);
+    for (const name of names) {
+      if (color) next.set(tagKey(name), color);
+      else next.delete(tagKey(name));
+    }
+    updateTagColors(next);
+  }
+
+  async function tagNoteDates(paths: ReadonlySet<string>, signal: AbortSignal) {
+    void model.fileMetadataRevision;
+    const entries = model.notes.filter(({ path }) => paths.has(path)).map((entry) => ({
+      path: entry.path, modifiedAt: model.documents.get(entry.path)?.lastSavedAt ?? entry.modifiedAt,
+    }));
+    const dated = await model.searchDatedCorpus(entries, signal);
+    return new Map(dated.map(({ path, modifiedAt }) => [path, modifiedAt ?? 0]));
+  }
+
+  function applySelectedTags(names: readonly string[]) {
+    const document = note;
+    if (!document || model.busy || document.outsideVersion !== undefined) return false;
+    const source = document.draft;
+    const existing = new Set(document.analysis?.tags.map(tagKey));
+    try {
+      let markdown = source;
+      for (const name of names) if (!existing.has(tagKey(name))) markdown = addNoteMetadata(markdown, 'tag', name);
+      if (markdown !== source) applyNoteFrontmatter(document, source, markdown);
+      notify(markdown === source ? t('These tags are already on the current note.') : t('Tags applied to the current note.'));
+      return true;
+    } catch (error) { uiError = message(error); return false; }
+  }
+
   async function openTagRename(name: string, destination = name) {
     if (!model.vault || model.busy) return;
     await showModal('rename-tag');
@@ -8651,23 +8693,36 @@
     dialog.querySelector('input')?.select();
   }
 
+  async function openTagMove(names: readonly string[]) {
+    if (!model.vault || model.busy) return;
+    moveTagNames = names;
+    tagMerge = [];
+    await showModal('move-tags');
+  }
+
   async function submitTagRename(event: SubmitEvent) {
     event.preventDefault();
     if (model.busy) return;
+    const moving = currentModal === 'move-tags';
+    const moves = moving ? plannedTagMoves : [{ from: renameTagFrom, to: newTitle }];
+    if (!moves?.length) return;
     modalError = '';
     try {
-      const result = await model.renameTag(renameTagFrom, newTitle, tagMerge);
+      const result = await model.renameTags(moves, tagMerge);
       if (result.kind === 'merge') {
         tagMerge = result.collisions;
         await tick();
         dialog.querySelector<HTMLButtonElement>('.modal-form button[type="submit"]')?.focus();
         return;
       }
-      const { updated, skippedHeaders, name } = result;
+      const { updated, skippedHeaders } = result;
+      updateTagColors(moveTagColors(browserTagColors, moves.map(({ from, to }) => ({ from, to: tagName(to)! }))));
       closeModal();
-      showTag(name);
-      notify(`Renamed tag in ${updated} ${updated === 1 ? 'note' : 'notes'}`);
-      if (skippedHeaders) uiError = `${skippedHeaders} ${skippedHeaders === 1 ? 'note has' : 'notes have'} invalid YAML. Those headers were skipped.`;
+      if (!moving) showTag(newTitle);
+      notify(moving ? t('Moved tags in {count} notes.', { count: updated }) : updated === 1
+        ? t('Renamed tag in 1 note') : t('Renamed tag in {count} notes', { count: updated }));
+      if (skippedHeaders) uiError = skippedHeaders === 1 ? t('1 note has invalid YAML. That header was skipped.')
+        : t('{count} notes have invalid YAML. Those headers were skipped.', { count: skippedHeaders });
     } catch (error) { modalError = message(error); }
   }
 
@@ -10579,7 +10634,8 @@
           {#if layout.explorerTab === 'tags'}
             {#key vaultKey}
               <TagBrowser projectTags={model.tagBranches} {activePath} bind:scope={tagScope} selected={selectedTag}
-                indexing={model.indexing} canRename={Boolean(model.vault)} disabled={workspaceBusy}
+                indexing={model.indexing} canRename={Boolean(model.vault)} canApply={Boolean(note && note.outsideVersion === undefined)} disabled={workspaceBusy}
+                colors={browserTagColors} loadDates={tagNoteDates} oncolor={colorTags} onmove={openTagMove} onapply={applySelectedTags}
                 onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })}
                 onpage={openTagPage} onrename={openTagRename} onmenu={tagContextMenu} />
             {/key}
@@ -11658,16 +11714,28 @@
     {:catch}
       <p class="modal-error" role="alert">{t('Could not load file information.')}</p>
     {/await}
-  {:else if currentModal === 'rename-tag'}
+  {:else if currentModal === 'rename-tag' || currentModal === 'move-tags'}
+    {@const moving = currentModal === 'move-tags'}
     <form class="modal-form" onsubmit={submitTagRename}>
-      <label for="tag-new-name">{t("New name for #")}{renameTagFrom}</label>
-      <input id="tag-new-name" bind:value={newTitle} oninput={() => tagMerge = []} disabled={model.busy} required />
-      <p class="muted">{t("Updates this tag and its subtags in Markdown, YAML tags, and tag page aliases across the project.")}</p>
-      {#if tagMerge.length}
-        <p role="alert">{t("This will merge into")} {tagMerge.slice(0, 5).map((tag) => `#${tag}`).join(', ')}{tagMerge.length > 5 ? ` and ${tagMerge.length - 5} more` : ''}{t(". To undo a merge, restore the affected notes from File Recovery.")}</p>
+      <label for="tag-new-name">{moving ? t('Destination parent tag') : t('New name for #{tag}', { tag: renameTagFrom })}</label>
+      <input id="tag-new-name" bind:value={newTitle} oninput={() => tagMerge = []} disabled={model.busy} required={!moving}
+        list={moving ? 'tag-destinations' : undefined} />
+      {#if moving}
+        <datalist id="tag-destinations">
+          {#each paletteTags as { id, title } (id)}<option value={title}></option>{/each}
+        </datalist>
+        <p class="muted">{t('Leave the parent blank to move the selected tags to the top level. Subtags move with their parent.')}</p>
+        {#if !plannedTagMoves}<p role="alert">{t('Enter a valid parent outside the selected tag branches.')}</p>{/if}
+      {:else}
+        <p class="muted">{t('Updates this tag and its subtags in Markdown, YAML tags, and tag page aliases across the project.')}</p>
       {/if}
-      <button class="primary" type="submit" disabled={model.busy || !tagName(newTitle) || tagName(newTitle) === renameTagFrom}>
-        {tagMerge.length ? 'Merge tags' : 'Rename tag'}
+      {#if tagMerge.length}
+        <p role="alert">{t('These changes will merge into {tags}. To undo a merge, restore the affected notes from File Recovery.', {
+          tags: tagMerge.slice(0, 5).map((tag) => `#${tag}`).join(', ') + (tagMerge.length > 5 ? t(' and {count} more', { count: tagMerge.length - 5 }) : ''),
+        })}</p>
+      {/if}
+      <button class="primary" type="submit" disabled={model.busy || (moving ? !plannedTagMoves?.length : !tagName(newTitle) || tagName(newTitle) === renameTagFrom)}>
+        {tagMerge.length ? t('Merge tags') : moving ? t('Move tags') : t('Rename tag')}
       </button>
     </form>
   {:else if currentModal === 'export' && exportSource}

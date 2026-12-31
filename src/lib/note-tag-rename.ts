@@ -1,23 +1,36 @@
 import { frontmatter, renameFrontmatterTags } from './frontmatter';
 import { markdownEditor } from './live-editor';
+import { t } from './i18n.svelte';
 import { tagInBranch, tagKey } from './note-tags';
+import { tagMover, type TagMove } from './tag-browser';
 
 export function tagRename(from: string, to: string) {
-  const key = tagKey(from);
-  const target = tagKey(to);
-  const depth = from.split('/').length;
-  const moves = new Map<string, string>();
+  return renameTagBranches([{ from, to }]);
+}
+
+export function renameTagBranches(moves: readonly TagMove[]) {
+  const sources = moves.map(({ from }) => tagKey(from));
+  const targets = moves.map(({ to }) => tagKey(to));
+  if (targets.some((target, index) => sources.some((source) => target !== sources[index] && tagInBranch(target, source)))) {
+    throw new Error(t('Choose a destination outside this tag branch.'));
+  }
+  const move = tagMover(moves);
+  const needles = [...new Set([...sources, ...targets])].map((name) => `#${name}`);
+  const destinations = new Map<string, string>();
+  const merged = new Set<string>();
   const existing = new Set<string>();
-  if (key !== target && tagInBranch(target, key)) throw new Error('Choose a destination outside this tag branch.');
 
   function rename(name: string) {
     const current = tagKey(name);
-    if (tagInBranch(current, key)) {
-      const next = [to, ...name.normalize('NFC').split('/').slice(depth)].join('/');
-      moves.set(current, tagKey(next));
+    const next = move(name);
+    if (next !== undefined) {
+      const target = tagKey(next);
+      const first = destinations.get(target);
+      if (first !== undefined && first !== current) merged.add(target);
+      destinations.set(target, current);
       return next;
     }
-    if (tagInBranch(current, target)) existing.add(current);
+    if (targets.some((target) => tagInBranch(current, target))) existing.add(current);
   }
 
   function update(source: string) {
@@ -28,7 +41,7 @@ export function tagRename(from: string, to: string) {
     let markdown = source;
     let skippedHeader = false;
 
-    if (normalized.includes(`#${key}`) || normalized.includes(`#${target}`)) {
+    if (needles.some((needle) => normalized.includes(needle))) {
       const edits: { from: number; to: number; insert: string }[] = [];
       markdownEditor.language.parser.parse(body).iterate({ enter(node) {
         if (node.name !== 'NoteTag') return;
@@ -48,5 +61,5 @@ export function tagRename(from: string, to: string) {
     return { markdown, skippedHeader };
   }
 
-  return { update, collisions: () => [...new Set(moves.values())].filter((name) => existing.has(name)).sort() };
+  return { update, move, collisions: () => [...destinations.keys()].filter((name) => merged.has(name) || existing.has(name)).sort() };
 }
