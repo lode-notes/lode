@@ -120,6 +120,9 @@ type ChatContext = {
   insert?: (text: string, replaceSelection?: boolean) => boolean;
   reviewInEditor?: (text: string) => boolean;
   applyEdits?: (edits: readonly { path: string; expected: string; markdown: string }[]) => Promise<void>;
+  actionFiles?: () => readonly { path: string; kind: 'note' | 'attachment' }[];
+  prepareRelocation?: (kind: 'rename' | 'move', path: string, destination: string, signal: AbortSignal) =>
+    Promise<{ to: string; apply(): Promise<void> }>;
   save(title: string, text: string): Promise<boolean>;
   openNote(path: string, passage?: AiPassage): Promise<void>;
 };

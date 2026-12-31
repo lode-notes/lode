@@ -3212,7 +3212,7 @@ export class Workspace {
   }
 
   async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
-    plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean },
+    plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean; expectedSource?: string },
     onRelocated?: (paths: ReadonlyMap<string, string>) => void, backgroundPreparation = false) {
     const updateLinks = Boolean(plugin) || this.linkSettings.updateLinks;
     if (!this.vault) {
@@ -3336,8 +3336,13 @@ export class Workspace {
         if (moves.length !== 1 || createArchive) throw new Error('Move one project entry at a time.');
         const [move] = moves;
         const fingerprint = move.kind === 'attachment' ? await vault.attachmentIdentity(move.from) : undefined;
+        const expected = plugin.expectedSource;
+        const raw = movedRaw.get(move.from);
+        if (expected !== undefined && expected !== (raw === undefined ? fingerprint : editorText(raw))) {
+          throw new Error(t('The file changed after the preview. Request a new proposal.'));
+        }
         await this.commitVaultChange(vault, { title: `Move ${move.from}`, updates,
-          relocation: { ...move, paths: [...paths.keys()], note: movedRaw.get(move.from), fingerprint } }, check);
+          relocation: { ...move, paths: [...paths.keys()], note: raw, fingerprint } }, check);
         onRelocated?.(paths);
         return { paths, updated: updates.length };
       }

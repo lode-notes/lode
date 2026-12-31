@@ -8158,6 +8158,8 @@
         };
         const canApplyEdits = () => uiActive() && model.vault === vault && !dialogSignal.aborted
           && community.hasPermission(uiPlugin, project, 'vault:modify');
+        const canRenameAttachment = () => canApplyEdits() && community.hasPermission(uiPlugin, project, 'attachments:write');
+        const allowActions = !folder && hasLodeAiUi(plugin) && canApplyEdits();
         const openSource = async (candidate: string, match?: SearchMatch) => {
           check();
           if (!model.entries.some(({ path, kind }) => path === candidate && kind !== 'folder')) {
@@ -8172,20 +8174,21 @@
           }
           await openSearchResult(candidate, match);
         };
+        const readNote = (candidate: string, operation: AbortSignal) => withPluginSignal(dialogSignal, operation, async (signal) => {
+          await checkNote(candidate, signal);
+          const limit = 256 * 1024;
+          const markdown = model.documents.get(candidate)?.draft ?? await vault.readNoteWithin(candidate, limit, signal);
+          signal.throwIfAborted();
+          check();
+          if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
+          return markdown;
+        });
         return ui.mountChat(root, {
           initialScope: folder ? 'project-search' : scope, initialAction: aiMenu?.initialAction,
           path, folder, selection, selectionFrom: cursor?.from,
           notes: [...paths], active: uiActive, checkNote,
           host: aiConnectionHost(plugin, uiActive, dialogSignal),
-          read: async (candidate, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
-            await checkNote(candidate, signal);
-            const limit = 256 * 1024;
-            const markdown = model.documents.get(candidate)?.draft ?? await vault.readNoteWithin(candidate, limit, signal);
-            signal.throwIfAborted();
-            check();
-            if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
-            return markdown;
-          }),
+          read: readNote,
           search: (term) => { check(); return model.search(term, folder).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
           searchAttachments: vault.synced ? undefined : (term, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
             check();
@@ -8217,12 +8220,45 @@
             editor.focus();
             return true;
           } : undefined,
-          applyEdits: !folder && hasLodeAiUi(plugin) && canApplyEdits() ? async (edits) => {
+          applyEdits: allowActions ? async (edits) => {
             check();
             if (edits.some(({ path }) => !paths.has(path))) throw new Error(t('Choose a note from the active project.'));
             const { notes } = model.pluginContext(['vault:modify'], async () => {}, { active: canApplyEdits, signal: dialogSignal });
             await notes.editBatch(edits);
           } : undefined,
+          actionFiles: allowActions ? () => model.entries.flatMap(({ path, kind }) =>
+            (kind === 'note' && paths.has(path) && canApplyEdits()) || (kind === 'attachment' && canRenameAttachment())
+              ? [{ path, kind }] : []) : undefined,
+          prepareRelocation: allowActions ? (kind, source, destination, operation) =>
+            withPluginSignal(dialogSignal, operation, async (signal) => {
+              const entry = model.entries.find(({ path, kind }) => path === source && kind !== 'folder');
+              if (!entry || entry.kind === 'folder' || (kind === 'move' && entry.kind !== 'note')) {
+                throw new Error(t('Choose an existing file or note from this project.'));
+              }
+              const fileKind = entry.kind;
+              const active = fileKind === 'attachment' ? canRenameAttachment : canApplyEdits;
+              const live = () => !signal.aborted && active();
+              if (!live()) throw new Error(t('Project access is no longer active.'));
+              const name = fileName(source);
+              const extension = (value: string) => /\.[^.]+$/u.exec(value)?.[0].toLowerCase() ?? '';
+              if (kind === 'rename' && extension(name) !== extension(destination)) {
+                throw new Error(t('Keep the original file extension when renaming.'));
+              }
+              const to = kind === 'rename' ? projectFileDestination(source, destination, parentPath(source))
+                : projectFileDestination(source, name, destination);
+              if (source === to) throw new Error(t('The proposed path is unchanged.'));
+              await vault.checkPluginPath(source, fileKind, 'exists', live);
+              await vault.checkPluginPath(to, fileKind, 'new', live);
+              const expectedSource = fileKind === 'attachment' ? await vault.attachmentIdentity(source, signal)
+                : editorText(await readNote(source, signal));
+              signal.throwIfAborted();
+              return { to, apply: async () => {
+                check();
+                if (!active() || settingsTransferBusy) throw new Error(t('Project access is no longer active.'));
+                await relocateVaultPaths(new Map([[source, to]]), false, { kind: fileKind, active, journal: true, expectedSource });
+                if (fileKind === 'note') { paths.delete(source); paths.add(to); }
+              } };
+            }) : undefined,
           save: async (title, text) => {
             check();
             if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', () => uiActive() && !dialogSignal.aborted);

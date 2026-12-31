@@ -170,6 +170,10 @@ for (const mobile of [false, true]) {
           files.set(`${root}/Research/Meeting outside.md`, encoder.encode('Not a workflow.'));
           files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
            files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
+          if (aiPackage.webview.includes('Propose project action')) {
+            files.set(`${root}/Action plan.md`, encoder.encode('# Action plan\n\n- [ ] Send the invoice\n'));
+            files.set(`${root}/Action receipt.txt`, encoder.encode('Receipt'));
+          }
           files.set(`${root}/Code sample.md`, encoder.encode('```js\nconst total = 2 + 3;\n```\n'));
           files.set(`${root}/Research/Interviews/Recording.vtt`, encoder.encode('WEBVTT\n\n00:12.500 --> 00:15.000\nDiscuss the field interview'));
           files.set(`${root}/Research archive/Private.vtt`, encoder.encode('WEBVTT\n\n00:02.000 --> 00:04.000\nPrivate field interview'));
@@ -377,6 +381,11 @@ for (const mobile of [false, true]) {
                 else files.set(args.newPath, files.get(args.oldPath));
                 files.delete(args.oldPath);
                 return;
+              case 'move_project_file':
+                if (!files.has(args.source) || files.has(args.destination)) throw new Error('Cannot move the fixture file');
+                files.set(args.destination, files.get(args.source));
+                files.delete(args.source);
+                return;
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
               case 'offline_mode': return false;
@@ -396,6 +405,9 @@ for (const mobile of [false, true]) {
                 return { thinkingLevels: args.model === 'local-model:latest' ? [] : ['low', 'high'], fast: false };
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
+                if (args.ask.question.startsWith('Suggest only a new file name')) return '{"destination":"Approved receipt.txt"}';
+                if (args.ask.question.startsWith('Suggest only a destination folder')) return '{"destination":"Research"}';
+                if (args.ask.question.startsWith('Update one of the supplied Markdown tasks')) return '{"task":1,"text":"[x] Send the invoice"}';
                 if (args.ask.question.startsWith('Answer the search below')) {
                   fixture.searchAnswerRequest = args.request;
                   if (fixture.searchAnswer === null) return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
@@ -1294,6 +1306,60 @@ for (const mobile of [false, true]) {
           assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).sources, []);
           await dialog.getByRole('button', { name: 'Close dialog' }).click();
         }
+
+        if (aiPackage.webview.includes('Propose project action')) await t.test('AI project actions require approval and reject stale previews', async () => {
+          await launch.click();
+          await dialog.getByText('Propose project action', { exact: true }).click();
+          const action = dialog.getByLabel('Action', { exact: true });
+          const target = dialog.getByLabel('Target file', { exact: true });
+          const request = dialog.getByLabel('Describe the change', { exact: true });
+          const preview = dialog.getByRole('group', { name: 'Project action preview' });
+          const propose = async (instruction, before, after) => {
+            await request.fill(instruction);
+            await dialog.getByRole('button', { name: 'Generate action preview' }).click();
+            await preview.getByText(before, { exact: true }).waitFor();
+            await preview.getByText(after, { exact: true }).waitFor();
+          };
+          const approve = async () => {
+            await preview.getByRole('button', { name: 'Approve and apply' }).click();
+            await dialog.getByRole('status').filter({ hasText: 'Approved action applied.' }).waitFor();
+          };
+          const hasFile = (path) => page.evaluate((path) => window.fixture.hasProjectNote(path), path);
+          await target.selectOption('Action receipt.txt');
+          await propose('Rename the receipt.', 'Action receipt.txt', 'Approved receipt.txt');
+          await preview.getByRole('button', { name: 'Discard proposal' }).click();
+          assert.equal(await hasFile('Action receipt.txt'), true);
+          assert.equal(await hasFile('Approved receipt.txt'), false);
+          await propose('Rename the receipt.', 'Action receipt.txt', 'Approved receipt.txt');
+          await approve();
+          assert.equal(await hasFile('Action receipt.txt'), false);
+          assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Approved receipt.txt')), 'Receipt');
+
+          await action.selectOption('move');
+          await target.selectOption('Action plan.md');
+          await propose('Move it to Research.', 'Action plan.md', 'Research/Action plan.md');
+          await page.evaluate(() => window.fixture.updateProjectFile('Action plan.md', '# Action plan\n\n- [ ] Send the invoice\n\nAdded outside Lode.\n'));
+          await preview.getByRole('button', { name: 'Approve and apply' }).click();
+          await dialog.getByRole('alert').filter({ hasText: 'The file changed after the preview.' }).waitFor();
+          assert.equal(await hasFile('Research/Action plan.md'), false);
+          await propose('Move it to Research.', 'Action plan.md', 'Research/Action plan.md');
+          assert.equal(await hasFile('Research/Action plan.md'), false);
+          await approve();
+          assert.equal(await hasFile('Action plan.md'), false);
+
+          await action.selectOption('task');
+          const moved = 'Research/Action plan.md';
+          await target.selectOption(moved);
+          const readMoved = () => page.evaluate((path) => window.fixture.readProjectNote(path), moved);
+          await propose('Mark the invoice task complete.', '- [ ] Send the invoice', '- [x] Send the invoice');
+          await preview.getByText(`${moved}, line 3`, { exact: true }).waitFor();
+          assert.match(await readMoved(), /- \[ \] Send the invoice/);
+          await approve();
+          assert.match(await readMoved(), /- \[x\] Send the invoice\n\nAdded outside Lode\./);
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+          await (await findCommand('Undo last project change')).click();
+          await page.waitForFunction((path) => window.fixture.readProjectNote(path).includes('- [ ] Send the invoice'), moved);
+        });
 
         if (aiPackage.webview.includes('mountMcp(')) {
           await (await findCommand('Manage plugins')).click();
