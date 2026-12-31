@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
@@ -1228,7 +1229,7 @@ for (const mobile of [false, true]) {
           await (await findCommand('Switch to Live Preview')).click();
         }
 
-        if (aiPackage.webview.includes('askSearchAnswer:')) {
+        if (aiPackage.webview.includes('mountSearchAnswer(')) {
           await (await findCommand('Search project')).click();
           const query = page.getByRole('textbox', { name: 'Search project', exact: true });
           const searchQuery = 'path:"Research/Meeting outside.md" line:workflow';
@@ -1259,6 +1260,39 @@ for (const mobile of [false, true]) {
           await page.waitForFunction(() => window.fixture.searchAnswerCancelled);
           await answer.waitFor({ state: 'hidden' });
           await page.getByRole('tab', { name: 'Files', exact: true }).click();
+        }
+
+        if (aiPackage.webview.includes('Attach an Office file')) {
+          await launch.click();
+          const include = dialog.getByLabel('Include');
+          if (!await include.isVisible()) await showSources();
+          await include.selectOption('none');
+          const filePicker = dialog.getByLabel('Attach an Office file', { exact: true });
+          const require = createRequire(import.meta.url);
+          const JSZip = createRequire(require.resolve('docx-preview'))('jszip');
+          const zip = new JSZip();
+          zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+            <w:body><w:p><w:r><w:t>The Office fixture identifies Cedar.</w:t></w:r></w:p></w:body>
+          </w:document>`);
+          const docx = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+          const requestCount = await page.evaluate(() => window.fixture.questions.length);
+          await filePicker.setInputFiles({ name: 'Unreadable.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
+          await dialog.getByText('This Office file could not be read.', { exact: false }).waitFor();
+          await filePicker.setInputFiles({ name: 'Brief.docx', mimeType: 'application/octet-stream', buffer: docx });
+          await dialog.getByText('Brief.docx', { exact: true }).click();
+          await dialog.getByText('Paragraph 1: The Office fixture identifies Cedar.', { exact: true }).waitFor();
+          assert.equal(await page.evaluate(() => window.fixture.questions.length), requestCount);
+          await question.fill('What does the Office attachment identify?');
+          await dialog.getByRole('button', { name: /^Send to / }).click();
+          await dialog.getByRole('group', { name: 'Sources sent' }).getByText('[1] Brief.docx', { exact: true }).waitFor();
+          assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).sources,
+            [{ label: 'Brief.docx', markdown: 'Paragraph 1: The Office fixture identifies Cedar.' }]);
+          await dialog.getByRole('button', { name: 'Remove attachment: Brief.docx', exact: true }).click();
+          await dialog.getByRole('textbox', { name: 'Follow-up question' }).fill('Continue without the file.');
+          await dialog.getByRole('button', { name: /^Send to / }).click();
+          await page.waitForFunction((count) => window.fixture.questions.length === count + 2, requestCount);
+          assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).sources, []);
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
         }
 
         if (aiPackage.webview.includes('mountMcp(')) {
@@ -1386,6 +1420,14 @@ for (const mobile of [false, true]) {
           await page.locator('[data-tree-path="Today.md"]').click({ button: 'right' });
           assert.equal(await aiMenu.count(), 0);
           await page.keyboard.press('Escape');
+          if (aiPackage.webview.includes('mountSearchAnswer(')) {
+            await (await findCommand('Search project')).click();
+            await page.getByRole('textbox', { name: 'Search project', exact: true }).fill('line:workflow');
+            await page.getByRole('list', { name: 'Search results', exact: true })
+              .getByRole('button', { name: /Meeting outside\.md/ }).waitFor();
+            assert.equal(await page.getByRole('button', { name: 'Answer with AI', exact: true }).count(), 0);
+            await page.getByRole('tab', { name: 'Files', exact: true }).click();
+          }
         }
       }
 

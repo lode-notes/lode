@@ -103,7 +103,10 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
 }
 
 type ConnectionHost = ReturnType<typeof aiConnectionHost>;
-export type AskSearchAnswer = (query: string, excerpts: readonly string[], signal: AbortSignal) => Promise<string>;
+type SearchView = {
+  query: string;
+  results: readonly { path: string; excerpt: string; open(): void }[];
+};
 type AiPassage = { from: number; anchor: string; anchorOffset: number; length: number };
 type ChatContext = {
   initialScope: AiScope; path: string; folder?: string; selection: string; selectionFrom?: number; notes: readonly string[];
@@ -124,7 +127,7 @@ type AiUi = {
   mountChat(root: HTMLElement, view: ChatContext & { host: ConnectionHost }): PluginCleanup;
   mountSettings(root: HTMLElement, host: ConnectionHost & { openMcp?: () => void }): PluginCleanup;
   mountMcp?(root: HTMLElement, view: McpView): PluginCleanup;
-  askSearchAnswer?(host: ConnectionHost, ...args: Parameters<AskSearchAnswer>): Promise<string>;
+  mountSearchAnswer?(root: HTMLElement, view: SearchView & { host: ConnectionHost }): PluginCleanup;
 };
 
 export type McpRequest = { action: 'status' | 'stop' | 'testConnection' }
@@ -210,9 +213,8 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
           mountChat: (root, host) => mount(() => ui.mountChat(root, host)),
           mountSettings: (root, host) => mount(() => ui.mountSettings(root, host)),
           mountMcp: ui.mountMcp && ((root, view) => mount(() => ui.mountMcp!(root, view))),
-          askSearchAnswer: typeof ui.askSearchAnswer === 'function'
-            ? (...args) => performance.callback(manifest, project, 'Search answer', () => ui.askSearchAnswer!(...args))
-            : undefined,
+          mountSearchAnswer: typeof ui.mountSearchAnswer === 'function'
+            ? (root, view) => mount(() => ui.mountSearchAnswer!(root, view)) : undefined,
         });
       } catch (problem) { fail(problem); }
     };
@@ -230,12 +232,16 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
   });
 }
 
-export async function askLodeAiSearchAnswer(plugin: InstalledPlugin, active: () => boolean, timing: UiTiming,
-  ...[query, excerpts, signal]: Parameters<AskSearchAnswer>) {
-  const ui = await loadLodeAiUi(plugin, signal, timing);
-  signal.throwIfAborted();
-  if (!ui.askSearchAnswer) throw new Error(t('Update Lode AI from Official plugins to answer searches.'));
-  return ui.askSearchAnswer(aiConnectionHost(plugin, active, signal), query, excerpts, signal);
+export function lodeAiSearchAddon(plugin: InstalledPlugin, active: () => boolean, timing: UiTiming) {
+  let loaded: Promise<AiUi> | undefined;
+  function load() {
+    return loaded ??= loadLodeAiUi(plugin, new AbortController().signal, timing).catch((problem) => {
+      loaded = undefined;
+      throw problem;
+    });
+  }
+  return (root: HTMLElement, view: SearchView) => mountLodeAiView(root, plugin, active, timing, '',
+    (ui, signal) => ui.mountSearchAnswer?.(root, { ...view, host: aiConnectionHost(plugin, active, signal) }), load);
 }
 
 export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp, timing }: {
@@ -255,7 +261,8 @@ export function mountLodeMcp(root: HTMLElement, { plugin, active, view, timing }
 }
 
 function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () => boolean, timing: UiTiming, loading: string,
-  mount: (ui: AiUi, signal: AbortSignal) => PluginCleanup) {
+  mount: (ui: AiUi, signal: AbortSignal) => PluginCleanup | undefined,
+  load = (signal: AbortSignal) => loadLodeAiUi(plugin, signal, timing)) {
   const controller = new AbortController();
   const { signal } = controller;
   let unmount: PluginCleanup | undefined;
@@ -263,8 +270,8 @@ function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () 
   status.className = 'muted';
   status.setAttribute('role', 'status');
   status.textContent = loading;
-  root.append(status);
-  void loadLodeAiUi(plugin, signal, timing).then((ui) => {
+  if (loading) root.append(status);
+  void load(signal).then((ui) => {
     if (signal.aborted || !active()) return;
     status.remove();
     unmount = mount(ui, signal);

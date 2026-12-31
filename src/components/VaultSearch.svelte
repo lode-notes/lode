@@ -17,13 +17,11 @@
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
   import { fileName, isMarkdown, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
-  import SearchAnswer from './SearchAnswer.svelte';
   import SearchCompletions from './SearchCompletions.svelte';
-  import type { AskSearchAnswer } from '../lib/plugin-ai';
   import { mobileApp } from '../lib/mobile';
   import { t } from '../lib/i18n.svelte';
 
-  let { model, client, vaultKey, hiddenFolders, bookmarkIds, savedSearches, query = $bindable(), matchCase = $bindable(), askSearchAnswer, onopen, oncontextmenu, onbookmark, onopentab, onopenfeed, oncopy, onrefresh, onocrsetup }: {
+  let { model, client, vaultKey, hiddenFolders, bookmarkIds, savedSearches, query = $bindable(), matchCase = $bindable(), resultAddon, onopen, oncontextmenu, onbookmark, onopentab, onopenfeed, oncopy, onrefresh, onocrsetup }: {
     model: Workspace;
     client: VaultSearchClient;
     vaultKey: string | null;
@@ -32,7 +30,10 @@
     savedSearches: readonly SavedSearch[];
     query: string;
     matchCase: boolean;
-    askSearchAnswer?: AskSearchAnswer;
+    resultAddon?: (root: HTMLElement, view: {
+      query: string;
+      results: readonly { path: string; excerpt: string; open(): void }[];
+    }) => { destroy(): void };
     onopen: (path: string, match?: SearchMatch) => void;
     oncontextmenu: (event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) => void;
     onbookmark: (target: BookmarkTarget) => void;
@@ -396,12 +397,16 @@
       <p class="muted summary">{t('Scanned pages and screenshots need OCR.')}</p>
       <button class="secondary search-ocr" onclick={onocrsetup}>{t('Set up OCR')}</button>
     {/if}
-    {#if askSearchAnswer && !pending && !meaningPending}
-      {#key askSearchAnswer}
-        {#key page}
-          <SearchAnswer query={query.trim()} results={page.results} ask={askSearchAnswer} disabled={model.busy} onopen={open} />
-        {/key}
-      {/key}
+    {#if resultAddon && !pending && !meaningPending && !model.busy && page.results.some(({ matches }) => matches.length)}
+      <div {@attach (root) => {
+        const addon = resultAddon?.(root, {
+          query: query.trim(),
+          results: page.results.flatMap(({ path, matches: [match] }) => match
+            ? [{ path, excerpt: `${match.before}${match.text}${match.after}`, open: () => open(path, match) }]
+            : []),
+        });
+        return () => addon?.destroy();
+      }}></div>
     {/if}
     <ul class="results" aria-label={t('Search results')} bind:this={resultsNode}>
       {#each page.results as { path, matches, moreMatches } (path)}

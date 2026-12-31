@@ -74,7 +74,7 @@
   import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginAttachmentDestination, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { utf8Size } from './lib/text-cleanup';
-  import { aiConnectionHost, askLodeAiSearchAnswer, hasLodeAiSearchAnswers, hasLodeAiUi, loadLodeAiUi, lodeAiMenu, mountLodeMcp, type AskSearchAnswer, type McpRequest, type McpStatus } from './lib/plugin-ai';
+  import { aiConnectionHost, hasLodeAiSearchAnswers, hasLodeAiUi, loadLodeAiUi, lodeAiMenu, lodeAiSearchAddon, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
   import ReadingTrail from './components/ReadingTrail.svelte';
   import RecoveryPreview from './components/RecoveryPreview.svelte';
@@ -1118,12 +1118,12 @@
   const searchAnswerPlugin = $derived(desktopWindow && vaultKey ? activeCommunity.find((plugin) =>
     hasLodeAiSearchAnswers(plugin) && community.hasPermission(plugin, vaultKey, 'ai:ask')
     && community.hasPermission(plugin, vaultKey, 'app:trusted')) : undefined);
-  const askSearchAnswer = $derived.by((): AskSearchAnswer | undefined => {
+  const searchResultAddon = $derived.by(() => {
     const plugin = searchAnswerPlugin;
     const vault = model.vault;
     if (!plugin || !vault) return;
-    return (...args) => askLodeAiSearchAnswer(plugin, () => searchAnswerPlugin === plugin && model.vault === vault,
-      { performance: community.performance, project: vault.root }, ...args);
+    return lodeAiSearchAddon(plugin, () => searchAnswerPlugin === plugin && model.vault === vault,
+      { performance: community.performance, project: vault.root });
   });
   const paletteMeaningUnavailable = $derived.by(() => {
     if (!desktopWindow) return t('Search by meaning requires Lode AI. Download it from Official plugins in Lode Desktop.');
@@ -10622,7 +10622,7 @@
           aria-labelledby={explorer ? 'tab-search' : undefined} aria-label={explorer ? undefined : explorerLabels.search} hidden={layout.explorerTab !== 'search'}>
           {#if layout.explorerTab === 'search'}
             <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds} savedSearches={savedProjectSearches}
-               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase} {askSearchAnswer}
+               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase} resultAddon={searchResultAddon}
               onopentab={(query, matchCase) => openSearchTab({ query, matchCase, blocks: false })}
               onopenfeed={openNoteFeed}
               onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
