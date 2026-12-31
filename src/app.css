@@ -379,7 +379,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .note-tab { display: flex; align-items: center; gap: calc(6 * var(--lode-ui-unit)); flex: 1; min-width: 0; min-height: min(calc(var(--lode-tab-height, 38px) * var(--lode-interface-scale, 1)), var(--workspace-bar-height)); padding: 4px 3px 4px 11px; color: var(--muted); font: 500 .9rem var(--lode-meta-font); }
 .note-tabs .note-tab-close { width: calc(22 * var(--lode-ui-unit)); height: calc(24 * var(--lode-ui-unit)); flex: none; }
 .note-tab-item:not(:hover, :focus-within, :has([aria-selected='true'])) .note-tab-close { opacity: 0; }
-.note-tabs-trigger { flex: none; }
+.note-tabs-add, .note-tabs-trigger { flex: none; }
 .note-tabs .note-pane-close { flex: none; margin-inline-start: 2px; border-inline-start: 1px solid var(--line); }
 .note-tabs-empty { padding-inline-start: 8px; color: var(--muted); font: .8rem var(--lode-meta-font); }
 .note-tab > span, .note-tabs-empty, .note-menu-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

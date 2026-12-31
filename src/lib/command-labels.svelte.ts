@@ -59,6 +59,7 @@ export function commandLabel(source: string): string {
     case "Open command palette": return t("Open command palette");
     case "Open keyboard shortcuts": return t("Open keyboard shortcuts");
     case "Open project": return t("Open project");
+    case "New tab": return t("New tab");
     case "Open settings": return t("Open settings");
     case "Outline": return t("Outline");
     case "Pane layout menu": return t("Pane layout menu");

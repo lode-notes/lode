@@ -15,13 +15,16 @@
   import type { ContextAction } from '../lib/context-menu';
   import { fileName, isMarkdown } from '../lib/paths';
   import type { ProjectSearchFolders, ProjectSearchHit } from '../lib/all-projects-search';
+  import type { VaultSearchClient } from '../lib/search-client';
+  import { quoteSearchTerm } from '../lib/search-query';
+  import type { SearchDocument, VaultSearchResult } from '../lib/vault-search';
   import PalettePreview from './PalettePreview.svelte';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
   let { initialScope, initialQuery, commands, headings, projectHeadings, projectIndexing, linkedNotesStatus, activePath, symbolsFor,
     bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
     pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose,
-    projectSearch }: {
+    fileSearch, projectSearch }: {
     initialScope: PaletteScope;
     initialQuery: string;
     commands: PaletteEntry[];
@@ -53,6 +56,7 @@
     onscope: (scope: PaletteScope) => void;
     onchoose: (result: PaletteEntry, destination?: ResultDestination) => void;
     onclose: () => void;
+    fileSearch: { client: VaultSearchClient; documents: () => readonly SearchDocument[]; excludedFolders: readonly string[]; indexing: boolean };
     projectSearch?: { windows: boolean; draftFor: (root: string, path: string) => string | undefined;
       open: (root: string, hit: ProjectSearchHit) => Promise<void> };
   } = $props();
@@ -68,7 +72,18 @@
     'all-projects': t('Search filenames, paths, and note text…') });
   const scopeLabels = $derived({ "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects"), "all-projects": t('All projects') });
   const destinationLabels = $derived({ "current": t("Current tab"), "new-tab": t("New tab"), "background": t("Background tab"), "other-pane": t("Other pane"), "new-window": t("New window") });
+  const fileFilters = $derived({
+    names: { label: t('File names'), accepts: undefined },
+    contents: { label: t('File contents'), accepts: undefined },
+    notes: { label: t('Notes'), accepts: ({ id }: PaletteEntry) => isMarkdown(id) },
+    attachments: { label: t('Attachments'), accepts: ({ id }: PaletteEntry) => !isMarkdown(id) },
+  });
+  type FileFilter = keyof typeof fileFilters;
+  const fileResultLimit = 40;
   let mode = $state<PaletteScope>('all');
+  let fileFilter = $state<FileFilter>('names');
+  let fileMatches = $state.raw<VaultSearchResult[]>([]);
+  let fileSearchStatus = $state('');
   let query = $state('');
   let index = $state(0);
   let moreResults = $state(0);
@@ -92,6 +107,7 @@
 
   $effect(() => {
     mode = initialScope;
+    fileFilter = 'names';
     query = initialQuery;
     index = 0;
     moreResults = 0;
@@ -116,7 +132,36 @@
     }
   });
   const term = $derived((prefix ? query.slice(prefix.length)
-    : !drill && (mode === 'tags' || mode === 'rename-tag' || mode === 'new-tab') ? query.replace(/^[>#]/, '') : query).trim());
+    : !drill && (mode === 'tags' || mode === 'rename-tag') ? query.replace(/^[>#]/, '') : query).trim());
+  const searchingContents = $derived(scope === 'new-tab' && fileFilter === 'contents');
+
+  $effect(() => {
+    fileMatches = [];
+    fileSearchStatus = '';
+    const text = term;
+    if (!searchingContents || !text) return;
+    const { client, documents, excludedFolders } = fileSearch;
+    const corpus = documents();
+    // Ask for enough results to fill the picker after skipping already-open tabs.
+    const limit = fileResultLimit + corpus.length - projectEntries['new-tab'].length;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fileSearchStatus = t('Searching…');
+    const timer = setTimeout(async () => {
+      try {
+        const { results } = await client.run(corpus, {
+          query: `content:${quoteSearchTerm(text)}`, matchCase: false, sort: 'relevance', offset: 0, limit, excludedFolders,
+        }, signal);
+        if (signal.aborted) return;
+        fileMatches = results;
+        fileSearchStatus = '';
+      } catch {
+        if (!signal.aborted) fileSearchStatus = t('Could not search file contents.');
+      }
+    }, 140);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+
   async function chooseSearchFolders(parent: boolean) {
     pickingFolders = true;
     folderPickerError = '';
@@ -203,7 +248,18 @@
       return entries.length ? [{ title: noteResults?.title ?? t('Notes'), entries }] : [];
     }
     if (scope === 'new-tab') {
-      const entries = rankPaletteEntries(projectEntries['new-tab'], term).slice(0, 40);
+      const files = projectEntries['new-tab'];
+      if (searchingContents) {
+        const byPath = new Map(files.map((entry) => [entry.id, entry]));
+        const entries = fileMatches.flatMap(({ path, matches: [match] }) => {
+          const entry = byPath.get(path);
+          if (!entry) return [];
+          return [{ ...entry, detail: match ? `${entry.detail} · ${match.before}${match.text}${match.after}` : entry.detail }];
+        }).slice(0, fileResultLimit);
+        return entries.length ? [{ title: fileFilters.contents.label, entries }] : [];
+      }
+      const { accepts } = fileFilters[fileFilter];
+      const entries = rankPaletteEntries(accepts ? files.filter(accepts) : files, term).slice(0, fileResultLimit);
       return entries.length ? [{ title: t('New tab'), entries }] : [];
     }
     if (scope === 'rename-tag') {
@@ -289,6 +345,8 @@
     : scope === 'symbols' ? symbolStatus || (!term && t('No symbols in this note.'))
     : (scope === 'project-headings' || scope === 'all') && projectIndexing ? t('Indexing project headings…')
     : scope === 'linked-notes' ? linkedNotesStatus || (!term && t('No notes link to or from this note.'))
+    : searchingContents ? fileSearchStatus || (!term && t('Type to search inside files.'))
+      || (fileSearch.indexing && t('Indexing…'))
     : scope === 'recent-edits' ? recentEditStatus
     : !term && scope === 'note-results' ? noteResults?.empty
     : !term && scope === 'headings' ? t('No headings.') : '') || t('No matches.'));
@@ -428,7 +486,7 @@
   <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; moreResults = 0; actionError = ''; }} onkeydown={keys}
     role="combobox" aria-label={t('Search the command palette')} aria-controls="palette-results" aria-expanded="true"
     aria-autocomplete="list" aria-activedescendant={results.length ? `palette-choice-${active}` : undefined}
-    placeholder={placeholders[scope]}
+    placeholder={searchingContents ? t('Search inside files…') : placeholders[scope]}
     autocomplete="off" spellcheck="false" />
   <button class="icon-button small" aria-label={t('Close command palette')} onclick={onclose}><X size={17} /></button>
 </div>
@@ -438,7 +496,18 @@
     <button title={t('Alt+Left')} onclick={backToResults}>{t('Back to results')}</button>
     <span class="palette-symbol-target" title={drill.path}>{drill.path}</span>
   </div>
-{:else if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
+{:else if scope === 'new-tab'}
+  <div class="palette-filters" role="group" aria-label={t('Search scope')}>
+    {#each Object.keys(fileFilters) as FileFilter[] as filter (filter)}
+      <button aria-pressed={fileFilter === filter} onclick={() => {
+        fileFilter = filter;
+        index = 0;
+        actionError = '';
+        input.focus();
+      }}>{fileFilters[filter].label}</button>
+    {/each}
+  </div>
+{:else if scope !== 'rename-tag' && scope !== 'note-results'}
 <div class="palette-filters" aria-label={t('Search scope')}>
   {#each paletteScopes as [value] (value)}
     {#if value !== 'all-projects' || projectSearch}

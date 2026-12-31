@@ -821,6 +821,7 @@
   // Keep controls visually steady while the workspace is inert.
   const quietWorkspaceChange = $derived(movingTreeEntry || model.navigatingNotes);
   const workspaceBusy = $derived(model.busy && !quietWorkspaceChange);
+  const canPickProjectFile = $derived(!desktop || Boolean(model.vault));
   let selectedFiles = $state.raw<ReadonlySet<string>>();
   let selectionCheckboxes = $state(false);
   let formatTarget = $state.raw<{ vault: NonNullable<typeof model.vault>; paths: string[] }>();
@@ -3237,6 +3238,11 @@
     paletteScope = scope;
     paletteQuery = query;
     return showModal('palette');
+  }
+
+  function openFilePicker(index = focusedPane) {
+    focusedPane = index;
+    return openPalette('new-tab');
   }
 
   function openGuidedTour(trigger?: HTMLButtonElement) {
@@ -9142,7 +9148,8 @@
       { id: 'reopen-tab', title: t("Reopen closed tab"), detail: t("Tabs"), icon: History, run: () => reopenTab() });
     add(busy,
       { id: 'new-tab', title: t("New tab"), detail: t("Tabs"), icon: Plus,
-        keywords: 'create tab open file note attachment', run: () => openPalette('new-tab') },
+        unavailable: canPickProjectFile ? undefined : t('Open a local project.'),
+        keywords: 'create tab open file note attachment', run: () => openFilePicker() },
       { id: 'search-open-tabs', title: t("Search open tabs"), detail: t("Tabs"), icon: Search,
         keywords: 'switch find tabs across panes', run: () => openPalette('open-tabs') },
       { id: 'browse-closed-tabs', title: t("Browse recently closed tabs"), detail: t("Tabs"), icon: History,
@@ -10224,7 +10231,7 @@
     paneNumber={showPaneTabBars ? index + 1 : undefined}
     emptyLabel={showPaneTabBars ? t('No open tabs') : model.vault?.name ?? t('Workspace')}
     focused={showPaneTabBars && index === focusedPane}
-    onpickfile={!desktop || model.vault ? () => { focusedPane = index; void openPalette('new-tab'); } : undefined}
+    onpickfile={canPickProjectFile ? () => { void openFilePicker(index); } : undefined}
     onopen={(path) => openFileTab(path, index)}
     onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
     oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
@@ -11290,6 +11297,8 @@
       cansetshortcut={(entry) => builtInShortcuts.has(entry.id) || additionalShortcuts.some(({ id }) => id === entry.id)}
       onsetshortcut={assignPaletteShortcut}
       {destinationReason} actionsFor={paletteResultActions} bulkActions={paletteBulkActions} previewFor={previewPaletteFile} {feedback}
+      fileSearch={{ client: searchClient, documents: () => model.searchCorpus, excludedFolders: treePreferences.hidden,
+        indexing: model.indexing || model.searchAttachmentsPending }}
       projectSearch={desktopWindow ? { windows: windowsDesktop, open: openProjectSearchHit,
         draftFor: (root, path) => model.vault?.root === root ? model.documents.get(path)?.draft : undefined } : undefined}
       {recentEditStatus} onscope={(scope) => shownPaletteScope = scope} onchoose={runPaletteEntry} onclose={closeModal} />

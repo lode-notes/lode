@@ -42,6 +42,7 @@ export const paneNumberShortcuts = Array.from({ length: pluginPaneLimit }, (_, p
 } as const));
 
 const paneLayoutShortcut = { id: 'choose-pane-layout', title: 'Choose pane layout', group: 'App', keys: ['Alt+Shift+q'] } as const;
+const newTabShortcut = { id: 'new-tab', title: 'New tab', group: 'App', keys: ['Mod+o'] } as const;
 
 export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
@@ -55,6 +56,7 @@ export const shortcutCatalog = [
   { id: 'fullscreen', title: 'Toggle fullscreen', group: 'App', keys: ['F11'] },
   { id: 'toggle-distraction-free', title: 'Toggle distraction-free mode', group: 'App', keys: ['Mod+Shift+d'] },
   { id: 'open-folder', title: 'Open project', group: 'App' },
+  newTabShortcut,
   { id: 'new', title: 'New note', group: 'App' },
   { id: 'quick-capture', title: 'Quick capture', group: 'App', keys: ['Mod+Shift+Enter'] },
   { id: 'timestamped-note', title: 'New timestamped note', group: 'App' },
@@ -257,7 +259,7 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
   // Keep custom bindings that predate these defaults.
   const assigned = new Set(Object.values(settings.overrides));
   for (const { id, keys: [key] } of [
-    ...headingShortcuts, ...formattingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts, paneLayoutShortcut,
+    ...headingShortcuts, ...formattingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts, paneLayoutShortcut, newTabShortcut,
   ]) {
     if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }

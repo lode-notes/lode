@@ -11,6 +11,7 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import History from '@lucide/svelte/icons/history';
   import Pin from '@lucide/svelte/icons/pin';
+  import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import { visibilityLabels, type Side, type Visibility } from '../lib/layout';
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
@@ -153,6 +154,10 @@
       <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
     {/each}
   </div>
+  {#if onpickfile}
+    <button class="icon-button small note-tabs-add" type="button" aria-label={t('New tab')} title={t('Open file')} {disabled}
+      onclick={onpickfile}><Plus size={17} /></button>
+  {/if}
   <button class="icon-button small note-tabs-trigger" aria-label={t('Open files and tab actions')} title={t('Open files, tab actions, and pane sidebars')}
     aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
     {disabled}>

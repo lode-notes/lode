@@ -1484,6 +1484,74 @@ test('interface motion defaults to On and respects saved System and Off choices'
   }
 });
 
+test('Ctrl+O, the plus button, and the tab menu open the same file picker with offline contents search', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(20000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', '# Paste to Markdown\n\nThe silver umbrella is missing.');
+    });
+    await page.goto(url.href, { waitUntil: 'commit' });
+    const dialog = page.getByRole('dialog', { name: 'Command palette' });
+    const search = dialog.getByRole('combobox', { name: 'Search the command palette' });
+    const tabs = page.locator('.note-tabs');
+    const scope = dialog.getByRole('group', { name: 'Search scope' });
+    const names = scope.getByRole('button', { name: 'File names', pressed: true });
+    const opens = [
+      () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+o' : 'Control+o'),
+      () => tabs.getByRole('button', { name: 'New tab', exact: true }).click(),
+      async () => {
+        await tabs.getByRole('button', { name: 'Open files and tab actions', exact: true }).click();
+        await tabs.getByRole('button', { name: 'Open file', exact: true }).click();
+      },
+    ];
+    await tabs.getByRole('button', { name: 'New tab', exact: true }).waitFor({ timeout: 60000 });
+    for (const open of opens) {
+      await open();
+      await names.waitFor();
+      await dialog.locator('input:focus').waitFor();
+      await page.keyboard.type('Paste to Markdown');
+      await dialog.getByRole('option', { name: /^Paste to Markdown/ }).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+    }
+
+    await opens[0]();
+    await search.fill('Paste to Markdown');
+    await scope.getByRole('button', { name: 'Attachments' }).click();
+    await dialog.getByText('No matches.', { exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'Notes', exact: true }).click();
+    await dialog.getByRole('option', { name: /^Paste to Markdown/ }).waitFor();
+    await search.fill('silver umbrella');
+    await dialog.getByText('No matches.', { exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'File contents' }).click();
+    assert.equal(await search.inputValue(), 'silver umbrella');
+    await dialog.getByRole('option', { name: /Paste to Markdown.*silver umbrella/ }).waitFor();
+    await scope.getByRole('button', { name: 'File names' }).click();
+    await dialog.getByText('No matches.', { exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'File contents' }).click();
+    await dialog.getByRole('option', { name: /Paste to Markdown.*silver umbrella/ }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.getByRole('tab', { name: 'Paste to Markdown', selected: true }).waitFor();
+
+    await page.evaluate(() => localStorage.setItem('lode.keyboard.v1', JSON.stringify({ overrides: { commands: 'Mod+o' } })));
+    await page.reload();
+    await tabs.getByRole('button', { name: 'New tab', exact: true }).waitFor();
+    await opens[0]();
+    await dialog.getByRole('button', { name: 'Commands', exact: true, pressed: true }).waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('the palette jumps to project headings and note symbols and finds linked notes offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
