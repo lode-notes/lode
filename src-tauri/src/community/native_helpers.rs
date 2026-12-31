@@ -46,14 +46,23 @@ pub(super) fn run(
     let (stage, executable) =
         stage_native_helper(app, &identity.id, helper.executable, &identity.sha256)?;
     let input = stage.path().join("request.json");
-    serde_json::to_writer(File::create(&input).map_err(error)?, request).map_err(error)?;
+    // Calendar requests contain credentials. Pass them through an anonymous handle.
+    let stdin = if identity.id == MEETINGS {
+        let mut data = tempfile::tempfile().map_err(error)?;
+        serde_json::to_writer(&mut data, request).map_err(error)?;
+        data.rewind().map_err(error)?;
+        Stdio::from(data)
+    } else {
+        serde_json::to_writer(File::create(&input).map_err(error)?, request).map_err(error)?;
+        Stdio::null()
+    };
     let mut output = tempfile::tempfile().map_err(error)?;
     let mut command = Command::new(executable);
     command
         .current_dir(stage.path())
         .arg(scope)
         .arg(input)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(output.try_clone().map_err(error)?)
         .stderr(Stdio::null());
     #[cfg(windows)]
@@ -95,4 +104,26 @@ pub(super) fn wait_for_helper(child: &mut Child, name: &str, timeout: Duration) 
             }
         }
     }
+}
+
+#[tauri::command]
+pub async fn community_calendar(window: WebviewWindow, token: String, action: Value) -> Result<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let identity = official_session(&window, &token, MEETINGS)?;
+        if ![Permission::DeviceSecrets, Permission::NetworkRequest]
+            .iter().all(|grant| identity.project_grants.contains(grant))
+            || serde_json::to_vec(&action).map_err(error)?.len() > 32768
+        {
+            return Err("Check calendar permissions and request size.".into());
+        }
+        if crate::offline::enabled() {
+            return Err(crate::offline::PAUSED.into());
+        }
+        run(window.app_handle(), &identity, Helper {
+            executable: "lode-meeting-notes",
+            name: "Meeting Notes",
+            timeout: Duration::from_secs(180),
+            response_limit: 4096 * 1024,
+        }, Path::new("."), &action)
+    }).await.map_err(error)?
 }

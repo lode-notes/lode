@@ -785,7 +785,15 @@ export class TrustedPlugins {
           return new Uint8Array(result);
         },
       } : undefined;
-      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph, calibreLibrary,
+      const meetings = desktop && plugin.official && owner === 'lode-tools.meeting-notes';
+      const calendar = meetings && grants.includes('network:request') && platformApi.secrets
+        ? async (action: unknown) => {
+            check();
+            const result = await invoke('community_calendar', { token, action });
+            check();
+            return result;
+          } : undefined;
+      const shared = { calendar, ...common, ...platformApi, ...ui, markdown, bases, graph, calibreLibrary,
         onSettingsChange: (callback: (settings: PluginSettings) => void) => onSettingsChange(callback),
         notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace, projectGit };
       const officialWritingTools = plugin.official && owner === 'lode-tools.spell-check';
@@ -846,7 +854,7 @@ export class TrustedPlugins {
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
         project: desktop || platformGrants.length ? project : null, grants: platformGrants,
-        projectGrants: desktop && (officialProjectGit || officialProjectPublish || officialEbookReader || officialWritingTools || officialImages) ? grants : undefined });
+        projectGrants: desktop && (meetings || officialProjectGit || officialProjectPublish || officialEbookReader || officialWritingTools || officialImages) ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {

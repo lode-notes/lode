@@ -403,6 +403,9 @@ for (const mobile of [false, true]) {
                 }
                 if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
                 return { thinkingLevels: args.model === 'local-model:latest' ? [] : ['low', 'high'], fast: false };
+              case 'community_ai_research':
+                if (args.query !== 'public deadline' || args.token !== 'fixture-key' || args.ask) throw new Error('Unexpected research payload');
+                return [{ url: 'https://example.org/deadline', content: 'Deadline: Friday' }];
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
                 if (args.ask.question.startsWith('Suggest only a new file name')) return '{"destination":"Approved receipt.txt"}';
@@ -514,7 +517,7 @@ for (const mobile of [false, true]) {
                 return plugin.settings = { ...plugin.settings, ...args.values };
               case 'community_activate_webview': {
                 if (args.officialAiUi) {
-                  if (mobile || args.id !== ai?.manifest.id || args.sha256 !== ai.sha256 || args.project) {
+                  if ((mobile && !ai?.manifest.platforms?.includes('mobile')) || args.id !== ai?.manifest.id || args.sha256 !== ai.sha256 || args.project) {
                     throw new Error('Expected the official AI package without a native project session');
                   }
                   const detail = new Function('lodeCodeMirror', aiPackage.webview + '\nreturn LodeWebviewPlugin;');
@@ -792,6 +795,26 @@ for (const mobile of [false, true]) {
         return doc.sliceString(from, to);
       }), '@review-');
 
+      if (mobile && aiPackage?.manifest.platforms?.includes('mobile')) {
+        await (await findCommand('Ask AI about this selection')).click();
+        const dialog = page.getByRole('dialog', { name: 'Ask AI' });
+        await dialog.getByText('Connect AI', { exact: true }).click();
+        await dialog.getByRole('textbox', { name: 'Model ID', exact: true }).fill('local-model:latest');
+        await dialog.getByRole('textbox', { name: 'Question', exact: true }).fill('Rewrite the selection.');
+        await dialog.getByRole('button', { name: 'Send to local server' }).click();
+        const review = dialog.getByRole('button', { name: 'Review replacement' });
+        await review.click();
+        assert.match(await dialog.getByRole('group', { name: 'Review replacement' }).innerText(),
+          /Original selection\s+@review-\s+Proposed Markdown\s+Answer 1/);
+        await dialog.getByRole('button', { name: 'Keep original' }).click();
+        assert.equal(await editor.innerText(), before);
+        await review.click();
+        await dialog.getByRole('button', { name: 'Replace selection' }).click();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await editor.innerText(), before.replace('@review-', 'Answer 1'));
+        await page.keyboard.press('Control+z');
+        assert.equal(await editor.innerText(), before);
+      }
       if (!mobile && aiPackage) {
         assert.equal(await page.evaluate(() => window.fixture.aiActivations), 1);
         const launch = page.getByRole('button', { name: 'Lode AI: Ask AI…' });
@@ -890,12 +913,36 @@ for (const mobile of [false, true]) {
         await followUpQuestion.fill('Keep this draft.');
         await dialog.getByRole('button', { name: 'Ask a side question' }).click();
         await dialog.getByRole('textbox', { name: 'Side question', exact: true }).fill('What does this mean?');
+        const web = dialog.getByLabel('Search the web for this question only');
+        const supportsResearch = await web.count();
+        if (supportsResearch) {
+          await web.check();
+          await dialog.getByLabel('Search terms (up to 400 bytes)').fill('public deadline');
+          await dialog.getByLabel('Tavily API key (this dialog only)').fill('fixture-key');
+          await dialog.getByText('Manage memory', { exact: true }).click();
+          await dialog.getByLabel('New memory (up to 400 bytes, 10 items)').fill('Use bullet points');
+          await dialog.getByRole('button', { name: 'Remember', exact: true }).click();
+          await dialog.getByLabel(/Send saved memories/).check();
+        }
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByRole('region', { name: 'Side conversation' }).getByText('Answer 3', { exact: true }).waitFor();
+        if (supportsResearch) {
+          const ask = await page.evaluate(() => window.fixture.questions.at(-1));
+          assert.match(ask.question, /Use bullet points/);
+          assert.equal(JSON.stringify(ask).includes('fixture-key'), false);
+          assert.equal(ask.sources.at(-1).markdown, 'Deadline: Friday');
+          assert.equal(await web.isChecked(), false);
+          await dialog.getByRole('button', { name: /example.org\/deadline/ }).waitFor();
+          await dialog.getByRole('button', { name: 'Clear all memories' }).click();
+        }
         assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).history.map(({ answer }) => answer), ['Answer 1', 'Answer 2']);
         await dialog.getByRole('textbox', { name: 'Side question', exact: true }).fill('Give an example.');
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 4', { exact: true }).waitFor();
+        if (supportsResearch) {
+          const ask = await page.evaluate(() => window.fixture.questions.at(-1));
+          assert.doesNotMatch(JSON.stringify(ask), /Use bullet points|Deadline: Friday/);
+        }
         assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).history.map(({ answer }) => answer), ['Answer 1', 'Answer 2', 'Answer 3']);
         await dialog.getByRole('button', { name: 'Return to conversation' }).click();
         assert.equal(await followUpQuestion.inputValue(), 'Keep this draft.');

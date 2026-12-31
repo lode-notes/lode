@@ -1,6 +1,5 @@
 #![cfg_attr(mobile, allow(dead_code))]
 
-#[cfg(desktop)]
 pub(crate) mod ai;
 #[cfg(desktop)]
 pub(crate) mod calibre;
@@ -17,7 +16,7 @@ pub(crate) mod mounts;
 #[cfg(desktop)]
 pub(crate) mod native_export;
 #[cfg(desktop)]
-mod native_helpers;
+pub(crate) mod native_helpers;
 #[cfg(desktop)]
 pub(crate) mod native_git;
 #[cfg(desktop)]
@@ -49,6 +48,7 @@ const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
 const TERMINAL_PLUGIN: &str = "lode-tools.terminal";
 const PANDOC_PLUGIN: &str = "lode-tools.pandoc-export";
+const MEETINGS: &str = "lode-tools.meeting-notes";
 const PROJECT_GIT_PLUGIN: &str = "lode-tools.project-git";
 
 pub struct Community {
@@ -57,7 +57,6 @@ pub struct Community {
     store: Mutex<()>,
     runtime: runtime::Runner,
     platform: platform::Sessions,
-    #[cfg(desktop)]
     ai: ai::Service,
     #[cfg(desktop)]
     mounts: mounts::Sessions,
@@ -73,7 +72,6 @@ impl Community {
             store: Mutex::new(()),
             runtime: runtime::Runner::default(),
             platform: platform::Sessions::default(),
-            #[cfg(desktop)]
             ai: ai::Service::default(),
             #[cfg(desktop)]
             mounts: mounts::Sessions::default(),
@@ -134,7 +132,6 @@ pub fn community_opt_in(app: AppHandle, state: State<'_, Community>, enabled: bo
         atomic_write(&path, b"enabled\n")?;
     } else {
         state.enabled.store(false, Ordering::Release);
-        #[cfg(desktop)]
         state.ai.cancel_community();
         remove_if_present(&path)?;
     }
@@ -526,6 +523,8 @@ struct Bundle {
     pandoc_engine: Option<NativeHelpers>,
     #[serde(default, rename = "projectGitEngine")]
     project_git_engine: Option<NativeHelpers>,
+    #[serde(default, rename = "calendarEngine")]
+    calendar_engine: Option<NativeHelpers>,
 }
 
 #[derive(Deserialize)]
@@ -585,6 +584,10 @@ impl Bundle {
                 && !self.manifest.permissions.contains(&Permission::TrustedApp)
         {
             return Err("Only Project Git can provide a Git helper.".into());
+        }
+        if self.calendar_engine.is_some() && (self.manifest.id != MEETINGS
+            || !self.manifest.permissions.contains(&Permission::TrustedApp)) {
+            return Err("Only Meeting Notes can provide a calendar helper.".into());
         }
         self.manifest.permissions.sort_unstable();
         Ok(self)
@@ -803,7 +806,8 @@ impl Manifest {
             || self.platforms.iter().collect::<HashSet<_>>().len() != self.platforms.len()
             || (self.platforms.contains(&PluginPlatform::Mobile)
                 && self.permissions.iter().any(|permission| {
-                    matches!(permission, Permission::OpenTerminal | Permission::AskAi)
+                    matches!(permission, Permission::OpenTerminal)
+                        || (matches!(permission, Permission::AskAi) && self.id != "lode-tools.ai")
                 }))
         {
             return Err("Invalid menu, query, service, platform, or permission declarations.".into());
@@ -1059,6 +1063,7 @@ fn native_helper_binary(
         TERMINAL_PLUGIN => bundle.terminal_engine,
         PANDOC_PLUGIN => bundle.pandoc_engine,
         PROJECT_GIT_PLUGIN => bundle.project_git_engine,
+        MEETINGS => bundle.calendar_engine,
         _ => None,
     }
     .ok_or("The official plugin's native helper is missing.")?;
@@ -1330,6 +1335,9 @@ fn prepare_install(
         if bundle.pandoc_engine.is_some() {
             return Err("Install Pandoc Export from the official Lode catalog.".into());
         }
+        if bundle.calendar_engine.is_some() {
+            return Err("Install Meeting Notes from the official Lode catalog.".into());
+        }
         if bundle.project_git_engine.is_some() {
             return Err("Install Project Git from the official Lode catalog.".into());
         }
@@ -1433,14 +1441,12 @@ pub fn community_manage(
     let folder = plugin_folder(&root, &id)?;
     match action {
         Manage::Remove => {
-            #[cfg(desktop)]
             state.ai.cancel(&id);
             if folder.exists() {
                 fs::remove_dir_all(folder).map_err(error)?;
             }
         }
         Manage::Rollback => {
-            #[cfg(desktop)]
             state.ai.cancel(&id);
             let Selection { active, previous } =
                 selection(&folder)?.ok_or("Plugin is not installed.")?;
@@ -1571,6 +1577,7 @@ mod tests {
     #[test]
     fn native_helpers_require_official_provenance_and_an_intact_package() {
         for (id, field, permissions) in [
+            (MEETINGS, "calendarEngine", json!(["app:trusted", "network:request", "secrets:device"])),
             (TERMINAL_PLUGIN, "terminalEngine", json!(["terminal:open"])),
             (PANDOC_PLUGIN, "pandocEngine", json!(["app:trusted", "vault:read", "attachments:read"])),
             (PROJECT_GIT_PLUGIN, "projectGitEngine", json!(["app:trusted", "vault:read", "attachments:read"])),

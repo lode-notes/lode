@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { mobileApp } from './mobile';
 import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
 import { t } from './i18n.svelte';
@@ -77,6 +79,7 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
   }
   return {
     t,
+    mobile: mobileApp,
     async key(provider: Provider, endpoint: Endpoint, action: 'status' | 'save' | 'remove', key?: string) {
       check();
       const saved = await invoke<boolean>('community_ai_key', { ...identity, provider, endpoint, action, key: key ?? null });
@@ -84,6 +87,13 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
       return saved;
     },
     ask: (ask: Ask, operation: AbortSignal) => run<string>('community_ai_ask', { ask }, operation),
+    research: (query: string, token: string, operation: AbortSignal) =>
+      run<unknown>('community_ai_research', { query, token }, operation),
+    async openResearch(url: string) {
+      check();
+      const page = new URL(url);
+      if (page.protocol === 'https:' && !page.username && !page.password) await openUrl(page.href);
+    },
     listModels: (provider: Provider, endpoint: Endpoint, operation: AbortSignal) =>
       run<string[]>('community_ai_list_models', { provider, endpoint }, operation),
     modelOptions: (provider: Provider, endpoint: Endpoint, model: string, operation: AbortSignal) => {

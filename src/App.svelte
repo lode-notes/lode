@@ -8234,7 +8234,7 @@
             editor.focus();
             return true;
           } : undefined,
-          reviewInEditor: editor && cursor && selection ? (text) => {
+          reviewInEditor: !mobileApp && editor && cursor && selection ? (text) => {
             if (!canEditHere() || !editor.reviewAiResult(cursor, text, canEditHere)) return false;
             close();
             editor.focus();

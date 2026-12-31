@@ -409,6 +409,8 @@ pub fn run() {
             #[cfg(desktop)]
             community::calibre::community_calibre_epub,
             #[cfg(desktop)]
+            community::native_helpers::community_calendar,
+            #[cfg(desktop)]
             community::native_git::community_native_git,
             #[cfg(desktop)]
             community::publish_preview::community_publish_preview,
@@ -416,17 +418,13 @@ pub fn run() {
             community::mounts::community_mount,
             #[cfg(desktop)]
             community::mounts::community_manage_mounts,
-            #[cfg(desktop)]
             community::ai::community_ai_key,
-            #[cfg(desktop)]
             community::ai::community_ai_ask,
+            community::ai::community_ai_research,
             #[cfg(desktop)]
             community::ai::ollama::community_ai_model,
-            #[cfg(desktop)]
             community::ai::models::community_ai_list_models,
-            #[cfg(desktop)]
             community::ai::options::community_ai_model_options,
-            #[cfg(desktop)]
             community::ai::community_ai_cancel,
         ])
         .build(context)

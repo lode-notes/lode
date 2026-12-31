@@ -5,6 +5,7 @@ use std::{collections::VecDeque, time::Duration};
 use tauri::async_runtime::JoinHandle;
 
 pub mod models;
+#[cfg(desktop)]
 pub mod ollama;
 pub mod options;
 
@@ -93,7 +94,9 @@ fn authorize(app: &AppHandle, state: &Community, id: &str, sha256: &str) -> Resu
         return Err("This plugin release is off, inactive or blocked.".into());
     }
     let manifest = load_bundle(&folder, &active)?.manifest;
-    if manifest.id != id || !manifest.permissions.contains(&Permission::AskAi) {
+    if manifest.id != id || !manifest.runs_here() || !manifest.permissions.contains(&Permission::AskAi)
+        || (cfg!(mobile) && (!official || id != "lode-tools.ai"))
+    {
         return Err("This plugin cannot open the AI dialog.".into());
     }
     Ok(official)
@@ -602,6 +605,37 @@ pub async fn community_ai_ask(
     run_job(&app, &state, id, &sha256, request, |state| {
         let key = provider_key(&app, &state.ai, ask.provider, &slot)?;
         Ok(send(ask.provider, url, body, key))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn community_ai_research(
+    app: AppHandle,
+    state: State<'_, Community>,
+    id: String,
+    sha256: String,
+    request: String,
+    query: String,
+    token: String,
+) -> Result<Value> {
+    if query.trim().is_empty() || query.len() > 400 || token.is_empty() || token.len() > 512 {
+        return Err("Invalid search query or token.".into());
+    }
+    run_job(&app, &state, id, &sha256, request, |_| {
+        Ok(async move {
+            let response = client(false, Duration::from_secs(20))?
+                .post("https://api.tavily.com/search")
+                .bearer_auth(token)
+                .header("Content-Type", "application/json")
+                .body(json!({"query": query, "max_results": 5}).to_string())
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(|_| "Web search failed. Check the connection and Tavily key.")?;
+            let mut body = read_json(response).await?;
+            Ok(body["results"].take())
+        })
     })
     .await
 }

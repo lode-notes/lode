@@ -128,7 +128,7 @@
   }
 
   function hasAiSettings(plugin: InstalledPlugin) {
-    return !mobileApp && isOfficialLodeAi(plugin);
+    return isOfficialLodeAi(plugin) && (!mobileApp || plugin.manifest.platforms?.includes('mobile'));
   }
 
   function hasSettings(plugin: InstalledPlugin) {
@@ -528,7 +528,7 @@
     {#if hasAiSettings(plugin)}
       {#if manager.enabledFor(!!plugin.official) && !plugin.blocked}
         {#key plugin.sha256}
-          <div use:mountLodeAiSettings={{ plugin, openMcp: onopenmcp, timing: { performance: manager.performance, project }, active: () => manager.enabledFor(true) &&
+          <div use:mountLodeAiSettings={{ plugin, openMcp: mobileApp ? undefined : onopenmcp, timing: { performance: manager.performance, project }, active: () => manager.enabledFor(true) &&
             manager.plugins.some((item) => isOfficialLodeAi(item) && item.sha256 === plugin.sha256 && !item.blocked) }}></div>
         {/key}
       {:else}
