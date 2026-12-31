@@ -15,11 +15,12 @@ const pick = (label, pattern) => {
 };
 
 const rows = [];
+const previewRows = [];
 const icons = 'https://raw.githubusercontent.com/devicons/devicon/v2.17.0/icons';
-function row(icon, platform, downloads, description) {
+function row(icon, platform, downloads, description, destination = rows) {
   const links = downloads.filter(Boolean);
   if (!links.length) return;
-  rows.push(`| <img src="${icons}/${icon}/${icon}-original.svg" width="18" alt=""> **${platform}** | ${links.join(' · ')} | ${description} |`);
+  destination.push(`| <img src="${icons}/${icon}/${icon}-original.svg" width="18" alt=""> **${platform}** | ${links.join(' · ')} | ${description} |`);
 }
 
 row('windows8', 'Windows x64', [
@@ -32,7 +33,7 @@ row('apple', 'macOS', [pick('Universal (.dmg)', /_universal\.dmg$/i)],
 row('apple', 'macOS previews', [
   pick('Apple silicon (.zip)', /(?:macos|darwin).*?(?:aarch64|arm64|silicon).*\.zip$/i),
   pick('Intel (.zip)', /(?:macos|darwin).*?(?:x64|x86[_-]64|intel).*\.zip$/i),
-], 'Development builds. macOS may block them on first launch.');
+], 'Development builds. macOS may block them on first launch.', previewRows);
 
 row('ubuntu', 'Debian / Ubuntu', [
   pick('x64 (.deb)', /_amd64\.deb$/i),
@@ -62,8 +63,8 @@ row('android', 'Android', assets.filter(name => /\.apk$/i.test(name)).map(name =
   const arch = name.match(/arm64|aarch64|x86[_-]64/i)?.[0];
   return link(arch ? `${arch} (.apk)` : 'Download APK', name);
 }), 'For sideloading on Android 8.0 or later.');
-row('apple', 'iOS Simulator', [pick('Simulator (.zip)', /^Lode-iOS-simulator\.zip$/i)],
-  'For Xcode Simulator on an Apple silicon Mac.');
+row('apple', 'iOS Simulator preview', [pick('Simulator (.zip)', /^Lode-iOS-simulator\.zip$/i)],
+  'For Xcode Simulator on an Apple silicon Mac.', previewRows);
 
 const source = pick('Source archive', /^Lode-.*-source\.tar\.gz$/i);
 
@@ -79,16 +80,22 @@ const checksums = assets.filter(name => /^SHA256SUMS[\w.-]*(?:\.txt)?$/i.test(na
 
 const start = '<!-- lode-download-guide:start -->';
 const end = '<!-- lode-download-guide:end -->';
-const guide = rows.length ? [
-  start,
-  '## Download Lode',
-  '',
-  'Choose the package for your device. On Linux, `x86_64` means **x64**, and `aarch64` means **ARM64**.',
-  '',
+const tableHeader = [
   '| Platform | Download | Which one to choose |',
   '| --- | --- | --- |',
-  ...rows,
-  '',
+];
+const guide = rows.length || previewRows.length ? [
+  start,
+  ...(previewRows.length ? ['## Preview downloads', '', ...tableHeader, ...previewRows, ''] : []),
+  ...(rows.length ? [
+    '## Download Lode',
+    '',
+    'Choose the package for your device. On Linux, `x86_64` means **x64**, and `aarch64` means **ARM64**.',
+    '',
+    ...tableHeader,
+    ...rows,
+    '',
+  ] : []),
   '[Installation guide](https://docs.lodenotes.com/start/install/)' +
     (source ? ` · ${source}` : '') +
     (checksums.length ? ` · SHA-256 checksums: ${checksums.join(' · ')}` : ''),
