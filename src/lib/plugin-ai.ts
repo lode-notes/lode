@@ -18,6 +18,10 @@ export function hasLodeAiUi(plugin: InstalledPlugin) {
   return isOfficialLodeAi(plugin) && plugin.manifest.permissions.includes('app:trusted');
 }
 
+export function hasLodeAiSearchAnswers(plugin: InstalledPlugin) {
+  return hasLodeAiUi(plugin) && compareVersions(plugin.manifest.version, '0.6.0') >= 0;
+}
+
 export function lodeAiMenu(plugin: InstalledPlugin, kind: 'folder' | 'note' | 'text' | 'code',
   open: (command: string, action?: string) => Promise<void>): ContextMenuItem[] {
   const command = kind === 'folder' ? 'ask-project' : kind === 'note' ? 'ask-note' : 'ask-selection';
@@ -99,6 +103,7 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
 }
 
 type ConnectionHost = ReturnType<typeof aiConnectionHost>;
+export type AskSearchAnswer = (query: string, excerpts: readonly string[], signal: AbortSignal) => Promise<string>;
 type AiPassage = { from: number; anchor: string; anchorOffset: number; length: number };
 type ChatContext = {
   initialScope: AiScope; path: string; folder?: string; selection: string; selectionFrom?: number; notes: readonly string[];
@@ -119,6 +124,7 @@ type AiUi = {
   mountChat(root: HTMLElement, view: ChatContext & { host: ConnectionHost }): PluginCleanup;
   mountSettings(root: HTMLElement, host: ConnectionHost & { openMcp?: () => void }): PluginCleanup;
   mountMcp?(root: HTMLElement, view: McpView): PluginCleanup;
+  askSearchAnswer?(host: ConnectionHost, ...args: Parameters<AskSearchAnswer>): Promise<string>;
 };
 
 export type McpRequest = { action: 'status' | 'stop' | 'testConnection' }
@@ -204,6 +210,9 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
           mountChat: (root, host) => mount(() => ui.mountChat(root, host)),
           mountSettings: (root, host) => mount(() => ui.mountSettings(root, host)),
           mountMcp: ui.mountMcp && ((root, view) => mount(() => ui.mountMcp!(root, view))),
+          askSearchAnswer: typeof ui.askSearchAnswer === 'function'
+            ? (...args) => performance.callback(manifest, project, 'Search answer', () => ui.askSearchAnswer!(...args))
+            : undefined,
         });
       } catch (problem) { fail(problem); }
     };
@@ -219,6 +228,14 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal,
     if (!signal.aborted) performance.activated(manifest.id, started, false);
     throw error;
   });
+}
+
+export async function askLodeAiSearchAnswer(plugin: InstalledPlugin, active: () => boolean, timing: UiTiming,
+  ...[query, excerpts, signal]: Parameters<AskSearchAnswer>) {
+  const ui = await loadLodeAiUi(plugin, signal, timing);
+  signal.throwIfAborted();
+  if (!ui.askSearchAnswer) throw new Error(t('Update Lode AI from Official plugins to answer searches.'));
+  return ui.askSearchAnswer(aiConnectionHost(plugin, active, signal), query, excerpts, signal);
 }
 
 export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp, timing }: {

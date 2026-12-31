@@ -395,6 +395,11 @@ for (const mobile of [false, true]) {
                 return { thinkingLevels: args.model === 'local-model:latest' ? [] : ['low', 'high'], fast: false };
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
+                if (args.ask.question.startsWith('Answer the search below')) {
+                  fixture.searchAnswerRequest = args.request;
+                  if (fixture.searchAnswer === null) return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
+                  return fixture.searchAnswer ?? 'This note is not a workflow [1].';
+                }
                 if (args.ask.question === 'Reply with OK.') {
                   if (args.ask.sources.length || args.ask.history?.length) throw new Error('Connection test included chat data');
                   return 'OK';
@@ -417,6 +422,7 @@ for (const mobile of [false, true]) {
                 const reject = pendingAi.get(args.request);
                 if (!reject) return;
                 pendingAi.delete(args.request);
+                if (args.request === fixture.searchAnswerRequest) fixture.searchAnswerCancelled = true;
                 reject('AI request cancelled.');
                 return;
               }
@@ -1220,6 +1226,39 @@ for (const mobile of [false, true]) {
           await explain(code);
           assert.equal(await page.evaluate(() => window.fixture.questions.length), requestCount);
           await (await findCommand('Switch to Live Preview')).click();
+        }
+
+        if (aiPackage.webview.includes('askSearchAnswer:')) {
+          await (await findCommand('Search project')).click();
+          const query = page.getByRole('textbox', { name: 'Search project', exact: true });
+          const searchQuery = 'path:"Research/Meeting outside.md" line:workflow';
+          const ask = page.getByRole('button', { name: 'Answer with AI', exact: true });
+          const answer = page.getByRole('region', { name: 'AI search answer' });
+          const requestsBefore = await page.evaluate(() => window.fixture.questions.length);
+          await query.fill(searchQuery);
+          await ask.waitFor();
+          assert.equal(await page.evaluate(() => window.fixture.questions.length), requestsBefore);
+          await ask.click();
+          const citation = answer.getByRole('button', { name: 'Open source [1]: Research/Meeting outside.md', exact: true });
+          await citation.waitFor();
+          const sent = await page.evaluate(() => window.fixture.questions.at(-1));
+          assert.ok(sent.question.endsWith(`Search: ${searchQuery}`));
+          assert.deepEqual(sent.sources, [{ label: null, markdown: 'Not a workflow.' }]);
+          assert.equal(sent.history, undefined);
+          await citation.click();
+          await page.getByRole('tab', { name: /Meeting outside/, selected: true }).waitFor();
+
+          await page.evaluate(() => { window.fixture.searchAnswer = 'Invalid source [2].'; });
+          await ask.click();
+          await answer.getByText('The matching excerpts did not yield a short answer with citations.').waitFor();
+          assert.equal(await citation.count(), 0);
+          await page.evaluate(() => { window.fixture.searchAnswer = null; window.fixture.searchAnswerRequest = null; });
+          await ask.click();
+          await page.waitForFunction(() => window.fixture.searchAnswerRequest);
+          await query.fill('no-such-search-answer');
+          await page.waitForFunction(() => window.fixture.searchAnswerCancelled);
+          await answer.waitFor({ state: 'hidden' });
+          await page.getByRole('tab', { name: 'Files', exact: true }).click();
         }
 
         if (aiPackage.webview.includes('mountMcp(')) {
