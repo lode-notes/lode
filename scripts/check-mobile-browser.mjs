@@ -131,7 +131,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           case 'take_capture_request': return captureRequests.splice(0);
           case 'shared_captures': {
             const pending = JSON.parse(sessionStorage.getItem('ios-shares') ?? JSON.stringify(sharedCaptures));
-            if (!args.received) return pending;
+            if (args.file) {
+              const [id, index] = args.file;
+              const name = pending.find((draft) => draft.id === id)?.files?.[index];
+              if (!name || index === 1 && sessionStorage.getItem('fail-shared-file')) throw new Error('Shared file is unavailable');
+              const bytes = encoder.encode(name);
+              return index === 0 ? bytes.buffer : Array.from(bytes);
+            }
+            if (!args.received) return pending.filter(({ files, id }) => !files?.length || !args.known?.includes(id));
             sessionStorage.setItem('ios-shares', JSON.stringify(pending.filter(({ id }) => !args.received.includes(id))));
             return [];
           }
@@ -674,6 +681,35 @@ test('iPhone share drafts are kept for review across restarts', { timeout: 120_0
     assert.equal(await text.inputValue(), 'A link from the iPhone share sheet');
     assert.ok(!(await page.evaluate(() => sessionStorage.getItem('files') ?? '')).includes('A link from the iPhone share sheet'));
   }, false, false, null, [], [{ id: 'c3b6c75e-d34c-4269-b399-532779e5b044', text: 'A link from the iPhone share sheet' }]));
+
+test('iPhone file shares retry across restarts without duplicating attachments', { timeout: 120_000 }, () =>
+  withMobile(async (page, tools) => {
+    const review = page.getByRole('dialog', { name: 'Quick capture' });
+    const save = review.getByRole('button', { name: 'Save capture' });
+    const files = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('files') ?? '[]'));
+    await review.getByText('Photo.jpg', { exact: true }).waitFor();
+    const choose = review.getByRole('button', { name: 'Choose project' });
+    await choose.tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Open sample project' }).tap();
+    await review.getByText('Receipt.pdf', { exact: true }).waitFor();
+    assert.ok(!(await files()).some(([path]) => path.endsWith('/Photo.jpg')));
+    await page.evaluate(() => sessionStorage.setItem('fail-shared-file', '1'));
+    await save.tap();
+    await review.getByText('Could not open shared captures.').waitFor();
+    await page.reload();
+    await tools.getByRole('button', { name: 'Quick capture', exact: true }).tap();
+    await review.getByText('Photo.jpg', { exact: true }).waitFor();
+    await page.evaluate(() => sessionStorage.removeItem('fail-shared-file'));
+    await save.tap();
+    await review.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => sessionStorage.getItem('ios-shares') === '[]');
+    const stored = await files();
+    assert.deepEqual(stored.filter(([path]) => path.includes('Photo')).map(([, body]) => body), ['Photo.jpg']);
+    assert.ok(stored.some(([path, body]) => path.endsWith('/Receipt.pdf') && body === 'Receipt.pdf'));
+    const note = stored.find(([path]) => path.endsWith('/Quick Capture.md'))?.[1];
+    assert.match(note, /!\[Photo\.jpg\]\(Photo\.jpg\)/u);
+    assert.match(note, /\[Receipt\.pdf\]\(Receipt\.pdf\)/u);
+  }, false, false, null, [], [{ id: '21615079-e7a7-4080-a693-815c3f2984ef', text: '', files: ['Photo.jpg', 'Receipt.pdf'] }]));
 
 test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 }, () =>
   withMobile(async (page) => {

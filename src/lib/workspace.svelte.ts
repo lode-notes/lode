@@ -7,8 +7,8 @@ import { t } from './i18n.svelte';
 import { uiErrorMessage as message } from './ui-error-message';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings, snapshotCutoff } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
-import { attachmentBlock } from './attachments';
-import type { AttachmentInput } from './attachments';
+import { attachmentBlock, attachmentFolder, attachmentName } from './attachments';
+import type { AttachmentInput, AttachmentLocation } from './attachments';
 import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
@@ -2149,15 +2149,44 @@ export class Workspace {
     return { name, folder };
   }
 
-  async saveQuickCapture(content: string, now: Date, destination = quickCapturePath, initial?: () => Promise<string>) {
+  async saveQuickCapture(content: string, now: Date, destination = quickCapturePath, initial?: () => Promise<string>,
+    attachments?: {
+      files: { name: string; path?: string }[];
+      location: AttachmentLocation;
+      read: (index: number) => Promise<ArrayBuffer>;
+      saved: (index: number, path: string) => void;
+    }) {
     const { name, folder } = this.validateCaptureDestination(destination);
     return this.manageFiles(async (vault) => {
-      const entry = `## ${now.toLocaleString()}\n\n${editorText(content)}\n`;
       const directory = await vault.prepareProjectFolder(folder);
       const existing = await vault.findFolderNote(name, directory);
+      const target = existing ?? (directory ? `${directory}/${name}` : name);
+      const links: string[] = [];
+      if (attachments?.files.length) {
+        const { markdownFileLink } = await import('./markdown-file-link');
+        const folder = await vault.prepareProjectFolder(attachmentFolder(target, attachments.location));
+        for (const [index, file] of attachments.files.entries()) {
+          let path = file.path;
+          if (!path) {
+            let name = attachmentName(file.name);
+            const candidate = folder ? `${folder}/${name}` : name;
+            if (!existing && candidate.normalize('NFC').toLowerCase() === target.normalize('NFC').toLowerCase()) {
+              name = attachmentName(`_${name}`);
+            }
+            path = await vault.importAttachment(folder, name, new Blob([await attachments.read(index)]));
+            attachments.saved(index, path);
+            this.addImportedFile(path, vault);
+            if (isMarkdown(path) || isCanvas(path)) this.startIndex(vault, this.indexMisses);
+          }
+          const link = markdownFileLink(target, path, fileName(path));
+          links.push(imageType(path) ? `!${link}` : link);
+        }
+      }
+      const body = [editorText(content), ...links].filter(Boolean).join('\n\n');
+      const entry = `## ${now.toLocaleString()}\n\n${body}\n`;
       if (!existing) {
         const markdown = initial ? appendCapture(await initial(), entry) : this.newNoteMarkdown(`# ${noteTitle(name)}\n\n${entry}`, now);
-        const created = await this.createInVault(vault, directory ? `${directory}/${name}` : name, markdown);
+        const created = await this.createInVault(vault, target, markdown);
         return created.path;
       }
 

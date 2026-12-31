@@ -10,6 +10,14 @@ final class ShareViewController: UIViewController {
   private let status = UILabel()
   private let add = UIButton(type: .system)
   private let limit = 256 * 1024
+  private var loading: Task<Void, Never>?
+  private var staging: URL?
+  private var text = ""
+  private var files: [String] = []
+
+  deinit {
+    if let staging { try? FileManager.default.removeItem(at: staging) }
+  }
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -51,55 +59,78 @@ final class ShareViewController: UIViewController {
     ])
 
     let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-    let providers = items.flatMap { $0.attachments ?? [] }
-    let types = [UTType.url.identifier, UTType.plainText.identifier, UTType.text.identifier]
-    let candidates = types.flatMap { type in
-      providers.filter { $0.hasItemConformingToTypeIdentifier(type) }.map { ($0, type) }
-    }
-    load(candidates[...])
+    loading = Task { await load(items) }
   }
 
-  private func load(_ candidates: ArraySlice<(NSItemProvider, String)>) {
-    guard let (provider, type) = candidates.first else {
-      status.text = t("No text or link was shared.")
-      return
-    }
-    provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] item, _ in
-      let text: String?
-      switch item {
-      case let url as URL where !url.isFileURL: text = url.absoluteString
-      case let string as String: text = string
-      case let data as Data: text = String(data: data, encoding: .utf8)
-      default: text = nil
-      }
-      DispatchQueue.main.async {
-        guard let self else { return }
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-          self.load(candidates.dropFirst())
-          return
+  private func load(_ items: [NSExtensionItem]) async {
+    do {
+      let providers = items.flatMap { $0.attachments ?? [] }
+      guard providers.count <= 16 else { throw ShareError.tooLarge }
+      var remaining = 32 * 1024 * 1024
+      var snippets: [String] = []
+      for provider in providers {
+        try Task.checkCancellation()
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        let image = types.first { $0.conforms(to: .image) }
+        let document = types.first { $0.conforms(to: .data) && !$0.conforms(to: .text) }
+        let fileType = image ?? (types.contains(.fileURL) ? .fileURL : nil)
+        if fileType == nil {
+          var found = false
+          for type in [UTType.url, .plainText, .text] {
+            if let value = await sharedText(provider, type: type),
+               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+              if !snippets.contains(value) { snippets.append(value) }
+              found = true
+              break
+            }
+          }
+          if found { continue }
         }
-        guard text.utf8.count <= self.limit else {
-          self.status.text = t("This share is too large for Quick Capture.")
-          return
+        guard let type = fileType ?? document else { continue }
+        guard files.count < 8 else { throw ShareError.tooLarge }
+        if staging == nil {
+          let folder = try shareDirectory().appendingPathComponent("." + UUID().uuidString, isDirectory: true)
+          try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+            attributes: [.protectionKey: FileProtectionType.complete])
+          staging = folder
         }
-        self.preview.text = text
-        self.add.isEnabled = true
+        guard let folder = staging else { throw ShareError.unsupported }
+        let (name, size) = try await sharedFile(provider, type: type,
+          to: folder.appendingPathComponent(String(files.count)), remaining: remaining)
+        remaining -= size
+        files.append(name)
       }
+      try Task.checkCancellation()
+      if snippets.isEmpty { snippets = items.compactMap { $0.attributedContentText?.string } }
+      text = snippets.joined(separator: "\n\n")
+      guard text.utf8.count <= limit else { throw ShareError.tooLarge }
+      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty
+      else { throw ShareError.unsupported }
+      preview.text = ([text] + files).filter { !$0.isEmpty }.joined(separator: "\n\n")
+      add.isEnabled = true
+    } catch {
+      if let staging { try? FileManager.default.removeItem(at: staging) }
+      staging = nil
+      status.text = error as? ShareError == .tooLarge
+        ? t("This share is too large for Quick Capture.")
+        : t("Could not open shared captures.")
     }
   }
 
   @objc private func saveDraft() {
-    guard let text = preview.text, let data = text.data(using: .utf8), data.count <= limit,
-          let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.lode.mobile") else {
-      status.text = t("Could not save the shared draft.")
-      return
-    }
     add.isEnabled = false
-    let directory = container.appendingPathComponent("QuickCapture", isDirectory: true)
     do {
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      let file = directory.appendingPathComponent(UUID().uuidString.lowercased() + ".txt")
-      try data.write(to: file, options: [.atomic, .completeFileProtection])
+      let directory = try shareDirectory()
+      let id = UUID().uuidString.lowercased()
+      let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+      if let staging {
+        let manifest = try JSONSerialization.data(withJSONObject: ["text": text, "files": files])
+        try manifest.write(to: staging.appendingPathComponent("draft.json"), options: options)
+        try FileManager.default.moveItem(at: staging, to: directory.appendingPathComponent(id + ".capture"))
+        self.staging = nil
+      } else {
+        try Data(text.utf8).write(to: directory.appendingPathComponent(id + ".txt"), options: options)
+      }
       extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     } catch {
       add.isEnabled = true
@@ -108,6 +139,66 @@ final class ShareViewController: UIViewController {
   }
 
   @objc private func close() {
+    loading?.cancel()
     extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+  }
+}
+
+private enum ShareError: Error { case unsupported, tooLarge }
+
+private func shareDirectory() throws -> URL {
+  guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.lode.mobile")
+  else { throw ShareError.unsupported }
+  let directory = container.appendingPathComponent("QuickCapture", isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+    attributes: [.protectionKey: FileProtectionType.complete])
+  return directory
+}
+
+private func sharedText(_ provider: NSItemProvider, type: UTType) async -> String? {
+  guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { return nil }
+  return await withCheckedContinuation { continuation in
+    provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
+      let text: String?
+      switch item {
+      case let url as URL where !url.isFileURL: text = url.absoluteString
+      case let string as String: text = string
+      case let data as Data: text = String(data: data, encoding: .utf8)
+      default: text = nil
+      }
+      continuation.resume(returning: text)
+    }
+  }
+}
+
+private func sharedFile(_ provider: NSItemProvider, type: UTType, to destination: URL,
+                        remaining: Int) async throws -> (String, Int) {
+  // The provider deletes its temporary file when the completion handler returns.
+  func copy(_ source: URL?) throws -> (String, Int) {
+    guard let source, source.isFileURL else { throw ShareError.unsupported }
+    let scoped = source.startAccessingSecurityScopedResource()
+    defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+    let info = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize
+    else { throw ShareError.unsupported }
+    guard size <= min(16 * 1024 * 1024, remaining) else { throw ShareError.tooLarge }
+    try FileManager.default.copyItem(at: source, to: destination)
+    try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+    let supplied = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? source.lastPathComponent
+    let ext = type.preferredFilenameExtension ?? (source.pathExtension.isEmpty ? nil : source.pathExtension)
+    let name = (supplied as NSString).pathExtension.isEmpty ? ext.map { "\(supplied).\($0)" } ?? supplied : supplied
+    return (name, size)
+  }
+
+  return try await withCheckedThrowingContinuation { continuation in
+    if type == .fileURL {
+      provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
+        continuation.resume(with: Result { try copy(item as? URL) })
+      }
+    } else {
+      _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+        continuation.resume(with: Result { try copy(url) })
+      }
+    }
   }
 }

@@ -162,10 +162,30 @@ pub fn take_capture_request(
 }
 
 #[cfg(target_os = "ios")]
-#[derive(serde::Serialize)]
-pub struct SharedCapture {
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SharedCapture {
+    #[serde(default)]
     id: String,
     text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<String>,
+}
+
+#[cfg(target_os = "ios")]
+fn capture_bytes(path: &std::path::Path, limit: usize) -> Option<Vec<u8>> {
+    use std::{fs, io::Read};
+
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    fs::File::open(path)
+        .ok()?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= limit).then_some(bytes)
 }
 
 #[cfg(target_os = "ios")]
@@ -173,56 +193,100 @@ pub struct SharedCapture {
 pub async fn shared_captures(
     window: tauri::Window,
     received: Option<Vec<String>>,
-) -> Result<Vec<SharedCapture>, String> {
+    known: Option<Vec<String>>,
+    file: Option<(String, usize)>,
+) -> Result<tauri::ipc::InvokeResponseBody, String> {
     use std::{fs, io::ErrorKind};
-    use tauri::Manager;
+    use tauri::{ipc::InvokeResponseBody, Manager};
 
     const ERROR: &str = "Could not open shared captures.";
+    let empty = || Ok(InvokeResponseBody::Json("[]".into()));
+    let valid_id = |id: &str| uuid::Uuid::parse_str(id).is_ok_and(|uuid| id == uuid.to_string());
     if window.label() != "main" {
-        return Ok(Vec::new());
+        return empty();
     }
-    let Some(directory) = crate::community::platform::mobile_folders::shared_capture_directory(window.app_handle())? else {
-        return Ok(Vec::new());
+    let Some(directory) =
+        crate::community::platform::mobile_folders::shared_capture_directory(window.app_handle())?
+    else {
+        return empty();
     };
+    if let Some((id, index)) = file {
+        if !valid_id(&id) || index >= 8 {
+            return Err(ERROR.into());
+        }
+        let folder = directory.join(format!("{id}.capture"));
+        if !fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_dir()) {
+            return Err(ERROR.into());
+        }
+        return capture_bytes(&folder.join(index.to_string()), 16 * 1024 * 1024)
+            .map(InvokeResponseBody::Raw)
+            .ok_or_else(|| ERROR.into());
+    }
     if let Some(received) = received {
-        for id in received {
-            let Ok(uuid) = uuid::Uuid::parse_str(&id) else { continue };
-            if id != uuid.to_string() {
-                continue;
-            }
-            match fs::remove_file(directory.join(format!("{id}.txt"))) {
-                Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(_) => return Err(ERROR.into()),
+        for id in received.into_iter().filter(|id| valid_id(id)) {
+            for result in [
+                fs::remove_file(directory.join(format!("{id}.txt"))),
+                fs::remove_dir_all(directory.join(format!("{id}.capture"))),
+            ] {
+                if result.is_err_and(|error| error.kind() != ErrorKind::NotFound) {
+                    return Err(ERROR.into());
+                }
             }
         }
-        return Ok(Vec::new());
+        return empty();
     }
 
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return empty(),
         Err(_) => return Err(ERROR.into()),
     };
+    let known = known.unwrap_or_default();
     let mut drafts = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        let Some(id) = path.file_stem().and_then(|name| name.to_str()) else { continue };
-        if path.extension().and_then(|extension| extension.to_str()) != Some("txt")
-            || !uuid::Uuid::parse_str(id).is_ok_and(|uuid| id == uuid.to_string())
-        {
+        let Some(id) = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .filter(|id| valid_id(id))
+        else {
             continue;
-        }
-        let Ok(metadata) = fs::symlink_metadata(&path) else { continue };
-        if !metadata.is_file() || metadata.len() > 256 * 1024 {
+        };
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
+        };
+        let rich = metadata.is_dir() && path.extension().is_some_and(|ext| ext == "capture");
+        let legacy = metadata.is_file() && path.extension().is_some_and(|ext| ext == "txt");
+        if legacy || rich && !known.iter().any(|previous| previous == id) {
+            drafts.push((metadata.modified().ok(), id.to_owned(), path, rich));
         }
-        drafts.push((metadata.modified().ok(), id.to_owned(), path));
     }
-    drafts.sort_by_key(|(time, _, _)| *time);
-    Ok(drafts.into_iter().take(8).filter_map(|(_, id, path)| {
-        fs::read_to_string(path).ok().map(|text| SharedCapture { id, text })
-    }).collect())
+    drafts.sort_by_key(|(time, _, _, _)| *time);
+    let drafts: Vec<_> = drafts
+        .into_iter()
+        .filter_map(|(_, id, path, rich)| {
+            if rich {
+                let bytes = capture_bytes(&path.join("draft.json"), 2 * 1024 * 1024)?;
+                let mut draft: SharedCapture = serde_json::from_slice(&bytes).ok()?;
+                if draft.text.len() > 256 * 1024 || !(1..=8).contains(&draft.files.len()) {
+                    return None;
+                }
+                draft.id = id;
+                Some(draft)
+            } else {
+                let text = String::from_utf8(capture_bytes(&path, 256 * 1024)?).ok()?;
+                Some(SharedCapture {
+                    id,
+                    text,
+                    files: Vec::new(),
+                })
+            }
+        })
+        .take(8)
+        .collect();
+    serde_json::to_string(&drafts)
+        .map(InvokeResponseBody::Json)
+        .map_err(|_| ERROR.into())
 }
 
 #[cfg(desktop)]

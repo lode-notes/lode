@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import { captureDestinationKey, captureDraftsKey, captureShortcutKey, loadCaptureDrafts, loadDirectCaptureShortcut,
-    type MobileCaptureDraft } from './lib/mobile-capture';
+    hasCaptureContent, readSharedCaptureFile, type MobileCaptureDraft, type SharedCapture } from './lib/mobile-capture';
   import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -2695,7 +2695,7 @@
     updateMobileViewport();
     visualViewport?.addEventListener('resize', updateMobileViewport);
     const firstLaunch = !recentVaults.length;
-    const hasCaptureAtStartup = () => captureRequests.length || mobileApp && mobileCaptureDrafts.length;
+    const hasCaptureAtStartup = () => captureRequests.length || mobileApp && mobileCaptureDrafts.some(({ finished }) => !finished);
     const offerTour = () => {
       if (transferToken || newWorkspace || disposed || hasCaptureAtStartup() || !firstLaunch) return;
       try { if (localStorage.getItem(guidedTourKey) || hasSavedSampleNotes()) return; }
@@ -2820,17 +2820,21 @@
       if (disposed || checkingSharedCaptures || document.hidden) return;
       checkingSharedCaptures = true;
       try {
-        const shared = await invoke<{ id: string; text: string }[]>('shared_captures');
+        await clearFinishedShares();
+        const shared = await invoke<SharedCapture[]>('shared_captures', {
+          known: mobileCaptureDrafts.filter(({ files }) => files?.length).map(({ id }) => id),
+        });
         if (disposed || !shared.length) return;
         const previous = mobileCaptureDrafts;
         const additions = shared.filter(({ id }) => !previous.some((draft) => draft.id === id))
-          .map(({ id, text }) => ({ id, text, project: vaultKey }));
+          .map(({ id, text, files }) => ({ id, text, project: vaultKey, files: files?.map((name) => ({ name })) }));
         if (!persistMobileCaptures([...previous, ...additions])) {
           mobileCaptureDrafts = previous;
           return;
         }
         captureRequests = [...captureRequests, ...additions.map(({ id, text }) => ({ text, path: null, draftId: id }))];
-        await invoke('shared_captures', { received: shared.map(({ id }) => id) });
+        const received = shared.filter(({ files }) => !files?.length).map(({ id }) => id);
+        if (received.length) await invoke('shared_captures', { received });
       } catch {
         if (!disposed) uiError = t('Could not open shared captures.');
       } finally { checkingSharedCaptures = false; }
@@ -6103,7 +6107,7 @@
     if (mobileApp) {
       const staged = request?.draftId ? mobileCaptureDrafts.find(({ id }) => id === request.draftId) : undefined;
       const restored = staged ?? (!request
-        ? mobileCaptureDrafts.find(({ project }) => project === null || project === vaultKey) : undefined);
+        ? mobileCaptureDrafts.find(({ project, finished }) => !finished && (project === null || project === vaultKey)) : undefined);
       if (restored?.project && restored.project !== vaultKey) return;
       loadMobileCaptureDefault(vaultKey);
       mobileCaptureOptions = false;
@@ -6112,7 +6116,7 @@
         text: request?.text ?? '', destination: request?.path ?? undefined,
       };
       mobileCaptureCustom = isCustomCaptureDestination(mobileCapture.destination);
-      if (mobileCapture.text || mobileCapture.destination !== undefined) {
+      if (mobileCapture.text || mobileCapture.files?.length || mobileCapture.destination !== undefined) {
         updateMobileCapture({ ...mobileCapture, project: vaultKey });
       }
       return showModal('capture', undefined, undefined, fromTap);
@@ -6803,7 +6807,7 @@
   function updateMobileCapture(draft: MobileCaptureDraft) {
     mobileCapture = draft;
     const others = mobileCaptureDrafts.filter(({ id }) => id !== draft.id);
-    if (draft.text || draft.destination !== undefined) persistMobileCaptures([draft, ...others]);
+    if (draft.text || draft.files?.length || draft.destination !== undefined) persistMobileCaptures([draft, ...others]);
     else if (others.length !== mobileCaptureDrafts.length) persistMobileCaptures(others);
   }
 
@@ -6831,13 +6835,23 @@
     dialog.querySelector<HTMLElement>(draft ? '#modal-title' : '#capture-text')?.focus();
   }
 
+  async function clearFinishedShares() {
+    const received = mobileCaptureDrafts.filter(({ finished }) => finished).map(({ id }) => id);
+    if (!received.length) return;
+    await invoke('shared_captures', { received });
+    persistMobileCaptures(mobileCaptureDrafts.filter(({ id }) => !received.includes(id)));
+  }
+
   function discardMobileCapture() {
-    if (!mobileCapture) return;
-    const id = mobileCapture.id;
-    persistMobileCaptures(mobileCaptureDrafts.filter((draft) => draft.id !== id));
+    const draft = mobileCapture;
+    if (!draft) return;
+    const { id } = draft;
+    const others = mobileCaptureDrafts.filter((saved) => saved.id !== id);
+    persistMobileCaptures(draft.files?.length ? [...others, { ...draft, finished: true }] : others);
     captureRequests = captureRequests.filter(({ draftId }) => draftId !== id);
     mobileCapture = undefined;
     closeModal();
+    if (draft.files?.length) void clearFinishedShares().catch(() => { uiError = t('Could not open shared captures.'); });
   }
 
   function saveMobileCaptureDefault(destination: string) {
@@ -6902,7 +6916,7 @@
     event.preventDefault();
     const draft = mobileCapture;
     const vault = model.vault;
-    if (!vault || !draft?.text.trim() || model.busy || mobileCaptureSaving ||
+    if (!vault || !draft || !hasCaptureContent(draft) || model.busy || mobileCaptureSaving ||
         draft.project !== null && draft.project !== vault.root) return;
     mobileCaptureSaving = true;
     modalError = '';
@@ -6916,6 +6930,15 @@
         const markdown = await readTemplate(template);
         const answers = new Map(templateFields(markdown).map(({ label, defaultValue }) => [label, defaultValue ?? '']));
         return renderTemplate(markdown, daily.path, answers, { now, date: daily.date }).markdown;
+      } : undefined, draft.files?.length ? {
+        files: draft.files,
+        location: treePreferences.attachments,
+        read: (index) => readSharedCaptureFile(draft.id, index).catch(() => { throw new Error(t('Could not open shared captures.')); }),
+        saved: (index, path) => {
+          const current = mobileCapture ?? draft;
+          const files = current.files?.map((file, position) => position === index ? { ...file, path } : file);
+          updateMobileCapture({ ...current, project: vault.root, files });
+        },
       } : undefined);
       mobileCaptureSaving = false;
       discardMobileCapture();
@@ -12327,14 +12350,20 @@
      {@const draft = mobileCapture}
      {@const destination = draft.destination ?? mobileCaptureDefault ?? quickCapturePath}
      {@const destinationName = destination === 'today' ? t('Today’s note') : destination || t('Destination note')}
-     {@const otherDrafts = mobileCaptureDrafts.filter(({ id, project }) => id !== draft.id && (project === null || project === vaultKey))}
+     {@const otherDrafts = mobileCaptureDrafts.filter(({ id, project, finished }) => !finished && id !== draft.id && (project === null || project === vaultKey))}
      <form class="modal-form mobile-capture-form" onsubmit={saveMobileCapture}>
       <div class="mobile-capture-fields">
        <label class="visually-hidden" for="capture-text">{t('Capture text')}</label>
-       <textarea id="capture-text" rows="4" placeholder={t('Capture a thought…')} value={draft.text} required
+       <textarea id="capture-text" rows="4" placeholder={t('Capture a thought…')} value={draft.text} required={!draft.files?.length}
          readonly={mobileCaptureSaving || model.managingFiles}
          onkeydown={submitCaptureShortcut}
          oninput={(event) => updateMobileCapture({ ...draft, text: event.currentTarget.value })}></textarea>
+       {#if draft.files?.length}
+         <div>
+           <strong>{t('Attachments')}</strong>
+           <ul>{#each draft.files as file}<li>{file.name}</li>{/each}</ul>
+         </div>
+       {/if}
        {#if mobileCaptureCustom}
          <label for="capture-path">{t('Destination note')}</label>
          <input id="capture-path" value={draft.destination ?? ''} required placeholder={t('Folder/Note.md')}
@@ -12364,10 +12393,10 @@
            <button class="secondary" type="button" disabled={mobileCaptureSaving || !destination || destination === (mobileCaptureDefault ?? quickCapturePath)}
              onclick={() => saveMobileCaptureDefault(destination)}>{t('Make default for this project')}</button>
          {/if}
-         {#if draft.text || draft.destination !== undefined || otherDrafts.length}
+         {#if draft.text || draft.files?.length || draft.destination !== undefined || otherDrafts.length}
            <div class="recovery-actions">
              <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={() => selectMobileCaptureDraft()}>{t('New capture')}</button>
-             {#if draft.text || draft.destination !== undefined}
+             {#if draft.text || draft.files?.length || draft.destination !== undefined}
                <button type="button" class="secondary" disabled={mobileCaptureSaving} onclick={discardMobileCapture}>{t('Discard draft')}</button>
              {/if}
            </div>
@@ -12376,7 +12405,7 @@
            <p>{t('Saved drafts')}</p>
            {#each otherDrafts as saved (saved.id)}
              <button type="button" class="secondary capture-draft" disabled={mobileCaptureSaving} onclick={() => selectMobileCaptureDraft(saved)}>
-               {saved.text.trim().slice(0, 100) || saved.destination}
+               {saved.text.trim().slice(0, 100) || saved.files?.[0]?.name || saved.destination}
              </button>
            {/each}
          {/if}
@@ -12406,7 +12435,7 @@
            {#if model.vault}{model.vault.name} / {destinationName}{:else}{destinationName}{/if}
          </button>
          {#if model.vault}
-           <button class="primary" type="submit" disabled={mobileCaptureSaving || model.busy || !draft.text.trim()}>{t('Save capture')}</button>
+           <button class="primary" type="submit" disabled={mobileCaptureSaving || model.busy || !hasCaptureContent(draft)}>{t('Save capture')}</button>
          {:else}
            <button class="primary" type="button" disabled={model.busy} onclick={chooseCaptureProject}>{t('Choose project')}</button>
          {/if}

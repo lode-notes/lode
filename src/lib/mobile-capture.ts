@@ -1,9 +1,21 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export type SharedCapture = { id: string; text: string; files?: string[] };
+
 export type MobileCaptureDraft = {
   id: string;
   project: string | null;
   text: string;
   destination?: string;
+  files?: { name: string; path?: string }[];
+  finished?: boolean;
 };
+
+export const hasCaptureContent = (draft: MobileCaptureDraft) => Boolean(draft.text.trim() || draft.files?.length);
+export async function readSharedCaptureFile(id: string, index: number) {
+  const bytes = await invoke<ArrayBuffer | number[]>('shared_captures', { file: [id, index] });
+  return bytes instanceof ArrayBuffer ? bytes : Uint8Array.from(bytes).buffer;
+}
 
 export type DirectCaptureShortcut = { project: string; token: string };
 
