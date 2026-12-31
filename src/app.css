@@ -187,10 +187,7 @@ dialog.mobile-capture-dialog[open] {
 .workspace-note-tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .workspace-bar .icon-button { width: calc(30 * var(--lode-ui-unit)); height: calc(28 * var(--lode-ui-unit)); }
 .workspace-bar .menu-button { display: flex; justify-content: center; gap: 2px; width: calc(36 * var(--lode-ui-unit)); }
-.workspace-layout-tools { display: flex; gap: 3px; flex: none; padding-inline-start: 5px; border-inline-start: 1px solid var(--lode-divider); }
-.workspace-layout-tools > .icon-button { display: flex; justify-content: center; width: auto; gap: 5px; padding-inline: 6px; }
 @media (max-width: 620px) {
-  .workspace-layout-tools > button > span { display: none; }
   .workspace-bar { grid-template-columns: auto minmax(28px, 1fr) minmax(0, auto); }
   .mobile-workspace .workspace-bar .icon-button { width: max(32px, calc(32 * var(--lode-ui-unit))); }
   .workspace-note-tools { overflow-x: auto; scrollbar-width: none; padding-block: 2px; }

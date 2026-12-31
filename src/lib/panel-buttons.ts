@@ -8,12 +8,12 @@ export const panelButtonLocations = {
 export type PanelButtonLocation = keyof typeof panelButtonLocations;
 
 export const builtInPanelButtons = {
-  header: { find: 'Find in note', view: 'Note view', split: 'Panes' },
+  header: { find: 'Find in note', view: 'Note view' },
   formatting: { insert: 'Insert' },
-  rail: {},
+  rail: { split: 'Panes' },
 } as const;
 export type BuiltInPanelButton = keyof typeof builtInPanelButtons.header |
-  keyof typeof builtInPanelButtons.formatting;
+  keyof typeof builtInPanelButtons.formatting | keyof typeof builtInPanelButtons.rail;
 
 export interface CommandButton {
   id: string;

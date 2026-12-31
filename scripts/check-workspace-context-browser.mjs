@@ -3513,17 +3513,30 @@ test('workspace controls find, insert and arrange the open note, with bookmarks 
   await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
   await findButton.waitFor({ state: 'detached' });
 
-  const layout = header.getByRole('button', { name: 'Panes', exact: true });
   const rail = page.getByRole('navigation', { name: 'Workspace tools' });
+  const layout = rail.getByRole('button', { name: 'Panes', exact: true });
+  const workspacesButton = rail.getByRole('button', { name: 'Workspaces', exact: true });
+  const workspacesBounds = await workspacesButton.boundingBox();
+  const panesBounds = await layout.boundingBox();
+  assert.equal(panesBounds.x, workspacesBounds.x);
+  assert.ok(panesBounds.y >= workspacesBounds.y + workspacesBounds.height);
+  assert.equal(await layout.textContent(), '');
+  assert.match(await layout.getAttribute('data-tooltip'), /^Arrange note panes/);
+  assert.equal(await header.getByRole('button', { name: 'Panes', exact: true }).count(), 0);
   const layoutSettings = rail.getByRole('button', { name: 'Layout', exact: true });
   const appearanceBounds = await rail.getByRole('button', { name: 'Appearance', exact: true }).boundingBox();
   const layoutBounds = await layoutSettings.boundingBox();
   assert.equal(layoutBounds.x, appearanceBounds.x);
   assert.ok(layoutBounds.y >= appearanceBounds.y + appearanceBounds.height);
   assert.equal(await header.getByRole('button', { name: 'Layout', exact: true }).count(), 0);
+  const paneLayoutMenu = page.getByRole('menu', { name: 'Pane layout' });
+  await layout.click();
+  assert.equal(await paneLayoutMenu.getByRole('menuitemradio').count(), 4);
+  assert.ok((await paneLayoutMenu.boundingBox()).x >= panesBounds.x + panesBounds.width);
+  await page.keyboard.press('Escape');
   const chooseLayout = async (name) => {
     await layout.click();
-    await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name, exact: true }).click();
+    await paneLayoutMenu.getByRole('menuitemradio', { name, exact: true }).click();
   };
   const pane = (index) => page.getByRole('region', { name: `Note pane ${index}`, exact: true });
   const tab = (container, name) => container.getByRole('tab', { name, exact: true });
@@ -3576,7 +3589,6 @@ test('workspace controls find, insert and arrange the open note, with bookmarks 
   await pane(2).getByRole('button', { name: 'Move current tab' }).click();
   await page.getByRole('menu', { name: 'Move tab to pane' }).getByRole('menuitem', { name: 'Pane 4 · Empty' }).click();
   await tab(pane(4), 'Start here').waitFor();
-  const workspacesButton = page.getByRole('button', { name: 'Workspaces', exact: true });
   await workspacesButton.click();
   const workspaces = page.getByRole('dialog', { name: 'Workspaces' });
   await workspaces.getByLabel('Workspace name').fill('Four notes');
@@ -3609,7 +3621,7 @@ test('workspace controls find, insert and arrange the open note, with bookmarks 
   await pane(3).getByRole('button', { name: 'Reopen closed file' }).click();
   await tab(pane(3), 'Start here').waitFor();
 
-  await header.click({ button: 'right', position: { x: 1, y: 1 } });
+  await layout.click({ button: 'right' });
   await page.getByRole('menuitemcheckbox', { name: 'Panes', exact: true }).click();
   await layout.waitFor({ state: 'detached' });
   await page.keyboard.press('Alt+Shift+Q');
@@ -3619,6 +3631,7 @@ test('workspace controls find, insert and arrange the open note, with bookmarks 
 
   await page.reload();
   await toolbar.waitFor();
+  assert.equal(await layout.count(), 0);
   assert.equal(await insert.count(), 0);
   assert.equal(await findButton.count(), 0);
   await header.click({ button: 'right', position: { x: 1, y: 1 } });

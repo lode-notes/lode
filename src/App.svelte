@@ -9554,11 +9554,13 @@
     const origin = trigger ?? (active instanceof HTMLElement ? active : undefined);
     const fromPane = origin && notePaneElement()?.contains(origin);
     const reading = fromPane && readingFocused();
-    const anchor = document.getElementById('pane-layout-button') ?? document.getElementById('toggle-note-sidebar');
+    const railButton = document.getElementById('pane-layout-button');
+    const anchor = railButton ?? document.getElementById('toggle-note-sidebar');
     const bounds = anchor?.getBoundingClientRect();
     menuRequest = {
-      label: t('Pane layout'), trigger: anchor?.id === 'pane-layout-button' ? anchor : undefined,
-      x: bounds?.right ?? window.innerWidth, y: bounds?.bottom ?? 0,
+      label: t('Pane layout'), trigger: railButton ?? undefined, surface: railButton ? 'rail' : undefined,
+      x: language.rtl ? bounds?.left ?? 0 : bounds?.right ?? window.innerWidth,
+      y: (railButton ? bounds?.top : bounds?.bottom) ?? 0,
       restoreFocus: () => origin?.focus({ preventScroll: true }),
       groups: [paneLayouts.map(({ id, label, icon }, index) => ({
         label, icon, key: String(index + 1), checked: id === paneLayout,
@@ -10336,14 +10338,6 @@
               onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
           {/if}
         {/if}
-        {#if panelButtonVisible('split')}
-          <div class="workspace-layout-tools">
-            <button id="pane-layout-button" class="icon-button menu-button" type="button"
-              data-tooltip={toolbarTooltip(t('Arrange note panes'), 'choose-pane-layout')} aria-label={t('Panes')}
-              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
-              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>{t('Panes')}</span><ChevronDown size={11} /></button>
-          </div>
-        {/if}
       </div>
       <button id="toggle-note-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? t('Hide note sidebar') : t('Show note sidebar'), 'sidebar')} aria-label={t('Toggle note sidebar')}
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} class="mirror-in-rtl" /></button>
@@ -10355,6 +10349,12 @@
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen || menuRequest?.surface === 'rail'}
     data-lode-part="tool-rail" aria-label={t('Workspace tools')} oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
     <button class="icon-button" data-tooltip={toolbarTooltip(t('Workspaces'), 'workspaces')} aria-label={t('Workspaces')} data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
+    {#if panelButtonVisible('split')}
+      <button id="pane-layout-button" class="icon-button" type="button"
+        data-tooltip={toolbarTooltip(t('Arrange note panes'), 'choose-pane-layout')} aria-label={t('Panes')}
+        aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
+        onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={18} /></button>
+    {/if}
     {@render paletteControl()}
     {#if desktop || mobileApp}
       <button class="icon-button" class:mobile-capture-button={mobileApp} data-tooltip={toolbarTooltip(t('Quick capture'), 'quick-capture')}
