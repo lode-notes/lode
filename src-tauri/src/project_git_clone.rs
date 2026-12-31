@@ -320,10 +320,7 @@ pub async fn clone_git_project(
         if root.parent() != Some(parent.as_path()) {
             return Err("The destination changed during clone.".into());
         }
-        window
-            .fs_scope()
-            .allow_directory(&root, true)
-            .map_err(|error| error.to_string())?;
+        crate::project_folders::remember_created_project(&window, &root)?;
         Ok(Some(
             root.to_str()
                 .ok_or("The project path must be UTF-8.")?

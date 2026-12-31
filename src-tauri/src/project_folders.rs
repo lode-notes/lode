@@ -56,6 +56,29 @@ fn approvals_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())
 }
 
+fn protected_approval_file(window: &WebviewWindow) -> Result<PathBuf, String> {
+    let directory = approvals_directory(window)?;
+    // Keep the native approval store outside the webview's file scope.
+    window
+        .fs_scope()
+        .forbid_directory(&directory, true)
+        .map_err(|error| error.to_string())?;
+    Ok(directory.join("folders.json"))
+}
+
+pub(crate) fn remember_created_project(window: &WebviewWindow, root: &Path) -> Result<(), String> {
+    let approvals = protected_approval_file(window)?;
+    let canonical = project_directory(root)?;
+    let scope = window.fs_scope();
+    if scope.is_forbidden(root) || scope.is_forbidden(&canonical) {
+        return Err("Lode cannot open this folder as a project.".into());
+    }
+    save_approval(&approvals, root, &canonical)?;
+    scope
+        .allow_directory(&canonical, true)
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn remembered_project_directory(
     window: &WebviewWindow,
     root: &Path,
@@ -86,12 +109,7 @@ pub async fn select_project_folder(
         }
         let app = window.app_handle();
         let scope = app.fs_scope();
-        let approvals_dir = approvals_directory(&window)?;
-        // Keep the native approval store outside the webview's file scope.
-        scope
-            .forbid_directory(&approvals_dir, true)
-            .map_err(|error| error.to_string())?;
-        let approvals = approvals_dir.join("folders.json");
+        let approvals = protected_approval_file(&window)?;
         let reopening = recent.is_some();
         let root = if let Some(recent) = recent {
             PathBuf::from(recent)

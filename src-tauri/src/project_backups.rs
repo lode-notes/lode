@@ -511,7 +511,7 @@ fn dispatch(
                     previews.remove(window.label());
                 }
             }
-            window.fs_scope().allow_directory(&destination, true)?;
+            crate::project_folders::remember_created_project(&window, &destination)?;
             return Ok(serde_json::to_value(destination)?);
         }
         Action::SetUp {
