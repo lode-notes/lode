@@ -140,7 +140,7 @@ Keep the macOS beta closed until a manually dispatched workflow passes the nativ
 
 For a worker-only staging check on a macOS runner you control, set the staging build variables from [Build and test the client](#build-and-test-the-client) and supply `LODE_SYNC_STAGING_TEST_TOKEN` for a **fresh, disposable** paid staging smoke account. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync_staging_macos_two_vaults -- --ignored`. This checks the real service with two native vaults on one host; it does not verify the bundle, folder picker, Keychain across launches, email delivery, or browser checkout.
 
-Production Auth uses a verified Lode sender. Six-digit signup and returning sign-in passed against the hosted Auth service with two external mail providers. Verify sign-in from the Windows distribution build before publishing it.
+Production Auth uses a verified Lode sender. Six-digit signup and returning sign-in passed against the hosted Auth service with two external mail providers. To investigate hosted sign-in, use the Windows distribution build.
 
 ## Linux Sync
 
