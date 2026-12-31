@@ -9,7 +9,8 @@
   "commands": [{ "id": "hello", "title": "Say hello from Lode Greeting" }],
   "pasteTransform": true,
   "settings": [
-    { "id": "greeting", "type": "text", "label": "Greeting", "default": "Hello from a Lode community plugin!" },
+    { "id": "language", "type": "select", "label": "Plugin language", "options": ["en", "es"], "default": "en" },
+    { "id": "greeting", "type": "text", "label": "Custom greeting", "default": "" },
     { "id": "trim-paste", "type": "toggle", "label": "Trim trailing space on paste", "default": true }
   ]
 }

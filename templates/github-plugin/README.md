@@ -75,19 +75,22 @@ Each command, paste transform, and panel receives a read-only `settings` snapsho
 
 ### Localize your plugin interface
 
-Ship dictionaries for the fixed text your plugin displays. API v15 does not pass Lode’s selected interface language into plugin hooks. To let users choose a language for your plugin, add a setting to the manifest’s `settings` array:
-
-```json
-{ "id": "language", "type": "select", "label": "Plugin language", "options": ["en", "ar"], "default": "en" }
-```
-
-Read `settings.language` in your panel or command and choose a dictionary. For example, a panel can return a localized heading:
+The starter includes a **Plugin language** setting because API v15 does not pass Lode’s selected interface language into plugin hooks. Wrap fixed labels, notices, errors, tooltips and accessibility text with the plugin-local `t(...)`. Use complete English literals:
 
 ```ts
-const messages = { en: { heading: 'Reading list' }, ar: { heading: 'قائمة القراءة' } };
-const copy = settings.language === 'ar' ? messages.ar : messages.en;
-return { blocks: [{ type: 'heading', text: copy.heading }] };
+import { translator } from './i18n';
+// Inside a hook:
+const t = translator(settings?.language);
+await notice(t('Reading list'));
 ```
+
+Keep one JSON file per language inside your plugin. For example, add this entry to [`src/locales/es.json`](src/locales/es.json):
+
+```json
+{ "Reading list": "Lista de lectura" }
+```
+
+For a new language, import the JSON and register its code in [`src/i18n.ts`](src/i18n.ts), then add the code to the `language` options in `manifest.json`. The build bundles the dictionaries into your `.lode-plugin`. Missing translations fall back to English. Never translate user input. Try **Say hello from Lode Greeting** with a blank custom greeting in English and Spanish, then enter your own text and verify it stays unchanged.
 
 Keep a default dictionary for missing translations. For HTML panels or trusted views, set the content’s `lang` and `dir` when you render it and test Arabic with mixed-direction filenames. Keep action IDs, setting keys, and stored option values stable. Lode displays the single name, description, and declared titles in a community package’s manifest as published. The language selector controls the text your plugin renders.
 

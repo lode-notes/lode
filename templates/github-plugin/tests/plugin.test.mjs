@@ -12,7 +12,12 @@ test('the built package runs the manifest hooks with a mock Lode context', async
   const plugin = context.LodePlugin.default;
   const defaults = Object.fromEntries(manifest.settings.map((field) => [field.id, field.default]));
   let notice;
-  await plugin.commands[manifest.commands[0].id]({ settings: { ...defaults, greeting: 'Hello, vault!' }, notice: async (text) => { notice = text; } });
+  const hello = settings => plugin.commands[manifest.commands[0].id]({ settings, notice: async (text) => { notice = text; } });
+  await hello({ ...defaults, language: 'es' });
+  assert.equal(notice, '¡Hola desde un complemento de la comunidad de Lode!');
+  await hello({ ...defaults, language: 'unknown' });
+  assert.equal(notice, 'Hello from a Lode community plugin!');
+  await hello({ ...defaults, language: 'es', greeting: 'Hello, vault!' });
   assert.equal(notice, 'Hello, vault!');
   const input = { source: 'text', markdown: 'one  \ntwo \nthree\t' };
   assert.equal(await plugin.paste({ ...input, settings: defaults }), 'one  \ntwo\nthree');
