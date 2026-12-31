@@ -61,7 +61,8 @@
         "customLanguageFiles": {
           "Bengali": "windows/languages/TauriBengali.nsh"
         },
-        "installerHooks": "windows/installer-hooks.nsh"
+        "installerHooks": "windows/installer-hooks.nsh",
+        "template": "windows/installer.nsi"
       }
     },
     "macOS": { "minimumSystemVersion": "13.3", "entitlements": "Entitlements.plist" },

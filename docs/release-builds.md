@@ -115,6 +115,12 @@ To refresh the artwork, crop the transparent margins from [the source icon](../s
 
 To check an artwork change on Windows with an existing release executable, run `npm run tauri -- bundle --bundles nsis --ci --no-sign --no-binary-patching`. Open the local setup and check the welcome panel and the header on the destination page. Check the finish panel in a disposable Windows environment.
 
+### Windows installer upgrades
+
+The downloaded NSIS setup upgrades an existing NSIS installation in its registered folder and keeps app data, like the in-app updater. The [installer template](../src-tauri/windows/installer.nsi) is based on the version of Tauri CLI noted in its header. Review its changes against upstream when updating the CLI.
+
+On a disposable Windows profile, install an older NSIS release to a custom folder and change an app setting. Run the newer setup interactively and confirm it skips both the uninstall prompt and the destination page. Verify that the executable was replaced in the same folder and the setting persisted. On a clean profile, confirm the destination page still appears.
+
 ## Windows package managers
 
 For stable releases with desktop updater signing enabled, the release workflow attaches the Windows installer and portable executable and then generates the Windows package manifests. For other releases, attach `Lode_<version>_x64-setup.exe` and `Lode-portable.exe` to the draft before publishing. The **Windows package manifests** workflow uploads a `windows-package-manifests-v<version>` Actions artifact using the published URLs and SHA-256 digests from GitHub. If the assets were added afterward, run the workflow manually with the published tag.
