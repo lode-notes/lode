@@ -5,21 +5,26 @@ on:
     branches: [cross-platform-beta]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build with this workflow
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-${{ github.ref }}
+  group: ios-simulator-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   simulator:
-    runs-on: macos-15-intel
-    timeout-minutes: 35
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -31,10 +36,14 @@ jobs:
         run: |
           npm run build:ios -- --debug --target aarch64-sim --ci --no-sign
       - name: Archive simulator build
+        env:
+          RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
           app=src-tauri/gen/apple/build/arm64-sim/Lode.app
           test -d "$app"
           test -d "$app/PlugIns/CaptureShare.appex"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" == "v$version" ]]
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
           lipo "$app/$binary" -verify_arch arm64
           xcrun vtool -show-build "$app/$binary" | grep -q IOSSIMULATOR
