@@ -105,8 +105,9 @@ fn model_id(provider: Provider, entry: &Value) -> Option<&str> {
     if provider == Provider::Gemini {
         let methods = entry["supportedGenerationMethods"].as_array()?;
         let id = entry["name"].as_str()?.strip_prefix("models/")?;
-        return (methods.iter().any(|method| method == "generateContent") && slug(id, 150))
-            .then_some(id);
+        return (methods.iter().any(|method| method == "generateContent")
+            && valid_gemini_model_id(id))
+        .then_some(id);
     }
     entry["id"].as_str().filter(|id| valid_model_id(id))
 }

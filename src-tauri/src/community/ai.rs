@@ -6,6 +6,7 @@ use tauri::async_runtime::JoinHandle;
 
 pub mod models;
 pub mod ollama;
+pub mod options;
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "kebab-case")]
@@ -253,6 +254,8 @@ pub struct Ask {
     sources: Vec<Source>,
     #[serde(default)]
     history: Vec<Turn>,
+    thinking_level: Option<String>,
+    speed: Option<options::Speed>,
 }
 
 #[derive(Deserialize)]
@@ -350,20 +353,28 @@ fn valid_model_id(model: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.:/+@".contains(&b))
 }
 
-fn prepare(ask: &Ask) -> Result<(Url, Value)> {
-    let input = ask.model.trim();
-    let expanded;
-    let model = match ask.provider {
+fn valid_gemini_model_id(model: &str) -> bool {
+    model.len() <= 150 && model.split('.').all(|part| slug(part, 150))
+}
+
+fn model_id(provider: Provider, input: &str) -> Result<std::borrow::Cow<'_, str>> {
+    let input = input.trim();
+    let model: std::borrow::Cow<'_, str> = match provider {
         Provider::Local if input.starts_with("https://") => {
-            expanded = format!("hf.co/{}", hugging_face_repo(input)?);
-            &expanded
+            format!("hf.co/{}", hugging_face_repo(input)?).into()
         }
-        Provider::HuggingFace if input.starts_with("https://") => hugging_face_repo(input)?,
-        _ => input,
+        Provider::HuggingFace if input.starts_with("https://") => hugging_face_repo(input)?.into(),
+        _ => input.into(),
     };
-    if !valid_model_id(model) {
+    if !valid_model_id(&model) {
         return Err("Enter the provider's exact model ID.".into());
     }
+    Ok(model)
+}
+
+fn prepare(ask: &Ask) -> Result<(Url, Value)> {
+    let model = model_id(ask.provider, &ask.model)?;
+    let model = model.as_ref();
     if ask.question.trim().is_empty()
         || ask.question.len() > 8192
         || ask.sources.len() > 5
@@ -418,7 +429,7 @@ fn prepare(ask: &Ask) -> Result<(Url, Value)> {
             .map(|(role, text)| json!({ "role": role, "content": text }))
             .collect()
     };
-    let (url, body) = match ask.provider {
+    let (url, mut body) = match ask.provider {
         Provider::Local => (
             local_url(ask.local_endpoint.as_deref().unwrap_or(""))?,
             json!({ "model": model, "messages": chat(), "max_tokens": 1500, "stream": false }),
@@ -441,7 +452,7 @@ fn prepare(ask: &Ask) -> Result<(Url, Value)> {
         ),
         Provider::Gemini => {
             let model = model.strip_prefix("models/").unwrap_or(model);
-            if !slug(model, 150) {
+            if !valid_gemini_model_id(model) {
                 return Err("Use a Gemini model ID such as gemini-…, without a URL.".into());
             }
             let contents: Vec<_> = messages.map(|(role, text)| json!({
@@ -453,6 +464,7 @@ fn prepare(ask: &Ask) -> Result<(Url, Value)> {
                     "generationConfig": { "maxOutputTokens": 4096 } }))
         }
     };
+    options::apply(ask, model, &mut body)?;
     Ok((url, body))
 }
 
@@ -512,9 +524,15 @@ fn authenticate(
 
 async fn send(provider: Provider, url: Url, body: Value, key: Option<String>) -> Result<String> {
     let client = client(provider == Provider::Local, Duration::from_secs(120))?;
-    let request = authenticate(client.post(url), provider, key.as_deref())
+    let mut request = authenticate(client.post(url), provider, key.as_deref())
         .header("content-type", "application/json")
         .body(body.to_string());
+    if provider == Provider::Claude
+        && body["speed"] == "fast"
+        && options::claude_fast_preview(body["model"].as_str().unwrap_or_default())
+    {
+        request = request.header("anthropic-beta", "fast-mode-2026-02-01");
+    }
     let response = request.send().await.map_err(|err| {
         if err.is_timeout() {
             "The model request timed out."
@@ -526,6 +544,7 @@ async fn send(provider: Provider, url: Url, body: Value, key: Option<String>) ->
         200..=299 => (),
         401 | 403 => return Err("The provider refused access. Check or replace your key and verify model permissions.".into()),
         402 | 429 => return Err("The provider reported a quota, billing or rate limit. Check your provider account and try again.".into()),
+        400 | 422 if options::has_overrides(provider, &body) => return Err("The provider rejected the request. Try the default thinking level or speed.".into()),
         400 | 404 | 422 => return Err("The provider rejected the request. Check the model ID, endpoint, and context length.".into()),
         code => return Err(format!("The provider could not complete the request (HTTP {code}).")),
     }
@@ -613,7 +632,8 @@ where
             return Err("Another model request is running.".into());
         }
         let operation = start(state)?;
-        let job = tauri::async_runtime::spawn(async move { crate::offline::online(operation).await? });
+        let job =
+            tauri::async_runtime::spawn(async move { crate::offline::online(operation).await? });
         let abort = job.inner().abort_handle();
         jobs.pending = Some(Pending {
             plugin: id,
@@ -673,7 +693,56 @@ mod tests {
                 markdown: "Keep the original date.".into(),
             }],
             history: Vec::new(),
+            thinking_level: None,
+            speed: None,
         }
+    }
+
+    #[test]
+    fn model_preferences_use_each_providers_request_fields() {
+        for (provider, model, thinking_path, thinking, speed_path, speed) in [
+            (
+                Provider::OpenAi,
+                "gpt-5.4",
+                "/reasoning_effort",
+                "high",
+                "/service_tier",
+                "priority",
+            ),
+            (
+                Provider::Claude,
+                "claude-opus-5-5",
+                "/output_config/effort",
+                "high",
+                "/speed",
+                "fast",
+            ),
+            (
+                Provider::Gemini,
+                "models/gemini-3.5-flash-lite",
+                "/generationConfig/thinkingConfig/thinkingLevel",
+                "HIGH",
+                "/service_tier",
+                "priority",
+            ),
+        ] {
+            let mut request = ask(provider);
+            request.model = model.into();
+            let (_, default) = prepare(&request).unwrap();
+            assert!(default.pointer(thinking_path).is_none());
+            assert!(default.pointer(speed_path).is_none());
+            request.thinking_level = Some("high".into());
+            request.speed = Some(options::Speed::Fast);
+            let (_, body) = prepare(&request).unwrap();
+            assert_eq!(body.pointer(thinking_path), Some(&json!(thinking)));
+            assert_eq!(body.pointer(speed_path), Some(&json!(speed)));
+        }
+
+        let mut local = ask(Provider::Local);
+        local.thinking_level = Some("true".into());
+        assert_eq!(prepare(&local).unwrap().1["reasoning_effort"], "medium");
+        local.speed = Some(options::Speed::Fast);
+        assert!(prepare(&local).is_err());
     }
 
     #[test]

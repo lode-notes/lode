@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
 import { t } from './i18n.svelte';
+import { uiErrorMessage } from './ui-error-message';
 import { supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
 import type { PluginPerformance } from '../plugins/performance';
 
@@ -21,7 +22,8 @@ type Endpoint = string | null;
 type ModelAction = { kind: 'import' } | { kind: 'pull'; link: string };
 type Ask = { provider: Provider; model: string; localEndpoint: Endpoint; customEndpoint: Endpoint;
   question: string; sources: readonly { label: string | null; markdown: string }[];
-  history?: readonly { question: string; answer: string }[] };
+  history?: readonly { question: string; answer: string }[];
+  thinkingLevel?: string; speed?: 'standard' | 'fast' };
 
 export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean, signal: AbortSignal) {
   const identity = { id: plugin.manifest.id, sha256: plugin.sha256 };
@@ -40,6 +42,8 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
         if (live.aborted) throw new Error('AI request cancelled.');
         check();
         return result;
+      } catch (error) {
+        throw new Error(uiErrorMessage(error));
       } finally { live.removeEventListener('abort', cancel); }
     });
   }
@@ -54,6 +58,17 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
     ask: (ask: Ask, operation: AbortSignal) => run<string>('community_ai_ask', { ask }, operation),
     listModels: (provider: Provider, endpoint: Endpoint, operation: AbortSignal) =>
       run<string[]>('community_ai_list_models', { provider, endpoint }, operation),
+    modelOptions: (provider: Provider, endpoint: Endpoint, model: string, operation: AbortSignal) => {
+      check();
+      return withPluginSignal(signal, operation, async (live) => {
+        const options = await invoke<{ thinkingLevels: string[]; fast: boolean }>(
+          'community_ai_model_options', { ...identity, provider, endpoint, model },
+        );
+        live.throwIfAborted();
+        check();
+        return options;
+      });
+    },
     model: (endpoint: string, action: ModelAction, operation: AbortSignal) =>
       run<string | null>('community_ai_model', { endpoint, action }, operation),
   };

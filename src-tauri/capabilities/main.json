@@ -85,6 +85,7 @@
     "allow-community-ai-ask",
     "allow-community-ai-model",
     "allow-community-ai-list-models",
+    "allow-community-ai-model-options",
     "allow-community-ai-cancel",
     "allow-mcp-workspace",
     "allow-mcp-settings",

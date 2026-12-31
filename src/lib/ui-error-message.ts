@@ -5,6 +5,11 @@ import { t } from './i18n.svelte';
 export function uiErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   switch (message) {
+    // AI model preferences.
+    case 'This model does not support the selected thinking level.': return t('This model does not support the selected thinking level.');
+    case 'This model does not support the selected response speed.': return t('This model does not support the selected response speed.');
+    case 'The provider rejected the request. Try the default thinking level or speed.': return t('The provider rejected the request. Try the default thinking level or speed.');
+
     // Note properties and previews.
     case 'This property has changed.': return t('This property has changed.');
     case 'A property with that name already exists.': return t('A property with that name already exists.');

@@ -2229,6 +2229,12 @@
           "markdownDescription": "Enables the community_ai_model command without any pre-configured scope."
         },
         {
+          "description": "Enables the community_ai_model_options command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-community-ai-model-options",
+          "markdownDescription": "Enables the community_ai_model_options command without any pre-configured scope."
+        },
+        {
           "description": "Enables the community_calibre_books command without any pre-configured scope.",
           "type": "string",
           "const": "allow-community-calibre-books",
@@ -2731,6 +2737,12 @@
           "type": "string",
           "const": "deny-community-ai-model",
           "markdownDescription": "Denies the community_ai_model command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the community_ai_model_options command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-community-ai-model-options",
+          "markdownDescription": "Denies the community_ai_model_options command without any pre-configured scope."
         },
         {
           "description": "Denies the community_calibre_books command without any pre-configured scope.",

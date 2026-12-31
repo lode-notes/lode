@@ -381,10 +381,16 @@ for (const mobile of [false, true]) {
                 await pluginStartup;
                 return { enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins' };
               case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, spreadsheets, projectReview, imported, catalogInstall].filter(Boolean));
-              case 'community_ai_key': return false;
+              case 'community_ai_key': return args.provider === 'open-ai';
               case 'community_ai_list_models':
                 if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
                 return fixture.models;
+              case 'community_ai_model_options':
+                if (args.provider === 'open-ai' && args.model === 'gpt-5-mini') {
+                  return { thinkingLevels: ['low', 'high'], fast: true };
+                }
+                if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
+                return { thinkingLevels: args.model === 'local-model:latest' ? [] : ['low', 'high'], fast: false };
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
                 if (args.ask.question === 'Reply with OK.') {
@@ -808,6 +814,9 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('button', { name: 'Save question as prompt' }).click();
         await dialog.getByLabel('Prompt name').fill('Improve label');
         await dialog.getByRole('button', { name: 'Save prompt', exact: true }).click();
+        const thinking = dialog.getByLabel('Thinking level', { exact: true });
+        await thinking.selectOption('high');
+        assert.equal(await dialog.getByLabel('Response speed', { exact: true }).count(), 0);
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 1', { exact: true }).waitFor();
         assert.equal(await dialog.getByLabel('AI service').isDisabled(), true);
@@ -820,12 +829,17 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('button', { name: 'new-model:latest', exact: true }).waitFor();
         await modelSearch.press('Enter');
         await dialog.getByRole('button', { name: 'Model: new-model:latest', exact: true }).waitFor();
+        await thinking.waitFor();
+        assert.equal(await thinking.inputValue(), '');
+        await thinking.selectOption('low');
         assert.equal(await dialog.getByRole('textbox', { name: 'Follow-up question' }).inputValue(), 'Make it shorter.');
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 2', { exact: true }).waitFor();
         const [firstQuestion, followUp] = await page.evaluate(() => window.fixture.questions);
         assert.equal(firstQuestion.model, 'test-model:latest');
         assert.equal(followUp.model, 'new-model:latest');
+        assert.equal(firstQuestion.thinkingLevel, 'high');
+        assert.equal(followUp.thinkingLevel, 'low');
         assert.deepEqual(followUp.history, [{ question: 'Improve this label.', answer: 'Answer 1' }]);
         assert.deepEqual(followUp.sources, [{ label: null, markdown: '@review-' }]);
         const followUpQuestion = dialog.getByRole('textbox', { name: 'Follow-up question' });
@@ -864,6 +878,8 @@ for (const mobile of [false, true]) {
         await launch.click();
         await dialog.getByText(/^Connection settings/).click();
         assert.equal(await model.inputValue(), 'new-model:latest');
+        await thinking.waitFor();
+        assert.equal(await thinking.inputValue(), 'low');
         await question.fill('Summarize this.\n@Tod');
         await dialog.getByRole('group', { name: 'Choose notes as context' }).getByRole('button', { name: 'Today.md' }).click();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selected-notes');
@@ -1082,6 +1098,23 @@ for (const mobile of [false, true]) {
             [overview, interview].every((path, index) => window.fixture.readProjectNote(path) === original[index]),
             [overview, interview, ...original]);
         }
+
+        await launch.click();
+        await dialog.getByText(/^Connection settings/).click();
+        await dialog.getByLabel('AI service').selectOption('open-ai');
+        const speed = dialog.getByLabel('Response speed', { exact: true });
+        await speed.selectOption('fast');
+        await dialog.getByRole('button', { name: 'Close dialog' }).click();
+        await launch.click();
+        await speed.waitFor();
+        assert.equal(await speed.inputValue(), 'fast');
+        await showSources();
+        await dialog.getByLabel('Include').selectOption('none');
+        await question.fill('Is my speed preference active?');
+        await dialog.getByRole('button', { name: 'Send to OpenAI', exact: true }).click();
+        await dialog.getByText('Use latest response', { exact: true }).waitFor();
+        assert.equal((await page.evaluate(() => window.fixture.questions.at(-1))).speed, 'fast');
+        await dialog.getByRole('button', { name: 'Close dialog' }).click();
 
         if (aiPackage.webview.includes('mountMcp(')) {
           await (await findCommand('Manage plugins')).click();
