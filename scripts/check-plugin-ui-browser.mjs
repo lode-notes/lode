@@ -126,7 +126,8 @@ if (spreadsheetPackage) {
 }
 
 for (const mobile of [false, true]) {
-  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
+  const packagedAi = !mobile && aiPackage;
+  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: packagedAi ? 160_000 : 90_000 }, async () => {
     const server = await createServer({
       optimizeDeps: { include: mobile ? [] : ['@xterm/xterm', '@xterm/addon-fit'] },
       server: { port: 0, strictPort: false },
@@ -167,7 +168,8 @@ for (const mobile of [false, true]) {
           files.set(`${root}/AI Workflows/Meeting oversized.md`, encoder.encode('é'.repeat(4097)));
           files.set(`${root}/Research/Meeting outside.md`, encoder.encode('Not a workflow.'));
           files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
-          files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
+           files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
+          files.set(`${root}/Code sample.md`, encoder.encode('```js\nconst total = 2 + 3;\n```\n'));
           files.set(`${root}/Research/Interviews/Recording.vtt`, encoder.encode('WEBVTT\n\n00:12.500 --> 00:15.000\nDiscuss the field interview'));
           files.set(`${root}/Research archive/Private.vtt`, encoder.encode('WEBVTT\n\n00:02.000 --> 00:04.000\nPrivate field interview'));
           for (let i = 0; i < 31; i++) files.set(`${root}/Research archive/milestone ${i}.md`, encoder.encode('Outside this folder.'));
@@ -547,7 +549,7 @@ for (const mobile of [false, true]) {
       }, { mobile, aiPackage, chartsPackage, spreadsheetPackage: mobile ? undefined : spreadsheetPackage,
         workbookBytes, reviewPackage: mobile ? undefined : reviewPackage });
 
-      await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: packagedAi ? 110_000 : 45_000 });
       if (!mobile && aiPackage) {
         await page.evaluate(() => window.fixture.finishPluginStartup());
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -774,11 +776,33 @@ for (const mobile of [false, true]) {
         assert.equal(await page.evaluate(() => window.fixture.aiActivations), 1);
         const launch = page.getByRole('button', { name: 'Lode AI: Ask AI…' });
         const dialog = page.getByRole('dialog', { name: 'Ask AI' });
-        await launch.click();
+        const aiMenu = page.getByRole('menuitem', { name: 'Lode AI', exact: true });
         const showSources = () => dialog.getByRole('button', { name: /^(Add notes|Review or change sources)$/ }).click();
+        const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
+        const contextActions = aiPackage.webview.includes('Paraphrase the attached text');
+        if (contextActions) {
+          await editor.dispatchEvent('contextmenu', { bubbles: true });
+          await aiMenu.click();
+          await page.getByRole('menuitem', { name: 'Paraphrase', exact: true }).click();
+          await question.waitFor();
+          assert.match(await question.inputValue(), /^Paraphrase the attached text/);
+          await showSources();
+          assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
+          assert.deepEqual(await page.evaluate(() => window.fixture.questions), []);
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+          await page.locator('[data-tree-path="Today.md"]').click({ button: 'right' });
+          await aiMenu.click();
+          await page.getByRole('menuitem', { name: 'Create an outline' }).click();
+          await question.waitFor();
+          assert.match(await question.inputValue(), /into a Markdown outline/);
+          await showSources();
+          assert.equal(await dialog.getByLabel('Include').inputValue(), 'note');
+          await dialog.getByRole('button', { name: 'Close dialog' }).click();
+        }
+        await launch.click();
         await showSources();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
-        const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
         await dialog.getByRole('group', { name: 'Suggested actions' }).getByRole('button', { name: 'Rewrite for clarity' }).click();
         const starterDraft = await question.inputValue();
         assert.match(starterDraft, /Rewrite the attached text/);
@@ -991,6 +1015,7 @@ for (const mobile of [false, true]) {
         }
 
         await page.locator('[data-tree-path="Research"]').click({ button: 'right' });
+        await aiMenu.click();
         await page.getByRole('menuitem', { name: 'Ask AI about this folder…' }).click();
         const folderChat = page.getByRole('dialog', { name: 'Ask AI about this folder' });
         const group = folderChat.getByRole('group', { name: 'Notes in Research' });
@@ -1017,6 +1042,7 @@ for (const mobile of [false, true]) {
         assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Milestone summary.md')), `Answer ${earlierRequests + 1}`);
 
         await page.locator('[data-tree-path="Research"]').click({ button: 'right' });
+        await aiMenu.click();
         await page.getByRole('menuitem', { name: 'Ask AI about this folder…' }).click();
         await group.getByRole('textbox', { name: 'Find notes (optional)' }).fill('field interview');
         const attachments = group.getByRole('checkbox', { name: 'Also search PDFs and transcripts' });
@@ -1115,6 +1141,42 @@ for (const mobile of [false, true]) {
         await dialog.getByText('Use latest response', { exact: true }).waitFor();
         assert.equal((await page.evaluate(() => window.fixture.questions.at(-1))).speed, 'fast');
         await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+        if (contextActions) {
+          const codeNote = page.locator('[data-tree-path="Code sample.md"]');
+          await codeNote.click();
+          const requestCount = await page.evaluate(() => window.fixture.questions.length);
+          const explain = async (target) => {
+            await target.dispatchEvent('contextmenu', { bubbles: true });
+            await aiMenu.click();
+            assert.equal(await page.getByRole('menuitem', { name: 'Paraphrase', exact: true }).count(), 0);
+            await page.getByRole('menuitem', { name: 'Explain code', exact: true }).click();
+            await question.waitFor();
+            assert.match(await question.inputValue(), /^Explain what the selected code does/);
+            await showSources();
+            assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
+            await dialog.getByText('[1] Selected text', { exact: true }).click();
+            await dialog.getByText('const total = 2 + 3;', { exact: true }).waitFor();
+            await dialog.getByRole('button', { name: 'Close dialog' }).click();
+          };
+          await (await findCommand('Switch to Source')).click();
+          await editor.evaluate((element) => {
+            const view = window.fixture.api.codeMirror.view.EditorView.findFromDOM(element.closest('.cm-editor'));
+            const line = view.state.doc.line(2);
+            view.dispatch({ selection: { anchor: line.from, head: line.to } });
+          });
+          await explain(editor);
+          await (await findCommand('Switch to Live Preview')).click();
+          const codeField = page.locator('.cm-live-code-body textarea');
+          await codeField.evaluate((field) => field.select());
+          await explain(codeField);
+          await (await findCommand('Switch to Read')).click();
+          const code = page.locator('.reading-pane pre code');
+          await code.evaluate((element) => window.getSelection().selectAllChildren(element));
+          await explain(code);
+          assert.equal(await page.evaluate(() => window.fixture.questions.length), requestCount);
+          await (await findCommand('Switch to Live Preview')).click();
+        }
 
         if (aiPackage.webview.includes('mountMcp(')) {
           await (await findCommand('Manage plugins')).click();
@@ -1238,6 +1300,9 @@ for (const mobile of [false, true]) {
           await page.waitForFunction(() => window.fixture.mcpProject === null);
           await official.getByRole('button', { name: 'Close dialog' }).click();
           await page.getByRole('button', { name: 'MCP sharing', exact: true }).waitFor({ state: 'hidden' });
+          await page.locator('[data-tree-path="Today.md"]').click({ button: 'right' });
+          assert.equal(await aiMenu.count(), 0);
+          await page.keyboard.press('Escape');
         }
       }
 

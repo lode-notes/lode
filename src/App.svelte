@@ -74,7 +74,7 @@
   import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginAttachmentDestination, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { utf8Size } from './lib/text-cleanup';
-  import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
+  import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, lodeAiMenu, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
   import ReadingTrail from './components/ReadingTrail.svelte';
   import RecoveryPreview from './components/RecoveryPreview.svelte';
@@ -3867,7 +3867,8 @@
       ...fileInfoActions(tab.path), { label: t('Customize icon'), run: () => openProjectIcon(tab.path) },
     ] : [], externalAttachmentActions(tab.path), [
       { label: t('Close tab'), run: () => activateTabs(closeTab(panes[index], tab.path), index) },
-    ], trustedMenuActions('tab', tab.path, index)]);
+    ], !tab.path.startsWith(pluginTabPrefix) && isMarkdown(tab.path) ? aiContextMenu(tab.path, 'note') : [],
+    trustedMenuActions('tab', tab.path, index)]);
   }
 
   function searchResultContextMenu(event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) {
@@ -3934,10 +3935,28 @@
   function pluginNoteActions(path: string, surface: PluginMenuSurface = 'note'): ContextAction[] {
     if (!path && surface !== 'file-tree-root') return [];
     const declared = community.forProject(vaultKey).flatMap((plugin) => (plugin.manifest.commands ?? [])
+      .filter(({ id }) => id !== 'ask' || !hasLodeAiUi(plugin))
       .filter((command) => (command.noteMenu && ['note', 'editor', 'preview'].includes(surface))
         || plugin.manifest.menus?.some((entry) => entry.command === command.id && entry.surface === surface))
       .map(({ id, title }) => ({ label: localizePluginLabel(title, !!plugin.official), run: () => runCommunityCommand(plugin, id, { path, useSelection: surface === 'editor', menu: surface }) })));
     return [...declared, ...trustedMenuActions(surface, path)];
+  }
+
+  function aiContextMenu(path: string, menu: 'note' | 'editor' | 'preview' | 'folder',
+    selection?: { text: string; code: boolean; fromEditor?: boolean }): ContextMenuItem[] {
+    const vault = model.vault;
+    const project = vaultKey;
+    if (!vault || !project || (!path && menu !== 'folder')) return [];
+    const plugin = activeCommunity.find((candidate) => hasLodeAiUi(candidate)
+      && community.hasPermission(candidate, project, 'ai:ask') && community.hasPermission(candidate, project, 'app:trusted'));
+    if (!plugin) return [];
+    const selected = selection?.text.trim() ? selection : undefined;
+    const kind = menu === 'folder' ? 'folder' : !selected ? 'note' : selected.code ? 'code' : 'text';
+    return lodeAiMenu(plugin, kind, async (command, initialAction) => {
+      if (model.vault !== vault || !community.hasPermission(plugin, project, 'app:trusted')) return;
+      await runCommunityCommand(plugin, command, { path, menu, useSelection: selection?.fromEditor ?? false }, false,
+        { initialAction, selection: selected?.text });
+    });
   }
 
   function pluginSelection(index: number, surface?: PluginContextMenuSurface) {
@@ -4037,7 +4056,16 @@
   }
 
   function editorContextMenu(event: MouseEvent, index: number) {
-    if (model.busy || (event.target as Element).closest('input, textarea, select')) return;
+    if (model.busy || !(event.target instanceof Element)) return;
+    const field = event.target;
+    if (field instanceof HTMLTextAreaElement && field.closest('.cm-live-code-body')) {
+      focusedPane = index;
+      const text = field.value.slice(field.selectionStart, field.selectionEnd);
+      const ai = aiContextMenu(activePath, 'editor', { text, code: true });
+      if (ai.length) openContextMenu(event, [textFieldContextActions(field, modKey), ai], { origin: field });
+      return;
+    }
+    if (field.closest('input, textarea, select')) return;
     focusedPane = index;
     const image = imageAlignmentMenu(index, activeEditor?.contextImageOffset(event.target));
     const context = activeEditor?.contextActions(event, modKey, contextMenuMode, wordLookup.installed);
@@ -4050,7 +4078,9 @@
     if (model.vault && selection && selectedNoteListItems(draft, selection)) {
       extract.push({ label: t('Turn list items into linked notes'), run: () => extractListNotes(selection) });
     }
-    openContextMenu(event, [image, linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
+    const text = activeEditor?.aiTarget()?.selection ?? '';
+    const ai = aiContextMenu(activePath, 'editor', { text, code: activeEditor?.aiSelectionIsCode() ?? false, fromEditor: true });
+    openContextMenu(event, [image, linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), ai, table, ...context.groups, [
       { label: t('Focus block'), run: () => focusMarkdownBlock(context.position, index) },
       { label: t('Bookmark block'), run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
@@ -4065,7 +4095,10 @@
     const pane = event.currentTarget as HTMLElement;
     const selection = window.getSelection();
     const text = selection && pane.contains(selection.anchorNode) && pane.contains(selection.focusNode) ? selection.toString() : '';
-    openContextMenu(event, [imageAlignmentMenu(index, imageOffset), linkContextActions(contextLink(event.target)), [
+    const common = text && selection?.rangeCount ? selection.getRangeAt(0).commonAncestorContainer : null;
+    const code = Boolean((common instanceof Element ? common : common?.parentElement)?.closest('code, pre'));
+    openContextMenu(event, [imageAlignmentMenu(index, imageOffset), linkContextActions(contextLink(event.target)),
+      aiContextMenu(activePath, 'preview', { text, code }), [
       ...(block === undefined ? [] : [{ label: t('Focus block'), run: () => focusMarkdownBlock(block, index) }]),
       { label: t('Copy'), shortcut: `${modKey}C`, disabled: !text, run: () => copy(text) },
       { label: view === 'read' || currentUI.blockFocus ? t("Edit note") : t("Focus editor"), run: async () => {
@@ -4230,12 +4263,7 @@
         } });
       else if (model.vault) primary.push({ label: t('Create folder note'), run: () => openNewFolderNoteDialog(path) });
     }
-    const project = vaultKey;
-    const folderAi = folder && project && activeCommunity.find((plugin) => hasLodeAiUi(plugin)
-      && plugin.manifest.commands?.some(({ id }) => id === 'ask-project')
-      && community.hasPermission(plugin, project, 'ai:ask') && community.hasPermission(plugin, project, 'app:trusted'));
-    if (folderAi) primary.push({ label: t('Ask AI about this folder…'), run: () =>
-      runCommunityCommand(folderAi, 'ask-project', { path, useSelection: false, menu: 'folder' }) });
+    const ai = kind === 'note' || kind === 'folder' ? aiContextMenu(path, kind) : [];
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
       if (kind === 'note') extra.push({ label: t('Copy note link'), run: () => copyNoteLink(path) });
@@ -4283,7 +4311,7 @@
       treeLocationActions(entry),
       [...(folder ? [folderSortMenu(path)] : []), ...treeReorderActions(path)],
       [...fileInfoActions(path, kind === 'folder'), { label: t('Customize icon'), run: () => openProjectIcon(path, kind === 'folder') }],
-      pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
+      ai, pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
 
   function formContextMenu(event: MouseEvent) {
@@ -8064,7 +8092,8 @@
       } }] : [];
   }
 
-  async function runCommunityCommand(plugin: InstalledPlugin, command: string, target?: PluginTarget, toolbar = false) {
+  async function runCommunityCommand(plugin: InstalledPlugin, command: string, target?: PluginTarget, toolbar = false,
+    aiMenu?: { initialAction?: string; selection?: string }) {
     const vault = model.vault;
     const project = vaultKey;
     if (!vault || !project || model.busy) return;
@@ -8080,9 +8109,10 @@
       toolbar ? 'toolbar' : target ? 'note-menu' : 'command', target);
     const folder = target?.menu === 'folder' && hasLodeAiUi(plugin) ? target.path : undefined;
     const path = folder ? '' : target?.path ?? (attachment ? '' : activePath);
-    const editor = !folder && path === activePath && view !== 'read' ? activeEditor : undefined;
-    const cursor = editor?.aiTarget();
-    const selection = (target?.useSelection ?? true) ? cursor?.selection ?? '' : '';
+    const editor = !folder && path === activePath && view !== 'read' && (!aiMenu || target?.useSelection) ? activeEditor : undefined;
+    const editorTarget = editor?.aiTarget();
+    const cursor = aiMenu?.selection !== undefined && editorTarget?.selection !== aiMenu.selection ? undefined : editorTarget;
+    const selection = aiMenu?.selection ?? ((target?.useSelection ?? true) ? cursor?.selection ?? '' : '');
     let openedAI = false;
     const openAI = async (scope: AiScope) => {
       const mayAsk = () => inProject() && community.hasPermission(plugin, project, 'ai:ask');
@@ -8128,7 +8158,8 @@
           await openSearchResult(candidate, match);
         };
         return ui.mountChat(root, {
-          initialScope: folder ? 'project-search' : scope, path, folder, selection, selectionFrom: cursor?.from,
+          initialScope: folder ? 'project-search' : scope, initialAction: aiMenu?.initialAction,
+          path, folder, selection, selectionFrom: cursor?.from,
           notes: [...paths], active: uiActive, checkNote,
           host: aiConnectionHost(plugin, uiActive, dialogSignal),
           read: async (candidate, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {

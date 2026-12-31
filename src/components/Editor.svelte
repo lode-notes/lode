@@ -752,6 +752,17 @@
     return { document: state.doc, from, to, selection: state.sliceDoc(from, to) };
   }
 
+  export function aiSelectionIsCode() {
+    const state = editor?.state;
+    if (!state || state.selection.ranges.length !== 1 || state.selection.main.empty) return false;
+    const { from, to } = state.selection.main;
+    const start = syntaxTree(state).resolveInner(from, 1);
+    for (let node: typeof start | null = start; node; node = node.parent) {
+      if (node.to >= to && ['FencedCode', 'CodeBlock', 'InlineCode'].includes(node.name)) return true;
+    }
+    return false;
+  }
+
   export function insertAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string, replaceSelection = false) {
     const view = editor;
     if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly ||

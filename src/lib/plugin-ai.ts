@@ -3,7 +3,8 @@ import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
 import { t } from './i18n.svelte';
 import { uiErrorMessage } from './ui-error-message';
-import { supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
+import { compareVersions, supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
+import type { ContextMenuItem } from './context-menu';
 import type { PluginPerformance } from '../plugins/performance';
 
 export const LODE_AI_PLUGIN_ID = 'lode-tools.ai';
@@ -15,6 +16,29 @@ export function isOfficialLodeAi(plugin: InstalledPlugin) {
 
 export function hasLodeAiUi(plugin: InstalledPlugin) {
   return isOfficialLodeAi(plugin) && plugin.manifest.permissions.includes('app:trusted');
+}
+
+export function lodeAiMenu(plugin: InstalledPlugin, kind: 'folder' | 'note' | 'text' | 'code',
+  open: (command: string, action?: string) => Promise<void>): ContextMenuItem[] {
+  const command = kind === 'folder' ? 'ask-project' : kind === 'note' ? 'ask-note' : 'ask-selection';
+  if (!plugin.manifest.commands?.some(({ id }) => id === command)) return [];
+  const ask = kind === 'folder' ? t('Ask AI about this folder…') : t('Ask AI…');
+  const actions = [{ label: ask, run: () => open(command) }];
+  if (kind !== 'folder' && compareVersions(plugin.manifest.version, '0.5.0') >= 0) {
+    const presets = kind === 'code' ? [
+      ['explain-code', t('Explain code')],
+      ['review-code', t('Review code')],
+      ['suggest-tests', t('Suggest tests')],
+    ] : [
+      ['summarize', t('Summarize')],
+      kind === 'text' ? ['paraphrase', t('Paraphrase')] : ['outline', t('Create an outline')],
+      ['action-items', t('Find action items')],
+    ];
+    for (const [id, label] of [...presets, ['research', t('Research')]]) {
+      actions.push({ label, run: () => open(command, id) });
+    }
+  }
+  return [{ label: t('Lode AI'), actions }];
 }
 
 type Provider = 'local' | 'open-ai' | 'claude' | 'gemini' | 'hugging-face' | 'custom';
@@ -78,6 +102,7 @@ type ConnectionHost = ReturnType<typeof aiConnectionHost>;
 type AiPassage = { from: number; anchor: string; anchorOffset: number; length: number };
 type ChatContext = {
   initialScope: AiScope; path: string; folder?: string; selection: string; selectionFrom?: number; notes: readonly string[];
+  initialAction?: string;
   checkNote(path: string, signal: AbortSignal): Promise<void>;
   read(path: string, signal: AbortSignal): Promise<string>;
   search(term: string): readonly string[];

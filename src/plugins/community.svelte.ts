@@ -179,7 +179,7 @@ export function pluginPermissionDefault(permission: PluginPermission) {
   return ![...platformPluginPermissions, 'vault:background-write', 'network:request', 'process:run', 'app:trusted'].includes(permission);
 }
 
-function compareVersions(a: string, b: string) {
+export function compareVersions(a: string, b: string) {
   const left = a.split('.').map(Number);
   const right = b.split('.').map(Number);
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
