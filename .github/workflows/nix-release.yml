@@ -1,0 +1,79 @@
+name: Nix release package
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable tag with both Linux AppImages attached
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish-linux-nix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    concurrency:
+      group: linux-nix-release-${{ inputs.tag }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - name: Prepare the release flake
+        id: flake
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(jq -er '.version' package.json)
+          test "$RELEASE_TAG" = "v$version"
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+          if jq -e 'any(.assets[]; .name == "lode-nix-flake.tar.gz")' <<< "$assets" >/dev/null; then
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/lode-nix"
+          cp scripts/nix/flake.nix "$RUNNER_TEMP/lode-nix/"
+          jq -e --arg version "$version" --arg repo "$GITHUB_REPOSITORY" '
+            def appimage($arch):
+              "Lode_\($version)_\($arch).AppImage" as $name
+              | .assets[] | select(.name == $name)
+              | {name, sha256: (.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex)};
+            {version: $version, repository: $repo, appimages: {
+              "x86_64-linux": appimage("amd64"),
+              "aarch64-linux": appimage("aarch64")
+            }}
+          ' <<< "$assets" > "$RUNNER_TEMP/lode-nix/release.json"
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        if: steps.flake.outputs.build == 'true'
+      - name: Build and verify the release flake
+        if: steps.flake.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          nix flake lock ./lode-nix
+          tar -czf lode-nix-flake.tar.gz lode-nix
+          flake="tarball+file://$PWD/lode-nix-flake.tar.gz"
+          nix flake check --all-systems --no-build --no-update-lock-file "$flake"
+          nix build --no-update-lock-file --out-link lode-nix-result "$flake"
+          test -x lode-nix-result/bin/lode
+          test -f lode-nix-result/share/applications/Lode.desktop
+      - name: Attach the Nix flake to the release
+        if: steps.flake.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$current" = "$(git rev-parse HEAD)"
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/lode-nix-flake.tar.gz" --repo "$GITHUB_REPOSITORY"

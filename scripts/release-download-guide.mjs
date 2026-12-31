@@ -63,7 +63,7 @@ row('android', 'Android', assets.filter(name => /\.apk$/i.test(name)).map(name =
   return link(arch ? `${arch} (.apk)` : 'Download APK', name);
 }), 'For sideloading on Android 8.0 or later.');
 row('apple', 'iOS Simulator', [pick('Simulator (.zip)', /^Lode-iOS-simulator\.zip$/i)],
-  'For Xcode Simulator on a Mac.');
+  'For Xcode Simulator on an Apple silicon Mac.');
 
 const source = pick('Source archive', /^Lode-.*-source\.tar\.gz$/i);
 
@@ -71,6 +71,8 @@ const checksumLabels = {
   'SHA256SUMS-linux.txt': 'Linux x64',
   'SHA256SUMS-linux-arm64.txt': 'Linux ARM64',
   'SHA256SUMS-macos.txt': 'macOS',
+  'SHA256SUMS-macos-preview.txt': 'macOS previews',
+  'SHA256SUMS-android.txt': 'Android',
 };
 const checksums = assets.filter(name => /^SHA256SUMS[\w.-]*(?:\.txt)?$/i.test(name))
   .map(name => link(checksumLabels[name] ?? name, name));

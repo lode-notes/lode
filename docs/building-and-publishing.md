@@ -15,17 +15,17 @@ Read this guide when preparing builds, investigating packaging failures, or publ
 1. Finish implementation on `main` and run the narrowest check for each changed feature. For a failing CI test, inspect its error and reproduce that test before starting another platform build.
 2. Bump the app version once across the npm, Cargo, and Tauri manifests and lockfiles. Run `cargo metadata --locked --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml` and `npm run i18n:check` before committing. Wrap user-facing app text in `t(...)` and fill missing translations through Google Translate.
 3. Push the candidate to `main` once. Windows, Linux, Android, and macOS preview jobs run there. Read their results before creating the release tag. Documentation-only pushes skip those package jobs.
-4. Tag the final candidate once and create its draft release. The tag starts the iOS simulator build. Windows and macOS preview jobs run on branches, which avoids rebuilding them just because the tag was pushed.
-5. Stage signed desktop updates through **Linux and Android packages** with `draft_tag` and `include_macos`. Dispatch this once for the final tag. These signed packages have a different build configuration from development previews. Follow the [signed update procedure](release-builds.md#signed-desktop-updates).
-6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Download successful artifacts from that exact commit for attachment. Publish the draft after its required assets and signatures are attached, then let the release workflows generate the remaining packages and download guide.
+4. Tag the final candidate once and create its draft release.
+5. Dispatch **Linux and Android packages** once with `draft_tag`. Select `include_macos`, `include_android`, and `include_ios_simulator` for the packages you can ship. Windows and both Linux architectures build in parallel with the selected Apple and Android jobs. See the [signed update procedure](release-builds.md#signed-desktop-updates).
+6. Wait for the selected jobs, inspect failures, and rerun failed jobs from the same run when the source is unchanged. Publish the draft after the required checks pass and its packages and signatures are attached. The release event prepares the Nix package, runs the configured Windows distribution jobs, and refreshes the download guide. For recovery, run **Nix release package** separately once both AppImages are public, then refresh the guide.
 
-The iOS simulator workflow cross-compiles its ARM64 simulator app on an Intel macOS runner to avoid the Apple silicon runner capacity queue. Check the job annotations when a queued job is cancelled before it starts.
+The iOS simulator workflow uses an Apple silicon runner. Its manual dispatch accepts an existing tag so a simulator retry can use updated workflow steps while building the original tagged source. Check the job annotations when a queued job is cancelled before it starts.
 
 Keep the release tag fixed while its jobs run. A source correction requires a new candidate and fresh artifacts for the affected platforms. Record the commit and workflow run IDs so results from different candidates stay identifiable. Keep build caches through release verification and remove rebuildable local outputs after publication.
 
 ## iOS simulator signing
 
-The simulator build passes Tauri's `--no-sign` option to skip Xcode code signing when archiving the ARM64 simulator app. This produces an app for the iOS Simulator; it does not produce an installable physical-device or App Store package.
+The simulator build passes Tauri's `--no-sign` option and verifies the ARM64 simulator executable and embedded share extension. Physical-device and App Store builds use the [iPhone distribution procedure](release-builds.md).
 
 ## Failed release attempts
 

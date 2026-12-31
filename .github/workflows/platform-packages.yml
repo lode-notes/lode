@@ -15,9 +15,20 @@ on:
         description: Include macOS using the repository's Apple signing credentials
         type: boolean
         default: false
+      include_android:
+        description: Include the Android APK using the existing release keystore
+        type: boolean
+        default: false
+      include_ios_simulator:
+        description: Include the Apple silicon iOS Simulator ZIP
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ inputs.draft_tag && format('lode-draft-{0}', inputs.draft_tag) || format('platform-packages-{0}', github.run_id) }}
 
 env:
   LODE_SYNC_URL: ${{ vars.LODE_SYNC_URL }}
@@ -83,11 +94,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     concurrency:
-      group: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}-{1}', github.run_id, matrix.arch) }}
+      group: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}-{1}', (github.event_name == 'push' && github.ref || github.run_id), matrix.arch) }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     env:
       FLATPAK_REPO_URL: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
       BUILD_UPDATER: ${{ needs.prepare-draft.result == 'success' || (github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' && !contains(github.event.release.assets.*.name, 'latest.json')) }}
-      STAGE_UPDATER: ${{ needs.prepare-draft.result == 'success' }}
+      STAGE_UPDATER_ONLY: ${{ needs.prepare-draft.result == 'success' && vars.LODE_FLATPAK_REPO_URL != '' }}
       REUSE_APPIMAGE: ${{ github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && contains(github.event.release.assets.*.name, 'latest.json') }}
       RELEASE_TAG: ${{ inputs.draft_tag || github.event.release.tag_name }}
       PACKAGE_ARCH: ${{ matrix.arch }}
@@ -119,6 +131,12 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             flatpak ostree desktop-file-utils xvfb xdotool dbus zsync
       - run: rustup update stable --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          shared-key: linux-${{ matrix.arch }}
+          cache-bin: false
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - run: npm ci
       - name: Build the Linux packages
         env:
@@ -159,7 +177,7 @@ jobs:
             updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
           fi
           bundles=deb,appimage,rpm
-          if [[ "$STAGE_UPDATER" == true ]]; then
+          if [[ "$STAGE_UPDATER_ONLY" == true ]]; then
             bundles=appimage
           elif [[ "$REUSE_APPIMAGE" == true ]]; then
             bundles=deb,rpm
@@ -226,7 +244,7 @@ jobs:
             exit 1
           SMOKE
       - name: Install and launch the Debian package
-        if: env.STAGE_UPDATER != 'true'
+        if: env.STAGE_UPDATER_ONLY != 'true'
         run: |
           shopt -s nullglob
           deb=(src-tauri/target/release/bundle/deb/*.deb)
@@ -238,7 +256,7 @@ jobs:
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
       - name: Verify the RPM on Fedora
-        if: env.STAGE_UPDATER != 'true'
+        if: env.STAGE_UPDATER_ONLY != 'true'
         run: |
           shopt -s nullglob
           rpm=(src-tauri/target/release/bundle/rpm/*.rpm)
@@ -277,13 +295,13 @@ jobs:
           unset FLATPAK_GPG_PRIVATE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Build the standalone Flatpak
-        if: env.STAGE_UPDATER != 'true' && env.FLATPAK_REPO_URL == ''
+        if: env.STAGE_UPDATER_ONLY != 'true' && env.FLATPAK_REPO_URL == ''
         run: bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Checksum the Linux packages
         run: |
           packages="$RUNNER_TEMP/lode-linux-packages"
           mkdir -p "$packages"
-          if [[ "$STAGE_UPDATER" != true ]]; then
+          if [[ "$STAGE_UPDATER_ONLY" != true ]]; then
             cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
             cp src-tauri/target/release/bundle/rpm/*.rpm "$packages/"
           fi
@@ -296,7 +314,7 @@ jobs:
           shopt -s nullglob
           sha256sum *.deb *.AppImage *.AppImage.zsync *.AppImage.sig *.rpm *.flatpak *.flatpakref > "$LINUX_CHECKSUMS"
       - name: Install and launch the Flatpak
-        if: env.STAGE_UPDATER != 'true'
+        if: env.STAGE_UPDATER_ONLY != 'true'
         run: |
           sudo systemctl start dbus.service
           XDG_RUNTIME_DIR=$(mktemp -d)
@@ -361,14 +379,17 @@ jobs:
           retention-days: 7
 
   publish-linux:
-    if: github.event_name == 'release'
-    needs: linux
+    if: >-
+      !cancelled() && needs.linux.result == 'success' &&
+      (github.event_name == 'release' ||
+        (needs.prepare-draft.result == 'success' && vars.LODE_FLATPAK_REPO_URL == ''))
+    needs: [prepare-draft, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     concurrency:
-      group: linux-release-${{ github.event.release.id }}
+      group: linux-release-${{ inputs.draft_tag || github.event.release.tag_name }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -377,10 +398,13 @@ jobs:
       - name: Attach Linux packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.draft_tag || github.event.release.tag_name }}
+          SOURCE_COMMIT: ${{ needs.prepare-draft.outputs.commit || github.sha }}
         run: |
           sha256sum --check --strict SHA256SUMS-linux.txt
           sha256sum --check --strict SHA256SUMS-linux-arm64.txt
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$current" = "$SOURCE_COMMIT"
           release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
           pending=()
           checksums=()
@@ -409,60 +433,11 @@ jobs:
   publish-linux-nix:
     if: ${{ !cancelled() && github.event_name == 'release' && (needs.publish-linux.result == 'success' || needs.linux.result == 'skipped') }}
     needs: [linux, publish-linux]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    uses: ./.github/workflows/nix-release.yml
     permissions:
       contents: write
-    concurrency:
-      group: linux-nix-release-${{ github.event.release.id }}
-    env:
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Prepare the release flake
-        id: flake
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(jq -er '.version' package.json)
-          test "$RELEASE_TAG" = "v$version"
-          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
-          if jq -e 'any(.assets[]; .name == "lode-nix-flake.tar.gz")' <<< "$assets" >/dev/null; then
-            exit 0
-          fi
-          mkdir "$RUNNER_TEMP/lode-nix"
-          cp scripts/nix/flake.nix "$RUNNER_TEMP/lode-nix/"
-          jq -e --arg version "$version" --arg repo "$GITHUB_REPOSITORY" '
-            def appimage($arch):
-              "Lode_\($version)_\($arch).AppImage" as $name
-              | .assets[] | select(.name == $name)
-              | {name, sha256: (.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex)};
-            {version: $version, repository: $repo, appimages: {
-              "x86_64-linux": appimage("amd64"),
-              "aarch64-linux": appimage("aarch64")
-            }}
-          ' <<< "$assets" > "$RUNNER_TEMP/lode-nix/release.json"
-          echo 'build=true' >> "$GITHUB_OUTPUT"
-      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
-        if: steps.flake.outputs.build == 'true'
-      - name: Build and verify the release flake
-        if: steps.flake.outputs.build == 'true'
-        working-directory: ${{ runner.temp }}
-        run: |
-          nix flake lock ./lode-nix
-          tar -czf lode-nix-flake.tar.gz lode-nix
-          flake="tarball+file://$PWD/lode-nix-flake.tar.gz"
-          nix flake check --all-systems --no-build --no-update-lock-file "$flake"
-          nix build --no-update-lock-file --out-link lode-nix-result "$flake"
-          test -x lode-nix-result/bin/lode
-          test -f lode-nix-result/share/applications/Lode.desktop
-      - name: Attach the Nix flake to the release
-        if: steps.flake.outputs.build == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/lode-nix-flake.tar.gz" --repo "$GITHUB_REPOSITORY"
+    with:
+      tag: ${{ github.event.release.tag_name }}
 
   updater-windows:
     needs: prepare-draft
@@ -494,6 +469,7 @@ jobs:
     if: >-
       !cancelled() && needs.linux.result == 'success' && needs.updater-windows.result == 'success' &&
       ((needs.prepare-draft.result == 'success' &&
+        (vars.LODE_FLATPAK_REPO_URL != '' || needs.publish-linux.result == 'success') &&
         (!inputs.include_macos || needs.updater-macos.result == 'success')) ||
        (needs.publish-linux.result == 'success' && needs.updater-macos.result == 'success'))
     runs-on: ubuntu-latest
@@ -550,14 +526,21 @@ jobs:
       tag: ${{ github.event.release.tag_name }}
 
   android:
-    if: github.event_name != 'release' && inputs.draft_tag == ''
+    needs: prepare-draft
+    if: >-
+      !cancelled() && github.event_name != 'release' &&
+      (inputs.draft_tag == '' || (needs.prepare-draft.result == 'success' && inputs.include_android))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    concurrency:
+      group: android-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     env:
       NDK_VERSION: '29.0.14206865'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ needs.prepare-draft.outputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -573,6 +556,12 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: rustup update stable --no-self-update
       - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          shared-key: android-${{ env.NDK_VERSION }}
+          cache-bin: false
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - run: sudo apt-get install -y libclang-dev
       - run: npm ci
       - name: Build the Android APK
@@ -597,3 +586,84 @@ jobs:
           name: lode-android-unsigned
           path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
           if-no-files-found: error
+
+  stage-android:
+    if: inputs.include_android && needs.prepare-draft.result == 'success'
+    needs: [prepare-draft, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: android-release-${{ inputs.draft_tag }}
+    env:
+      RELEASE_TAG: ${{ inputs.draft_tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: lode-android-unsigned
+      - name: Sign and verify the Android APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          : "${ANDROID_KEYSTORE:?Set ANDROID_RELEASE_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Set ANDROID_RELEASE_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Set ANDROID_RELEASE_KEY_ALIAS}"
+          [[ "$EXPECTED_CERT" =~ ^[a-f0-9]{64}$ ]]
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/lode-keystore.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$keystore"
+          unset ANDROID_KEYSTORE
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=Lode-android-universal.apk
+          "$tools/zipalign" -P 16 -f 4 app-universal-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk" aligned.apk
+          "$tools/apksigner" verify --print-certs "$apk" > certificate.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certificate.txt)
+          test "$actual" = "$EXPECTED_CERT"
+          "$tools/aapt" dump badging "$apk" > metadata.txt
+          grep -E "^package: name='app\.lode\.mobile'.* versionName='${RELEASE_TAG#v}' " metadata.txt
+          grep -E "^native-code:.*'arm64-v8a'" metadata.txt
+          grep -E "^native-code:.*'x86_64'" metadata.txt
+          sha256sum "$apk" > SHA256SUMS-android.txt
+      - name: Attach the signed APK to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.prepare-draft.outputs.commit }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          test "$current" = "$SOURCE_COMMIT"
+          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          jq -e '.isDraft' <<< "$release" >/dev/null
+          pending=()
+          for asset in Lode-android-universal.apk SHA256SUMS-android.txt; do
+            published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
+            digest=$(sha256sum "$asset" | cut -d ' ' -f1)
+            if [[ -z "$published" ]]; then
+              pending+=("$asset")
+            elif [[ "$published" != "sha256:$digest" ]]; then
+              echo "Release asset already exists with different contents: $asset" >&2
+              exit 1
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$RELEASE_TAG" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+
+  stage-ios-simulator:
+    if: inputs.include_ios_simulator && needs.prepare-draft.result == 'success'
+    needs: prepare-draft
+    uses: ./.github/workflows/ios-simulator.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ inputs.draft_tag }}
+      commit: ${{ needs.prepare-draft.outputs.commit }}
