@@ -86,6 +86,8 @@ const tableHeader = [
 ];
 const guide = rows.length || previewRows.length ? [
   start,
+  '[Lode documentation](https://docs.lodenotes.com/)',
+  '',
   ...(previewRows.length ? ['## Preview downloads', '', ...tableHeader, ...previewRows, ''] : []),
   ...(rows.length ? [
     '## Download Lode',
