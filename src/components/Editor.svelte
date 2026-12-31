@@ -20,7 +20,7 @@
   import { markdownSnapshot } from '../lib/editor-text';
   import { editorFoldMemory } from '../lib/editor-folds';
   import { clearAiReview, showAiReview } from '../lib/editor-ai-review';
-  import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
+  import { defaultKeymap, deleteLine, history, historyKeymap, insertNewline, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
   import { codeFolding, foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
@@ -1475,7 +1475,15 @@
 
   function continueList(view: EditorView, continuation = false) {
     if (readonly || fileChangePending || view.compositionStarted || vimEnabled) return false;
-    const change = listNewline(view.state, language.language.parser, continuation);
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    const line = state.doc.lineAt(main.head);
+    if (!continuation && ranges.length === 1 && main.empty && main.head < line.to &&
+      listItemOnLine(state, line.from)?.parent?.name === 'OrderedList') {
+      // Otherwise CodeMirror's Markdown keymap inserts the next number when splitting the line.
+      return insertNewline(view);
+    }
+    const change = listNewline(state, language.language.parser, continuation);
     if (!change) return false;
     view.dispatch({ ...change, userEvent: 'input.list' });
     return true;

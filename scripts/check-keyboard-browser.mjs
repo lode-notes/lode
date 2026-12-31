@@ -434,6 +434,31 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     }), '# 15. Behavioral Interview Questions\n\n15\\. This is a paragraph.\n');
     await editor.press('Escape');
 
+    await reset('');
+    assert.equal(await paste({
+      'text/html': '<p><strong>1. INTAKE AND INITIAL ISSUE MAP</strong></p><p>Details below.</p>',
+      'text/plain': '1. INTAKE AND INITIAL ISSUE MAP\nDetails below.',
+    }), '**1. INTAKE AND INITIAL ISSUE MAP**\n\nDetails below.');
+    await editor.press('Escape');
+
+    await reset('');
+    const numberedMarkdown = '1. First item\nDetails below.';
+    assert.equal(await paste({ 'text/plain': numberedMarkdown }), numberedMarkdown);
+    await editor.press('Escape');
+    await editor.press('Control+Home');
+    await editor.press('End');
+    await editor.press('ArrowLeft');
+    await editor.press('Enter');
+    assert.doesNotMatch(await content(), /\n\s*2\./);
+
+    await reset('');
+    assert.equal(await paste({ 'text/plain': numberedMarkdown }), numberedMarkdown);
+    await editor.press('Escape');
+    await editor.press('Control+Home');
+    await editor.press('End');
+    await editor.press('Enter');
+    assert.equal(await content(), '1. First item\n2. \nDetails below.');
+
     await reset('Before ');
     await paste({ 'text/html': '<em style="font-size: 50px">Rich version</em>', 'text/plain': 'Plain version' });
     await option('Markdown from HTML').waitFor();

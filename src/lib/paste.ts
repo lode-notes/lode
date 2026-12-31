@@ -30,12 +30,25 @@ type PreparedPaste = { data: PasteContext; block?: boolean; preferText?: boolean
 const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
 converter.use(gfm);
 converter.remove(['style', 'script', 'iframe', 'object', 'embed', 'head']);
+
+function unescapeNumberedPrefix(content: string) {
+  // Turndown escapes the period before it adds heading or inline formatting markers.
+  return content.replace(/^(\d+)\\\.(?= )/, '$1.');
+}
+
 converter.addRule('clipboardHeadings', {
   filter: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
   replacement: (content, node) => {
     const marker = '#'.repeat(Number(node.nodeName[1]));
-    // Turndown escapes leading list markers, but the heading prefix already disambiguates them.
-    return `\n\n${marker} ${content.replace(/^(\d+)\\\.(?= )/, '$1.')}\n\n`;
+    return `\n\n${marker} ${unescapeNumberedPrefix(content)}\n\n`;
+  },
+});
+converter.addRule('clipboardEmphasis', {
+  filter: ['b', 'strong', 'em', 'i'],
+  replacement: (content, node, options) => {
+    if (!content.trim()) return '';
+    const marker = node.matches('b, strong') ? options.strongDelimiter : options.emDelimiter;
+    return `${marker}${unescapeNumberedPrefix(content)}${marker}`;
   },
 });
 converter.addRule('clipboardComplexTables', {
@@ -48,7 +61,7 @@ converter.addRule('clipboardTableCells', {
 });
 converter.addRule('clipboardStrikethrough', {
   filter: (node) => node.matches('del, s, strike'),
-  replacement: (content) => `~~${content}~~`,
+  replacement: (content) => `~~${unescapeNumberedPrefix(content)}~~`,
 });
 
 export function transferClipboard(clipboard: DataTransfer): ClipboardContent {
