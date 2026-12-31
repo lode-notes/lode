@@ -387,6 +387,10 @@ for (const mobile of [false, true]) {
                 return fixture.models;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
+                if (args.ask.question === 'Reply with OK.') {
+                  if (args.ask.sources.length || args.ask.history?.length) throw new Error('Connection test included chat data');
+                  return 'OK';
+                }
                 if (args.ask.question.endsWith('\nClarify the research notes.')) {
                   return JSON.stringify([
                     { note: 1, before: 'overview', after: 'summary' },
@@ -765,7 +769,14 @@ for (const mobile of [false, true]) {
         const launch = page.getByRole('button', { name: 'Lode AI: Ask AI…' });
         const dialog = page.getByRole('dialog', { name: 'Ask AI' });
         await launch.click();
+        const showSources = () => dialog.getByRole('button', { name: /^(Add notes|Review or change sources)$/ }).click();
+        await showSources();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
+        const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
+        await dialog.getByRole('group', { name: 'Suggested actions' }).getByRole('button', { name: 'Rewrite for clarity' }).click();
+        const starterDraft = await question.inputValue();
+        assert.match(starterDraft, /Rewrite the attached text/);
+        await dialog.getByText('Connect AI', { exact: true }).click();
         const model = dialog.getByRole('textbox', { name: 'Model ID', exact: true });
         const available = dialog.getByLabel('Available models');
         await dialog.getByRole('button', { name: 'Load models' }).click();
@@ -777,11 +788,15 @@ for (const mobile of [false, true]) {
         assert.equal(await model.inputValue(), 'local-model:latest');
         await available.selectOption('test-model:latest');
         assert.equal(await model.inputValue(), 'test-model:latest');
-        const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
-        await dialog.getByText('Prompts', { exact: true }).click();
-        await dialog.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Rewrite for clarity' });
-        await dialog.getByRole('button', { name: 'Use prompt', exact: true }).click();
-        assert.match(await question.inputValue(), /Rewrite the attached text/);
+        await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
+        await dialog.getByRole('status').filter({ hasText: 'Connection works.' }).waitFor();
+        assert.equal(await question.inputValue(), starterDraft);
+        const chatConnectionTest = await page.evaluate(() => window.fixture.questions.pop());
+        assert.equal(chatConnectionTest.model, 'test-model:latest');
+        assert.deepEqual(chatConnectionTest.sources, []);
+        await dialog.getByRole('button', { name: 'Browse actions' }).click();
+        await dialog.getByRole('group', { name: 'Built-in actions' }).getByRole('button', { name: 'Rewrite for clarity' }).click();
+        assert.equal(await question.inputValue(), starterDraft);
         await question.fill('/rew');
         await dialog.getByRole('group', { name: 'Matching prompts' }).getByRole('button', { name: 'Rewrite for clarity' }).click();
         assert.match(await question.inputValue(), /Rewrite the attached text/);
@@ -791,7 +806,7 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('button', { name: 'Save prompt', exact: true }).click();
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 1', { exact: true }).waitFor();
-        assert.equal(await dialog.getByLabel('Provider').isDisabled(), true);
+        assert.equal(await dialog.getByLabel('AI service').isDisabled(), true);
         await dialog.getByRole('textbox', { name: 'Follow-up question' }).fill('Make it shorter.');
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 2', { exact: true }).waitFor();
@@ -833,6 +848,7 @@ for (const mobile of [false, true]) {
         assert.equal(await editor.innerText(), before);
 
         await launch.click();
+        await dialog.getByText(/^Connection settings/).click();
         assert.equal(await model.inputValue(), 'test-model:latest');
         await question.fill('Summarize this.\n@Tod');
         await dialog.getByRole('group', { name: 'Choose notes as context' }).getByRole('button', { name: 'Today.md' }).click();
@@ -840,13 +856,16 @@ for (const mobile of [false, true]) {
         assert.equal((await question.inputValue()).trimEnd(), 'Summarize this.');
         const send = dialog.getByRole('button', { name: 'Send to local server' });
         assert.equal(await send.isDisabled(), true);
-        await dialog.getByRole('button', { name: 'Preview context' }).click();
+        await dialog.getByRole('button', { name: 'Review notes to send' }).click();
         await dialog.getByText('[1] Today.md', { exact: true }).waitFor();
         await send.click();
         await dialog.getByText('Answer 6', { exact: true }).waitFor();
         assert.deepEqual((await page.evaluate(() => window.fixture.questions.at(-1))).sources, [{ label: 'Today.md', markdown: '# Note\n' }]);
 
         await dialog.getByRole('button', { name: 'New chat' }).click();
+        await dialog.getByLabel('Include').selectOption({ label: 'No notes' });
+        await dialog.getByRole('button', { name: 'Add notes', exact: true }).click();
+        assert.equal(await dialog.getByLabel('Include').inputValue(), 'selected-notes');
         await dialog.getByLabel('Include').selectOption({ label: 'No notes' });
         await question.fill('/Improve');
         await dialog.getByRole('group', { name: 'Matching prompts' }).getByRole('button', { name: 'Improve label' }).click();
@@ -857,7 +876,7 @@ for (const mobile of [false, true]) {
         assert.deepEqual([chat.history, chat.sources], [[], []]);
         await dialog.getByRole('button', { name: 'New chat' }).click();
         assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
-        assert.equal(await dialog.getByLabel('Provider').isEnabled(), true);
+        assert.equal(await dialog.getByLabel('AI service').isEnabled(), true);
         await question.fill('Wait for cancellation.');
         await send.click();
         await dialog.getByRole('button', { name: 'Cancel request' }).click();
@@ -868,10 +887,17 @@ for (const mobile of [false, true]) {
         if (aiPackage.webview.includes('Matching project workflows')) {
           await launch.click();
           const requestsBefore = await page.evaluate(() => window.fixture.questions.length);
+          await showSources();
           await dialog.getByLabel('Include').selectOption('selected-notes');
           await dialog.getByRole('checkbox', { name: 'Today.md', exact: true }).check();
-          await dialog.getByRole('button', { name: 'Preview context' }).click();
+          await dialog.getByRole('button', { name: 'Review notes to send' }).click();
           await dialog.getByText('[1] Today.md', { exact: true }).waitFor();
+          await dialog.getByRole('button', { name: 'Browse actions' }).click();
+          const browsedWorkflows = dialog.getByRole('group', { name: 'Project workflows', exact: true });
+          await browsedWorkflows.getByRole('button', { name: 'Meeting follow-up' }).click();
+          await browsedWorkflows.waitFor({ state: 'hidden' });
+          const instructions = '1. List decisions.\n2. Draft a follow-up email.';
+          assert.equal(await question.inputValue(), instructions);
           await question.fill('/MEETING');
           const workflows = dialog.getByRole('group', { name: 'Matching project workflows' });
           assert.deepEqual(await workflows.getByRole('button').allTextContents(), ['Meeting follow-up', 'Meeting oversized']);
@@ -880,7 +906,6 @@ for (const mobile of [false, true]) {
           assert.equal(await question.inputValue(), '/MEETING');
           await workflows.getByRole('button', { name: 'Meeting follow-up' }).click();
           await workflows.waitFor({ state: 'hidden' });
-          const instructions = '1. List decisions.\n2. Draft a follow-up email.';
           assert.equal(await question.inputValue(), instructions);
           assert.equal(await page.evaluate(() => window.fixture.questions.length), requestsBefore);
           await send.click();
@@ -907,6 +932,7 @@ for (const mobile of [false, true]) {
           const original = await readMarkdown();
           for (const action of ['Discard', 'Accept', 'Move selection']) {
             await launch.click();
+            await showSources();
             assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
             await question.fill('Rewrite this label on two lines.');
             await send.click();
@@ -996,9 +1022,10 @@ for (const mobile of [false, true]) {
           const setModify = (allowed) => page.evaluate((grant) => window.fixture.setAiModify(grant), allowed);
           const prepare = async () => {
             await launch.click();
+            await showSources();
             await dialog.getByLabel('Include').selectOption('selected-notes');
             for (const path of [overview, interview]) await dialog.getByRole('checkbox', { name: path, exact: true }).check();
-            await dialog.getByRole('button', { name: 'Preview context' }).click();
+            await dialog.getByRole('button', { name: 'Review notes to send' }).click();
             await dialog.getByText(`[2] ${interview}`, { exact: true }).waitFor();
             await question.fill('Clarify the research notes.');
           };
