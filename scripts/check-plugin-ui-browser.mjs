@@ -127,7 +127,7 @@ if (spreadsheetPackage) {
 
 for (const mobile of [false, true]) {
   const packagedAi = !mobile && aiPackage;
-  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: packagedAi ? 160_000 : 90_000 }, async () => {
+  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: packagedAi ? 160_000 : 90_000 }, async (t) => {
     const server = await createServer({
       optimizeDeps: { include: mobile ? [] : ['@xterm/xterm', '@xterm/addon-fit'] },
       server: { port: 0, strictPort: false },
@@ -409,6 +409,7 @@ for (const mobile of [false, true]) {
                 if (args.ask.question === 'Wait for cancellation.') {
                   return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
                 }
+                if (args.ask.question === 'Fail this step.') throw new Error('Workflow step fixture failed.');
                 if (args.ask.question === 'Cite the note and recording.') return 'The milestone is an interview [1]. It comes up in the recording [2]. Missing [3].';
                 if (args.ask.question === 'Rewrite this label on two lines.') return '@approved\nNext line';
                 return `Answer ${fixture.questions.length}`;
@@ -963,10 +964,53 @@ for (const mobile of [false, true]) {
           assert.equal(await question.inputValue(), instructions);
           assert.equal(await page.evaluate(() => window.fixture.questions.length), requestsBefore);
           await send.click();
-          await dialog.getByText(`Answer ${requestsBefore + 1}`, { exact: true }).waitFor();
-          const request = await page.evaluate(() => window.fixture.questions.at(-1));
-          assert.equal(request.question, instructions);
-          assert.deepEqual(request.sources, [{ label: 'Today.md', markdown: '# Note\n' }]);
+          const progress = dialog.getByRole('region', { name: 'Workflow progress' });
+          const lastRequest = () => page.evaluate(() => window.fixture.questions.at(-1));
+          const expectedSources = [{ label: 'Today.md', markdown: '# Note\n' }];
+          if (!aiPackage.webview.includes('Workflow progress')) {
+            await dialog.getByText(`Answer ${requestsBefore + 1}`, { exact: true }).waitFor();
+            const request = await lastRequest();
+            assert.equal(request.question, instructions);
+            assert.deepEqual(request.sources, expectedSources);
+          } else await t.test('AI workflow progress and cancellation', async () => {
+            const steps = progress.getByRole('listitem');
+            await steps.nth(1).getByText(/Completed/).waitFor();
+            assert.match(await steps.nth(0).innerText(), /List decisions\..*Completed/);
+            const request = await lastRequest();
+            assert.equal(request.question, 'Draft a follow-up email.');
+            assert.deepEqual(request.history, [{ question: 'List decisions.', answer: `Answer ${requestsBefore + 1}` }]);
+            assert.deepEqual(request.sources, expectedSources);
+            await dialog.getByRole('region', { name: 'Conversation', exact: true })
+              .getByText(`Answer ${requestsBefore + 2}`, { exact: true }).waitFor();
+
+            await dialog.getByRole('button', { name: 'New chat', exact: true }).click();
+            await question.fill('/meeting');
+            await workflows.getByRole('button', { name: 'Meeting follow-up' }).click();
+            await workflows.waitFor({ state: 'hidden' });
+            for (const stopped of [true, false]) {
+              const blocked = stopped ? 'Wait for cancellation.' : 'Fail this step.';
+              await question.fill(`1. List decisions.\n2. ${blocked}\n3. Never start this step.`);
+              const count = await page.evaluate(() => window.fixture.questions.length);
+              await send.click();
+              if (stopped) {
+                await page.waitForFunction((text) => window.fixture.questions.at(-1)?.question === text, blocked);
+                await steps.nth(1).getByText(/Running/).waitFor();
+                await steps.nth(2).getByText(/Waiting/).waitFor();
+                await progress.getByText('View step output', { exact: true }).click();
+                await progress.getByText(`Answer ${count + 1}`, { exact: true }).waitFor();
+                await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+                await steps.nth(1).getByText(/Cancelled/).waitFor();
+              } else {
+                await steps.nth(1).getByText(/Failed/).waitFor();
+                await steps.nth(1).getByText('Workflow step fixture failed.', { exact: true }).waitFor();
+              }
+              await steps.nth(0).getByText(/Completed/).waitFor();
+              await steps.nth(2).getByText(/Waiting/).waitFor();
+              await send.and(page.locator(':enabled')).waitFor();
+              assert.deepEqual(await page.evaluate((start) => window.fixture.questions.slice(start).map(({ question }) => question), count),
+                ['List decisions.', blocked]);
+            }
+          });
           await dialog.getByRole('button', { name: 'Close dialog' }).click();
         }
 
