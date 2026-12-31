@@ -793,6 +793,46 @@ test('Live Preview reveals links only at the caret', { timeout: 90000 }, async (
   }
 });
 
+test('Live Preview renders bullets while typing a list item', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Shopping list\n');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const lines = page.locator('.live-editor .cm-line');
+    const item = lines.nth(1);
+    const marker = item.locator('.cm-live-editing-bullet');
+    await item.click();
+    await page.keyboard.type('- A');
+    assert.equal(await item.textContent(), '- A');
+    assert.match(await marker.evaluate((element) => getComputedStyle(element, '::before').content), /^"•"/);
+
+    await page.keyboard.type('pples');
+    assert.equal(await item.textContent(), '- Apples');
+    await marker.waitFor();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await item.textContent(), '- Apples');
+    await marker.waitFor({ state: 'detached' });
+    await page.keyboard.press('End');
+    await marker.waitFor();
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Bananas');
+    assert.equal(await lines.nth(2).textContent(), '- Bananas');
+    await lines.nth(2).locator('.cm-live-editing-bullet').waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('fold arrows are optional and heading arrows appear on hover in Live Preview', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
@@ -1856,7 +1896,7 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.keyboard.press('ArrowLeft');
     await page.getByRole('button', { name: 'Bulleted list', exact: true }).click();
     await page.keyboard.type('Toolbar bullet');
-    await line(/Toolbar bullet$/).filter({ hasText: /^  - Toolbar bullet$/ }).waitFor({ timeout: 5000 });
+    await line(/Toolbar bullet$/).filter({ hasText: /^  - Toolbar bullet$/ }).locator('.cm-live-editing-bullet').waitFor({ timeout: 5000 });
     await page.keyboard.insertText('\n\n');
     await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
     await page.keyboard.type('Toolbar outline');

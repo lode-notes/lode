@@ -87,6 +87,8 @@ const deactivate = Decoration.mark({ class: 'cm-live-syntax' });
 const highlight = Decoration.mark({ class: 'cm-live-highlight' });
 const quote = Decoration.line({ class: 'cm-live-quote' });
 const listGuide = Decoration.mark({ class: 'cm-live-list-guide' });
+// Keep the marker in the editable text while the caret is on the item.
+const editingBullet = Decoration.mark({ class: 'cm-live-glyph cm-live-editing-bullet' });
 const code = Decoration.line({ class: 'cm-live-code-line' });
 const setextRule = Decoration.line({ class: 'cm-live-setext-rule' });
 const headingName = /^(ATX|Setext)Heading([1-6])$/;
@@ -616,8 +618,8 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
         if (label.text !== doc.sliceString(from, to)) {
           add(Decoration.replace({ widget: new Glyph(label.text, true) }), from, to);
         }
-      } else if (!active && !/^[0-9]/.test(doc.sliceString(from, to))) {
-        add(Decoration.replace({ widget: new Glyph('•') }), from, to);
+      } else if (list?.name === 'BulletList' && (!focused || !selectionTouches(state, from, to))) {
+        add(active ? editingBullet : Decoration.replace({ widget: new Glyph('•') }), from, to);
       }
     } else if (name === 'QuoteMark') {
       add(quote, first.from);

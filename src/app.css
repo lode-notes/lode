@@ -591,6 +591,15 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-line.cm-live-quote { border-inline-start: var(--style-workspace-quote-border, 3px) solid var(--accent); padding-inline-start: 12px; background: var(--quote); }
 .live-editor .cm-line.cm-live-code-line { padding-inline: 10px; background: var(--quote); color: var(--code); font: var(--source-size, 13px)/1.75 var(--mono); }
 .live-editor .cm-live-glyph { color: var(--accent); font-weight: 700; }
+.live-editor .cm-live-editing-bullet { position: relative; -webkit-text-fill-color: transparent; }
+.live-editor .cm-live-editing-bullet::before {
+  content: '•' / '';
+  position: absolute;
+  inset: 0;
+  -webkit-text-fill-color: currentColor;
+  text-align: center;
+  pointer-events: none;
+}
 .live-editor .cm-live-list-guide { padding-inline-end: var(--style-workspace-list-indent, .75em); box-shadow: inset 1px 0 var(--lode-edge); }
 :is(.live-editor .cm-live-task, .markdown-body input[type='checkbox']) { accent-color: var(--accent); inline-size: .95em; block-size: .95em; margin: 0 .3em 0 0; vertical-align: -.03em; }
 :is(.live-editor .cm-live-task, .markdown-body input[data-task-offset]):enabled { cursor: pointer; }
