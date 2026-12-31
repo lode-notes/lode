@@ -3,7 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { mobileApp } from './mobile';
 import type { AiScope, PluginCleanup } from '@lode/plugin-sdk';
 import { withPluginSignal } from './plugin-signal';
-import { t } from './i18n.svelte';
+import { language, t } from './i18n.svelte';
 import { uiErrorMessage } from './ui-error-message';
 import { compareVersions, supportsPluginApi, type InstalledPlugin } from '../plugins/community.svelte';
 import type { ContextMenuItem } from './context-menu';
@@ -79,6 +79,7 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
   }
   return {
     t,
+    get language() { return language.current; },
     mobile: mobileApp,
     async key(provider: Provider, endpoint: Endpoint, action: 'status' | 'save' | 'remove', key?: string) {
       check();
