@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
 
 pub(crate) const PAUSED: &str = "Network activity is paused in Offline mode.";
-static OFFLINE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(true));
+static OFFLINE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(!cfg!(test)));
 static SAVE: Mutex<()> = Mutex::new(());
 
 fn marker(app: &AppHandle) -> Result<PathBuf, String> {
