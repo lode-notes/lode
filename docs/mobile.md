@@ -55,7 +55,7 @@ Export a copy outside the app before uninstalling or clearing app storage. The Z
 | Document export | HTML, attachment copies, and ZIP export are available on both platforms. On Android, run **Print and export → Print or save as PDF**, then choose a printer or **Save as PDF** in the system dialog. Printing and PDF export are not available on iPhone. The PDF viewer supports page navigation and opens highlights or search results at their linked page. |
 | Recording and playback | Run **Record audio** in a project note where the WebView supports recording. Allow microphone access, then tap **Stop recording** to save and link the attachment. Lode also attempts to stop and save when sent to the background. Audio/video previews depend on WebView codecs and have a 32 MiB per-file limit; save a copy to play larger files. |
 | Note windows | Detached note windows are desktop-only. To compare two notes, use **Open in other pane** from a note's **…** menu. |
-| On-demand features | PDF.js is bundled. Mermaid and managed OCR may need a first-time download. Recheck these optional features on the intended OS and WebView before release. |
+| On-demand features | PDF.js is bundled. Mermaid and managed OCR may need a first-time download. Use the intended OS and WebView to investigate problems with these optional features. |
 
 For plugin requirements, see the [platform matrix](site/src/content/docs/settings/plugin-compatibility.md). On a physical device, check touch selection and undo, dialogs and tab switching, permission prompts, and a hardware keyboard if available.
 
