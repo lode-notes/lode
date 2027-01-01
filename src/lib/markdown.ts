@@ -539,7 +539,8 @@ export function analyzeNote(source: string) {
   const tokens = markdown.lexer(text);
   const metadata = metadataFromTokens(header, tokens);
   const headings = metadata.headings.length ? headingsInTokens(source, tokens, text, offset) : [];
-  return { ...metadata, outline: outlineFromHeadings(source, headings) };
+  const blockIds = text.includes('^') ? [...indexMarkdownBlocks(tokens, text).keys()] : undefined;
+  return { ...metadata, outline: outlineFromHeadings(source, headings), blockIds };
 }
 
 function inlineText(tokens: Token[], plain = false): string {

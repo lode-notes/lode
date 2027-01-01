@@ -1645,12 +1645,12 @@ test('the palette jumps to project headings and note symbols and finds linked no
     await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Start here\n\n[[Writing/Paste to Markdown]]\n\n#active-tag');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Start here\n\n[[Writing/Paste to Markdown]]\n\n#active-tag\n\n[[#^clip-check]]');
       localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', [
         '---', 'tags: [frontmatter-only]', '---', '# Paste to Markdown', '', '## Clipboard workflow', '',
         '#symbol-tag [[Daily notes|Plan the day]] ![[Writing/Wiki links|Wiki guide]]', '',
         '> [!tip] Clipboard shortcut', '', '```md', '#code-only', '```', '',
-        '## Clipboard workflow', '', 'Second section.',
+        '## Clipboard workflow', '', 'Second section.', '', 'Check the clipboard first. ^clip-check', '', '```', 'Example ^clip-fake', '```',
       ].join('\n'));
     });
     await page.goto(url.href);
@@ -1665,6 +1665,14 @@ test('the palette jumps to project headings and note symbols and finds linked no
     await open();
     await search.fill('#Clipboard workflow');
     await dialog.getByText('No matches.', { exact: true }).waitFor();
+    await search.fill('^clip');
+    const blocks = dialog.getByRole('group', { name: 'Project blocks', exact: true }).getByRole('option');
+    await blocks.filter({ hasText: '^clip-check' }).waitFor();
+    assert.equal(await blocks.count(), 1);
+    await dialog.locator('.palette-excerpt').filter({ hasText: 'Check the clipboard first.' }).waitFor();
+    await press('Enter');
+    await page.waitForFunction(() => window.getSelection()?.anchorNode?.parentElement?.closest('.cm-line')?.textContent.includes('Check the clipboard first.'));
+    await open();
     await search.fill('##Clipboard workflow');
     const headings = dialog.getByRole('group', { name: 'Project headings', exact: true }).getByRole('option', { name: /Clipboard workflow/ });
     await headings.nth(1).waitFor();
@@ -1695,6 +1703,8 @@ test('the palette jumps to project headings and note symbols and finds linked no
     await search.fill('>Switch to Read');
     await dialog.getByRole('option', { name: /^Switch to Read\b/ }).click();
     await page.locator('.reading-pane').waitFor();
+    await page.locator('.reading-pane a[data-target="#^clip-check"]').click();
+    await page.getByRole('tab', { name: 'Paste to Markdown', selected: true }).waitFor();
 
     await open();
     await dialog.getByRole('button', { name: 'Notes', exact: true }).click();

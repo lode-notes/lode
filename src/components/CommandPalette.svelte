@@ -63,6 +63,7 @@
   } = $props();
 
   const placeholders: Record<PaletteScope, string> = $derived({ all: t("Search the project or run a command…"), commands: t("Type a command…"),
+    'project-blocks': t('Search project blocks'),
     notes: t("Search notes…"), headings: t("Jump to a heading…"), bookmarks: t("Search bookmarks…"), tags: t("Search tags…"),
     'project-headings': t("Search headings across the project…"), symbols: t("Search headings, tags, links, embeds, and callouts…"),
     'linked-notes': t("Search notes linked to the active note…"),
@@ -71,7 +72,7 @@
     attachments: t("Search attachments…"), 'saved-searches': t("Find a saved search…"), projects: t("Search projects and saved workspaces…"),
     'rename-tag': t("Search tags to rename…"), 'note-results': t("Filter notes…"),
     'all-projects': t('Search filenames, paths, and note text…') });
-  const scopeLabels = $derived({ "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects"), "all-projects": t('All projects') });
+  const scopeLabels = $derived({ 'project-blocks': t('Project blocks'), "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects"), "all-projects": t('All projects') });
   const destinationLabels = $derived({ "current": t("Current tab"), "new-tab": t("New tab"), "background": t("Background tab"), "other-pane": t("Other pane"), "new-window": t("New window") });
   const fileFilters = $derived({
     names: { label: t('File names'), accepts: undefined },
@@ -137,9 +138,9 @@
 
   const literal = $derived(mode === 'saved-searches' || mode === 'projects' || mode === 'note-results' ||
     mode === 'rename-tag' || mode === 'new-tab' || mode === 'tags' || mode === 'symbols' || mode === 'linked-notes' || mode === 'all-projects');
-  const prefix = $derived(literal || drill ? '' : mode === 'all' && query.startsWith('@') ? '@' : query.match(/^(?:##|[>#])/)?.[0] ?? '');
+  const prefix = $derived(literal || drill ? '' : mode === 'all' && query.startsWith('@') ? '@' : query.match(/^(?:##|[>#^])/)?.[0] ?? '');
   const scope = $derived(drill || prefix === '@' ? 'symbols' : prefix === '##' ? 'project-headings'
-    : prefix === '#' ? 'headings' : prefix === '>' ? 'commands' : mode);
+    : prefix === '^' ? 'project-blocks' : prefix === '#' ? 'headings' : prefix === '>' ? 'commands' : mode);
   $effect(() => {
     onscope(scope);
     if (scope === 'symbols') {
@@ -412,6 +413,7 @@
   const emptyStatus = $derived((scope === 'all-projects' ? !searchFolders ? t('Choose which folders to search.')
     : !term ? t('Type to search the selected folders.') : t('No matches.')
     : scope === 'symbols' ? symbolStatus || (!term && t('No symbols in this note.'))
+    : scope === 'project-blocks' && projectIndexing ? t('Indexing project…')
     : (scope === 'project-headings' || scope === 'all') && projectIndexing ? t('Indexing project headings…')
     : scope === 'linked-notes' ? linkedNotesStatus || (!term && t('No notes link to or from this note.'))
     : searchingMeaning ? fileSearchStatus || (!term && t('Type to search by meaning.'))

@@ -23,6 +23,10 @@ For wiki links with folder paths, Lode checks the project root before the curren
 
 Put a block ID at the end of its paragraph, such as `^first-release`. Add `!` to embed a note, heading, or block, as in `![[Roadmap#Milestones]]`. Previews expand up to three levels and show a link for circular or deeper embeds. See [image embeds](attachments.md).
 
+Run **Search project blocks** or type `^first` in the command palette. Move through the matching IDs to preview each block and its note path. Press **Enter** to jump to the selected block.
+
+When you follow `[[#^first-release]]`, Lode looks in the current note first. If the ID appears in just one other indexed note, Lode jumps there. If several notes match or indexing is incomplete, choose a result in the palette. Use `[[Roadmap#^first-release]]` to specify the note explicitly, including for embeds.
+
 ## Link to a note in another project
 
 In Lode Desktop, open the destination project once. Use its folder name in a link such as `[[Reference::Field guide]]` or `[[Reference::/Manuals/Field guide#Setup|Setup guide]]`. Use the project-relative path when notes share a name. You can also open the destination note and run **Copy cross-project note link** from the command palette, then paste the link into the source note.

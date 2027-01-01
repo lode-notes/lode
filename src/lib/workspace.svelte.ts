@@ -1575,7 +1575,7 @@ export class Workspace {
       return;
     }
     // Retain known aliases while a replacement is being analyzed.
-    const pending: IndexedNote = { ...entry, aliases: previous?.aliases ?? [], tags: [], tagAliases: [], headings: [], links: [] };
+    const pending: IndexedNote = { ...entry, aliases: previous?.aliases ?? [], tags: [], tagAliases: [], headings: [], links: [], blockIds: undefined };
     this.setIndexedNote(path, pending);
     this.pendingNoteAnalysis++;
     void (analysis ?? this.noteAnalysis.analyze(source, syntax)).then((analysis) => {
@@ -1952,6 +1952,12 @@ export class Workspace {
   async createNote(path: string, markdown: string, updateLinks = this.linkSettings.updateLinks) {
     return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, { updateLinks }));
   }
+
+  readonly namedBlocks = $derived.by(() => this.notes.flatMap(({ path }) => {
+    const doc = this.documents.get(path);
+    const analysis = doc ? doc.draftSnapshotAnalysis : this.index.get(path);
+    return analysis?.blockIds?.map(id => ({ path, id })) ?? [];
+  }));
 
   applyNoteCreationRule(path: string, reopen: boolean, content: (destination: string) => Promise<string | undefined>) {
     return this.manageVaultChange(async (vault) => {

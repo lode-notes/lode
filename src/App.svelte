@@ -5621,7 +5621,15 @@
       return;
     }
     const from = link.from ?? panes[index].active;
-    const path = model.resolver.resolve(from, link);
+    let path = model.resolver.resolve(from, link);
+    if (link.wiki && link.target.startsWith('#^')) {
+      const id = linkFragment(link.target).slice(1);
+      const matches = model.namedBlocks.filter(block => block.id === id);
+      if (!matches.some(block => block.path === from)) {
+        if (matches.length > 1 || model.indexing || model.indexMisses) return openPalette('project-blocks', id);
+        if (matches.length === 1) path = matches[0].path;
+      }
+    }
     if (!path) {
       if (await openSyncedAttachment(from, link, index)) return;
       const missing = link.wiki && model.missingWikiNote(from, link.target);
@@ -9141,6 +9149,8 @@
       { id: 'search-notes', title: t("Search notes"), detail: t("Command palette"), icon: Search, run: () => openPalette('notes') },
       { id: 'search-project-headings', title: t("Search project headings"), detail: t("Command palette"), icon: ListTree,
         run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
+      { id: 'search-project-blocks', title: t('Search project blocks'), detail: t('Command palette'), icon: Link2,
+        run: () => openPalette('project-blocks'), keywords: 'named block id anchor jump reference' },
       { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
       { id: 'new-window', title: t('New window'), detail: t('Project'), icon: FolderOpen, run: openNewWorkspace,
@@ -9967,6 +9977,10 @@
     return {
       'new-tab': [...paletteFiles.values()].filter(({ file }) => file && !pane.tabs.some(({ path }) => path === file.path)),
       'open-tabs': tabEntries('tabs'),
+      'project-blocks': shownPaletteScope === 'project-blocks' ? model.namedBlocks.map(({ path, id }) => ({
+        id: JSON.stringify([path, '^' + id]), title: '^' + id, detail: path, icon: Link2, recency: fileRecency.get(path),
+        file: { path, location: { kind: 'block', id } }, run: () => {},
+      })) : [],
       'closed-tabs': tabEntries('closed'),
       'recent-files': recentPalettePaths.flatMap((path) => {
         const entry = paletteFiles.get(path);

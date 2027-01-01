@@ -5,7 +5,7 @@ import { newNotePath, portableFolder } from './paths';
 
 export const paletteScopes = [
   ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['project-headings', 'Project headings'], ['bookmarks', 'Bookmarks'],
-  ['open-tabs', 'Open tabs'], ['closed-tabs', 'Recently closed tabs'], ['recent-files', 'Recent files'], ['recent-edits', 'Recently edited'], ['folders', 'Folders'], ['attachments', 'Attachments'],
+  ['project-blocks', 'Project blocks'], ['open-tabs', 'Open tabs'], ['closed-tabs', 'Recently closed tabs'], ['recent-files', 'Recent files'], ['recent-edits', 'Recently edited'], ['folders', 'Folders'], ['attachments', 'Attachments'],
   ['tags', 'Tags'], ['linked-notes', 'Linked notes'], ['saved-searches', 'Saved searches'], ['projects', 'Projects'], ['all-projects', 'All projects'],
 ] as const;
 export type PaletteScope = (typeof paletteScopes)[number][0] | 'new-tab' | 'rename-tag' | 'note-results' | 'symbols';
