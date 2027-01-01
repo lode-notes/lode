@@ -811,6 +811,14 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-live-table { max-inline-size: 100%; padding-block: .4em; white-space: normal; }
 .live-editor .cm-live-table-quote { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; }
 .cm-live-table-scroll { overflow-x: auto; }
+.cm-live-table-scroll:has(.cm-live-table-handle) { padding-block-start: 13px; padding-inline-start: 13px; }
+.cm-live-table button.cm-live-table-handle {
+  position: absolute; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 4px;
+  background: var(--line); cursor: pointer; box-shadow: none;
+}
+.cm-live-table-row-handle { inset-inline-start: -12px; inset-block-start: 15%; width: 9px; height: 70%; }
+.cm-live-table-column-handle { inset-block-start: -12px; inset-inline-start: 15%; height: 9px; width: 70%; }
+.cm-live-table button.cm-live-table-handle:hover { background: var(--accent); }
 .live-editor .cm-live-table table { display: table; inline-size: 100%; max-inline-size: none; margin: 0; table-layout: fixed; }
 .cm-live-table table :is(th, td) { position: relative; inline-size: 8em; height: 2.65em; }
 .cm-live-table table:has([tabindex]) :is(th, td) { cursor: text; }

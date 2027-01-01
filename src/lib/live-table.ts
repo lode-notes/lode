@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { contextLink, tagPageGesture, textFieldContextActions } from './context-menu';
-import { clearTableCells, editTableCell, leaveTable, resizeTable, runTableCommand, tableAt } from './markdown-tables';
+import { clearTableCells, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt } from './markdown-tables';
 import type { Table, TableCellRange, TableCommand, TableResize } from './markdown-tables';
 import { t } from './i18n.svelte';
 import { dragTag } from './note-tags';
@@ -87,7 +87,7 @@ class LiveTable {
   private writing = false;
   private anchor?: CellPosition;
   private range?: TableCellRange;
-  private drag?: { start: CellPosition; events: AbortController };
+  private drag?: { start: CellPosition; events: AbortController; base?: Set<number> };
   private dragged = false;
 
   constructor(private readonly view: EditorView, private widget: LiveTableWidget) {
@@ -109,23 +109,22 @@ class LiveTable {
         if (!widget.readOnly) {
           element.tabIndex = row || column ? -1 : 0;
           const position = { row, column };
+          if (!column) this.addHandle(element, position, 'row');
+          if (!row) this.addHandle(element, position, 'column');
           element.addEventListener('pointerdown', (event) => {
             this.endDrag();
             this.dragged = false;
             if (event.pointerType !== 'mouse' || event.button !== 0 || event.altKey ||
                 !this.widget.rendering.canEdit() ||
                 (event.target as Element).closest('input, textarea, button, summary, a, .note-embed-content')) return;
-            if (event.ctrlKey || event.metaKey) {
-              event.preventDefault();
-              return;
-            }
+            const additive = event.ctrlKey || event.metaKey;
             const events = new AbortController();
-            this.drag = { start: position, events };
+            this.drag = { start: position, events, base: additive ? this.selectedIds() : undefined };
             const finish = () => this.endDrag();
             doc.addEventListener('pointerup', finish, { capture: true, signal: events.signal });
             doc.addEventListener('pointercancel', finish, { capture: true, signal: events.signal });
             // Keep native text selection within a cell until the pointer crosses into another.
-            if (event.shiftKey) event.preventDefault();
+            if (event.shiftKey || additive) event.preventDefault();
             else {
               this.clearSelection();
               const selection = doc.getSelection();
@@ -138,7 +137,7 @@ class LiveTable {
             if ((event.target as Element).closest('.note-embed-content')) return;
             this.dragged = true;
             doc.getSelection()?.removeAllRanges();
-            this.selectCells(start, position);
+            this.selectRange(start, position, this.bounds(start, position), this.drag?.base);
           });
           element.addEventListener('click', (event) => {
             const target = event.target as Element;
@@ -152,7 +151,10 @@ class LiveTable {
             if (link) event.preventDefault();
             if ((event.ctrlKey || event.metaKey) && !event.altKey && this.widget.rendering.canEdit()) {
               event.preventDefault();
-              this.toggleCell(position);
+              if (event.shiftKey) {
+                const anchor = this.anchor ?? this.active ?? position;
+                this.selectRange(anchor, position, this.bounds(anchor, position), this.selectedIds());
+              } else this.toggleCell(position);
               return;
             }
             if (event.shiftKey && this.widget.rendering.canEdit()) {
@@ -290,21 +292,65 @@ class LiveTable {
     }
   }
 
-  private toggleCell(position: CellPosition) {
+  private addHandle(element: HTMLElement, position: CellPosition, axis: 'row' | 'column') {
+    const handle = element.appendChild(this.button('', `cm-live-table-handle cm-live-table-${axis}-handle`));
+    handle.tabIndex = -1;
+    handle.setAttribute('aria-label', `${t('Select all')} ${axis === 'row' ? '↔' : '↕'} ${position[axis] + 1}`);
+    handle.setAttribute('aria-keyshortcuts', axis === 'row' ? 'Shift+Space' : 'Control+Space');
+    handle.addEventListener('mousedown', event => event.preventDefault());
+    handle.addEventListener('click', event => {
+      if (!this.widget.rendering.canEdit()) return;
+      this.selectAxis(position, axis, event.shiftKey, event.ctrlKey || event.metaKey);
+    });
+  }
+
+  private selectAxis(position: CellPosition, axis: 'row' | 'column', extend = false, add = false) {
+    const anchor = extend ? this.anchor ?? this.active ?? position : position;
+    const range = this.bounds(anchor, position);
+    if (axis === 'row') {
+      range.left = 0;
+      range.right = this.cells[0].length - 1;
+    } else {
+      range.top = 0;
+      range.bottom = this.cells.length - 1;
+    }
+    this.selectRange(anchor, position, range, add ? this.selectedIds() : undefined);
+  }
+
+  private selectedIds() {
     const width = this.cells[0].length;
-    const index = ({ row, column }: CellPosition) => row * width + column;
     const selected = new Set(this.range?.selected);
     if (this.range && !this.range.selected) {
       const { top, bottom, left, right } = this.range;
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) selected.add(row * width + column);
       }
-    } else if (this.active) selected.add(index(this.active));
-    const key = index(position);
+    } else if (this.active) selected.add(this.active.row * width + this.active.column);
+    return selected;
+  }
+
+  private selectRange(anchor: CellPosition, end: CellPosition, range: TableCellRange, base?: Set<number>) {
+    if (!base?.size) return this.selectCells(anchor, end, range);
+    const selected = new Set(base);
+    for (let row = range.top; row <= range.bottom; row++) {
+      for (let column = range.left; column <= range.right; column++) selected.add(row * this.cells[0].length + column);
+    }
+    this.selectIds(selected, anchor, end);
+  }
+
+  private toggleCell(position: CellPosition) {
+    const width = this.cells[0].length;
+    const selected = this.selectedIds();
+    const key = position.row * width + position.column;
     if (!selected.delete(key)) selected.add(key);
     if (!selected.size) return this.clearSelection();
     const endKey = selected.has(key) ? key : selected.values().next().value!;
     const end = { row: Math.floor(endKey / width), column: endKey % width };
+    this.selectIds(selected, end, end);
+  }
+
+  private selectIds(selected: Set<number>, anchor: CellPosition, end: CellPosition) {
+    const width = this.cells[0].length;
     const range = this.bounds(end, end);
     for (const id of selected) {
       const row = Math.floor(id / width);
@@ -314,7 +360,7 @@ class LiveTable {
       range.right = Math.max(range.right, id % width);
     }
     if (selected.size < (range.bottom - range.top + 1) * (range.right - range.left + 1)) range.selected = selected;
-    this.selectCells(end, end, range);
+    this.selectCells(anchor, end, range);
   }
 
   private selectCells(anchor: CellPosition, end: CellPosition, range = this.bounds(anchor, end)) {
@@ -328,18 +374,51 @@ class LiveTable {
     }));
   }
 
+  private fill(range: TableCellRange, value: string, direction?: 'down' | 'right') {
+    const { top, bottom, left, right, selected } = range;
+    const grid: string[][] = [];
+    if (!direction) grid.push([value]);
+    else {
+      const width = this.cells[0].length;
+      for (let row = top; row <= bottom; row++) {
+        const line: string[] = [];
+        grid.push(line);
+        for (let column = left; column <= right; column++) {
+          const down = direction === 'down';
+          const previous = row * width + column - (down ? width : 1);
+          // Restart at each gap so separate rectangles have independent sources.
+          const start = (down ? row === top : column === left) || (selected && !selected.has(previous));
+          line.push(start ? this.value(row, column) : down ? grid[row - top - 1][column - left] : line[column - left - 1]);
+        }
+      }
+    }
+    const change = fillTableCells(this.view.state, this.widget.table, range, grid);
+    this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+  }
+
   private cellKeydown(event: KeyboardEvent, position: CellPosition) {
     if (event.isComposing || !this.widget.rendering.canEdit()) return;
     const { row, column } = position;
     const lastRow = this.cells.length - 1;
     const lastColumn = this.cells[row].length - 1;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-      if (event.key.toLowerCase() !== 'a' || event.shiftKey) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (event.altKey || event.defaultPrevented) return;
+    if (mod && !event.shiftKey && key === 'a') {
       this.selectCells({ row: 0, column: 0 }, { row: lastRow, column: lastColumn });
-    } else if (event.altKey) return;
+    } else if (key === ' ' && mod !== event.shiftKey) {
+      this.selectAxis(position, mod ? 'column' : 'row');
+    } else if (mod && !event.shiftKey && this.range && ['d', 'r', 'enter'].includes(key)) {
+      this.fill(this.range, this.value(row, column), key === 'd' ? 'down' : key === 'r' ? 'right' : undefined);
+    } else if (mod && !event.key.startsWith('Arrow')) return;
+    else if (this.range && event.key.length === 1 && key !== ' ') {
+      this.edit(row, column);
+      this.active?.input.select();
+      return;
+    }
     else if (event.key === 'Enter' || event.key === 'F2') this.edit(row, column);
     else if (event.key === 'Escape' && this.range) this.clearSelection();
-    else if (event.key === 'Delete' && !event.shiftKey && this.range) {
+    else if ((event.key === 'Delete' || event.key === 'Backspace') && !event.shiftKey && this.range) {
       const change = clearTableCells(this.view.state, this.widget.table, this.range);
       this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.forward' });
     }
@@ -352,6 +431,15 @@ class LiveTable {
       if (!Object.hasOwn(moves, event.key)) return;
       const next = moves[event.key];
       const end = { row: Math.max(0, Math.min(lastRow, next.row)), column: Math.max(0, Math.min(lastColumn, next.column)) };
+      if (mod) {
+        const dr = next.row - row, dc = next.column - column;
+        const contiguous = !!this.value(row, column) && !!this.value(end.row, end.column);
+        while (this.cells[end.row + dr]?.[end.column + dc]) {
+          if (contiguous ? !this.value(end.row + dr, end.column + dc) : !!this.value(end.row, end.column)) break;
+          end.row += dr;
+          end.column += dc;
+        }
+      }
       this.selectCells(event.shiftKey ? this.anchor ?? position : end, end);
     }
     event.preventDefault();
@@ -388,6 +476,7 @@ class LiveTable {
     const cell = this.cells[row]?.[column];
     if (!cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
     if (this.active?.row === row && this.active.column === column) return true;
+    const bulk = this.range;
     this.active?.input.blur();
     this.clearSelection();
     this.closeOptions();
@@ -429,7 +518,13 @@ class LiveTable {
     }, { once: true });
     input.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
-      if (event.key === 'Escape') {
+      if (bulk && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && this.widget.rendering.canEdit()) {
+        event.preventDefault();
+        event.stopPropagation();
+        const position = { row, column };
+        this.selectCells(position, position, bulk);
+        this.fill(bulk, input.value);
+      } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         cell.element.focus();
