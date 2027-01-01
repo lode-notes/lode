@@ -43,7 +43,7 @@ const { indexFolderNotes, missingFolderNotePaths } = await server.ssrLoadModule(
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
-const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
+const { clipboardTextTable, pasteLink, selectionTable } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { clipboardTableGrid, preparePaste, readClipboard, transferClipboard, writeTableCells, formatTableCells } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfMarkdown, pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
 const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highlight.ts');
@@ -1129,6 +1129,34 @@ test('pasting a Markdown table pads short rows and rejects content outside the t
   const text = 'First | Second\r\n--- | ---\r\n| One |';
   assert.deepEqual(readClipboardGrid(text), [['First', 'Second'], ['One', '']]);
   assert.equal(readClipboardGrid(text + '\r\n# Heading | outside the table'), undefined);
+});
+
+test('table creation, outline conversion, splitting, copying and deletion preserve surrounding paragraphs', () => {
+  const empty = tableEditor('');
+  const created = tableAt(empty.update(insertTable(empty, 4, 5)).state);
+  assert.equal(created.rows.length, 5);
+  assert.equal(created.alignments.length, 4);
+  const source = '| Name | City |\n| :--- | ---: |\n| Ada | Rome |\n| Ben | Lima |';
+  const doc = `Before\n\n${source}\n\nAfter`;
+  const state = tableEditor(doc, doc.indexOf('Ben'));
+  const apply = command => state.update(runTableCommand(state, command)).state.doc.toString();
+  assert.equal(runTableCommand(state, 'copy'), source);
+  assert.equal(apply('delete'), 'Before\n\nAfter');
+  assert.equal(apply('split'), doc.replace('| Ben', '\n| Name | City |\n| :--- | ---: |\n| Ben'));
+  assert.equal(apply('outline'), 'Before\n\n- Ada\n  - City: Rome\n- Ben\n  - City: Lima\n\nAfter');
+});
+
+test('table conversion handles labeled children, CSV quoting, TSV blanks and embedded line breaks', () => {
+  const convert = text => readClipboardGrid(selectionTable(text, 'Item', 'Detail').markdown);
+  assert.deepEqual(convert('1. Ada\n   - City: Rome\n2. Ben\n   - Age: 34'),
+    [['Item', 'City', 'Age'], ['Ada', 'Rome', ''], ['Ben', '', '34']]);
+  assert.deepEqual(convert('A;B\n1;2'), [['A', 'B'], ['1', '2']]);
+  for (const text of ['A, B\r\n"x,y","one\ntwo"', 'A\tB\nx,y\t"one\ntwo"']) {
+    assert.deepEqual(clipboardTableGrid({ text, html: '' }), [['A', 'B'], ['x,y', 'one<br>two']]);
+  }
+  assert.deepEqual(convert('A\tB\n1\t'), [['A', 'B'], ['1', '']]);
+  assert.deepEqual(clipboardTableGrid({ text: 'a,b,c', html: '' }), [['a', 'b', 'c']]);
+  assert.equal(clipboardTableGrid({ text: 'Hello, world', html: '' }), undefined);
 });
 
 test('Insert table leaves YAML frontmatter intact', () => {

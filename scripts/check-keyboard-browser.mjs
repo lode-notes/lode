@@ -1189,6 +1189,7 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     const intro = lines.getByText('Table notes', { exact: true });
     await intro.click();
     await command('Insert table');
+    await page.getByRole('dialog', { name: 'Insert table' }).getByRole('button', { name: '3 columns × 3 rows' }).click();
 
     const table = editor.getByRole('table');
     const cellInput = (name) => editor.getByRole('textbox', { name, exact: true });

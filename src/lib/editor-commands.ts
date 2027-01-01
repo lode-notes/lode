@@ -258,11 +258,11 @@ export function changeHeadingStyle(state: EditorState, style: number, relative =
   }
 }
 
-export function insertCommandTable(state: EditorState, columns: number, slash?: SlashQuery): TransactionSpec | undefined {
-  if (!slash) return insertTable(state, columns);
+export function insertCommandTable(state: EditorState, columns: number, slash?: SlashQuery, height = 3): TransactionSpec | undefined {
+  if (!slash) return insertTable(state, columns, height);
   if (!matchesSlashQuery(state, slash)) return;
   const removed = state.update({ changes: { from: slash.from, to: slash.to }, selection: { anchor: slash.from } });
-  const change = insertTable(removed.state, columns);
+  const change = insertTable(removed.state, columns, height);
   if (!change) return;
   const inserted = removed.state.update(change);
   return { changes: removed.changes.compose(inserted.changes), selection: inserted.newSelection, scrollIntoView: true };

@@ -220,7 +220,10 @@ export function clipboardTableGrid({ html, text, cells }: ClipboardContent, expl
   }
   const markdown = readClipboardGrid(text);
   if (markdown) return markdown;
-  const delimited = clipboardTextTable(text, explicit || text.includes('\t'));
+  // A compact CSV row is common when copying a single spreadsheet record.
+  // Keep ordinary single-line prose such as "Hello, world" in one cell.
+  const csv = text.includes(',') && (/[\r\n"]/.test(text) || !/,\s/.test(text));
+  const delimited = clipboardTextTable(text, explicit || text.includes('\t') || csv);
   return delimited ? readClipboardGrid(delimited) : undefined;
 }
 

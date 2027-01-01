@@ -66,7 +66,7 @@
   import type { PaletteEntry } from '../lib/commands';
   import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
   import type { ClipboardChoice, ClipboardContent, ClipboardFormats, PasteMode } from '../lib/paste';
-  import { escapeCellText } from '../lib/paste-text';
+  import { escapeCellText, selectionTable } from '../lib/paste-text';
   import { preferredPasteFormat } from '../lib/paste-formats';
   import { pasteOptionsMenu } from '../lib/paste-options';
   import type { PasteOptions } from '../lib/paste-options';
@@ -232,6 +232,9 @@
     }
   });
   let tablePasteDialog: HTMLDialogElement;
+  let sizeDialog: HTMLDialogElement;
+  let sizeSlash: SlashQuery | undefined;
+  let size = $state({ columns: 3, rows: 3 });
   let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste>; effects: TransactionSpec['effects'] }>();
   let tablePasteLimit = $state(40);
   let pdfJob: AbortController | undefined;
@@ -963,16 +966,43 @@
 
   function tableEntries(state: EditorState): EditorPaletteEntry[] {
     if (readonly || fileChangePending) return [];
-    return tableCommands(state).map(({ id, label }) => ({
+    const commands = tableCommands(state);
+    const entries: EditorPaletteEntry[] = commands.map(({ id, label }) => ({
       id: `table-${id}`, title: label, detail: 'Markdown table', icon: Table2, run: (slash) => editTable(id, slash),
     }));
+    const { from, to: selectionEnd } = state.selection.main;
+    const to = selectionEnd > from && state.doc.lineAt(selectionEnd).from === selectionEnd ? selectionEnd - 1 : selectionEnd;
+    if (from !== to && commands.some(({ id }) => id === 'insert')) {
+      const conversion = selectionTable(state.sliceDoc(from, to), t('Item'), t('Detail'));
+      if (conversion) entries.push({
+        id: 'table-convert', icon: Table2, detail: 'Markdown table',
+        title: conversion.list ? t('Convert list to table') : t('Convert delimited text to table'),
+        run: () => {
+          const view = editor;
+          if (!view || readonly || fileChangePending || view.state.doc !== state.doc) return;
+          const before = state.doc.lineAt(from).from < from ? '\n\n' : '';
+          const after = state.doc.lineAt(to).to > to ? '\n\n' : '';
+          view.focus();
+          view.dispatch({ changes: { from, to, insert: before + conversion.markdown + after },
+            selection: { anchor: from + before.length + 2 }, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+        },
+      });
+    }
+    return entries;
   }
 
-  function editTable(command: TableCommand, slash?: SlashQuery, columns = defaultTableColumns) {
+  function editTable(command: TableCommand, slash?: SlashQuery, columns?: number, height = 3) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.compositionStarted) return;
     if (command === 'paste') return paste(view, 'table');
-    const change = command === 'insert' ? insertCommandTable(view.state, columns, slash) : runTableCommand(view.state, command);
+    if (command === 'insert' && !columns) {
+      sizeSlash = slash;
+      size = { columns: defaultTableColumns, rows: 3 };
+      sizeDialog.showModal();
+      sizeDialog.querySelectorAll('button')[18]?.focus();
+      return;
+    }
+    const change = command === 'insert' ? insertCommandTable(view.state, columns ?? defaultTableColumns, slash, height) : runTableCommand(view.state, command);
     if (change === undefined) return;
     view.focus();
     if (typeof change === 'string') return oncopy(change);
@@ -1727,6 +1757,8 @@
       { label: t("Inline code"), shortcut: shortcutLabel(keyboard, 'insert-inline-code'), disabled: readonly || selection.trim().includes('\n'), run: () => formatSelection(view, '`', 'code') },
       { label: t("Find in note"), shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
     ]);
+    const conversion = selection && tableEntries(view.state).find(entry => entry.id === 'table-convert');
+    if (conversion) groups.push([{ label: conversion.title, run: () => conversion.run() }]);
     const subtree = listSubtreeActions.map(([action, label]) => ({ label: commandLabel(label),
       disabled: !listSubtreeEdit(view.state, language.language.parser, action),
       run: () => editListSubtree(view, action),
@@ -2067,6 +2099,23 @@
   </div>
 {/if}
 {#if imagePaste}<ImagePasteDialog {...imagePaste} />{/if}
+<dialog bind:this={sizeDialog} aria-label={t('Insert table')} oncancel={() => editor?.focus()}>
+  <strong>{t('Insert table')}</strong>
+  <p aria-live="polite">{t('{columns} columns × {rows} rows, including header', size)}</p>
+  <div class="size-grid">
+    {#each Array(64) as _, i}
+      {@const columns = i % 8 + 1}
+      {@const rows = Math.floor(i / 8) + 1}
+      <button type="button" class:chosen={columns <= size.columns && rows <= size.rows}
+        aria-label={t('{columns} columns × {rows} rows', { columns, rows })}
+        onpointerenter={() => size = { columns, rows }}
+        onfocus={() => size = { columns, rows }}
+        onclick={() => { sizeDialog.close(); editTable('insert', sizeSlash, columns, rows); }}></button>
+    {/each}
+  </div>
+  <button type="button" onclick={() => { sizeDialog.close(); editor?.focus(); }}>{t('Cancel')}</button>
+</dialog>
+
 <dialog class="table-paste-dialog" bind:this={tablePasteDialog} aria-label={t("Paste into table")} onclose={closeTablePaste}>
   {#if tablePaste}
     {@const { cells, overwritten, addedRows, addedColumns } = tablePaste.plan}
@@ -2196,6 +2245,9 @@
 {#if vimMode}<output class="vim-mode" aria-label={t("Vim editing mode")}>{vimMode}</output>{/if}
 
 <style>
+  .size-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-block: 12px; width: min(72vw, 280px); }
+  .size-grid button { aspect-ratio: 1; padding: 0; border: 1px solid currentColor; border-radius: 3px; }
+  .size-grid button.chosen { background: var(--accent); }
   .format-style-dialog { width: min(390px, calc(100vw - 36px)); }
   .equation-dialog { width: min(540px, calc(100vw - 36px)); }
   .equation-dialog textarea { display: block; width: 100%; resize: vertical; font-family: var(--mono); }

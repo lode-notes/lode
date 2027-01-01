@@ -189,6 +189,10 @@ export function commandLabel(source: string): string {
     case "Templates": return t("Templates");
     case "Title case selection": return t("Title case selection");
     case "Transpose table": return t("Transpose table");
+    case "Copy entire table": return t("Copy entire table");
+    case "Delete entire table": return t("Delete entire table");
+    case "Convert table to list": return t("Convert table to list");
+    case "Split table at row": return t("Split table at row");
     case "Uppercase selection": return t("Uppercase selection");
     case "Wiki link": return t("Wiki link");
     case "Wiki link with alias": return t("Wiki link with alias");

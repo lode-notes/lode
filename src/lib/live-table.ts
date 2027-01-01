@@ -1084,7 +1084,13 @@ class LiveTable {
       label, disabled, run: () => {
         if (!valid()) return;
         const change = runTableCommand(view.state, command, { ...this.widget.table, row, column }, columns);
-        if (!change || typeof change === 'string') return;
+        if (typeof change === 'string') return navigator.clipboard.writeText(change);
+        if (!change) return;
+        if (command === 'delete' || command === 'outline' || command === 'split') {
+          view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+          view.focus();
+          return;
+        }
         this.commit(change);
         focusLiveTableCell(view);
       },
@@ -1179,6 +1185,9 @@ class LiveTable {
       { label: t('Table options'), actions: [
         { label: t('Find and replace in table'), run: () => valid() && this.showFind() },
         action(t('Format table'), 'format'), action(t('Transpose table'), 'transpose'),
+        action(t('Copy entire table'), 'copy'), action(t('Convert table to list'), 'outline'),
+        action(t('Split table at row'), 'split', row <= 1 || !!this.widget.table.formulas.length),
+        action(t('Delete entire table'), 'delete'),
         bulk(t('Remove empty rows'), 'row', 'clean'), bulk(t('Remove empty columns'), 'column', 'clean'),
         { label: t('Table options…'), run: () => { if (valid()) this.showOptions(); } },
       ] },

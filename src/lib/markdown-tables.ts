@@ -247,7 +247,7 @@ function inFrontmatter(state: EditorState, position: number) {
   return /^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && position < (frontmatter(state.doc.toString())?.end ?? 0);
 }
 
-export function insertTable(state: EditorState, columns = defaultTableColumns): TransactionSpec | undefined {
+export function insertTable(state: EditorState, columns = defaultTableColumns, height = 3): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const line = state.doc.lineAt(state.selection.main.to);
   if (inFrontmatter(state, line.from)) return;
@@ -259,7 +259,7 @@ export function insertTable(state: EditorState, columns = defaultTableColumns): 
   const from = blank ? line.from : line.to;
   const before = blank ? (line.number > 1 && state.doc.line(line.number - 1).text.trim() ? '\n' : '') : '\n\n';
   const after = line.number === state.doc.lines ? '\n\n' : state.doc.line(line.number + 1).text.trim() ? '\n' : '';
-  const rendered = renderTable([emptyRow(columns), emptyRow(columns), emptyRow(columns)], Array<Alignment>(columns).fill(''));
+  const rendered = renderTable(Array.from({ length: height }, () => emptyRow(columns)), Array<Alignment>(columns).fill(''));
   return {
     changes: { from, to: line.to, insert: before + rendered.text + after },
     selection: { anchor: from + before.length + rendered.position(0, 0) },
@@ -594,6 +594,10 @@ export const tableCommandLabels = {
   'sort-ascending': 'Sort by column (ascending)',
   'sort-descending': 'Sort by column (descending)',
   transpose: 'Transpose table',
+  copy: 'Copy entire table',
+  delete: 'Delete entire table',
+  outline: 'Convert table to list',
+  split: 'Split table at row',
   csv: 'Copy table as CSV',
   'column-sum': 'Fill cell with sum from above',
   'column-average': 'Fill cell with average from above',
@@ -629,7 +633,8 @@ function commandsForTable(table: Table): TableCommand[] {
       commands.push('column-sum', 'column-average');
     }
   }
-  commands.push('transpose', 'csv');
+  commands.push('transpose', 'csv', 'copy', 'delete', 'outline');
+  if (row > 1 && !table.formulas.length) commands.push('split');
   if (table.formulas.length) commands.push('calculate-formulas');
   commands.push('next-cell', 'next-row', 'leave-table');
   if (row !== 0 || column > 0) commands.push('previous-cell');
@@ -690,6 +695,40 @@ export function runTableCommand(state: EditorState, command: TableCommand, targe
   if (command === 'next-row') return navigateTable(state, 'row');
   if (command === 'leave-table') return leaveTable(state);
   let rows = tableValues(table);
+  const { from, end, continuation, headerPrefix } = table;
+  if (command === 'copy') return state.sliceDoc(from, end);
+  if (command === 'delete') {
+    let start = from;
+    let to = end;
+    if (to < state.doc.length) {
+      to++;
+      const next = state.doc.lineAt(to);
+      if (!next.text.trim() && (!from || !state.doc.lineAt(from - 1).text.trim())) {
+        to = Math.min(next.to + 1, state.doc.length);
+      }
+    } else if (start) {
+      start--;
+      const previous = state.doc.lineAt(start);
+      if (!previous.text.trim()) start = Math.max(0, previous.from - 1);
+    }
+    return { changes: { from: start, to, insert: '' }, selection: { anchor: start }, scrollIntoView: true };
+  }
+  if (command === 'split') {
+    const line = state.doc.lineAt(table.rows[table.row].from);
+    const header = state.sliceDoc(table.rows[0].from, state.doc.lineAt(table.rows[1].from).from);
+    const insert = continuation.trimEnd() + '\n' + continuation + header;
+    return { changes: { from: line.from, insert },
+      selection: { anchor: table.rows[table.row].from + insert.length }, scrollIntoView: true };
+  }
+  if (command === 'outline') {
+    const [labels, ...body] = rows;
+    const lines = (body.length ? body : [labels]).flatMap(([title, ...values]) => [
+      `- ${title}`,
+      ...values.map((value, i) => `  - ${body.length && labels[i + 1] ? labels[i + 1] + ': ' : ''}${value}`),
+    ]);
+    const insert = headerPrefix + lines.join('\n' + continuation);
+    return { changes: { from, to: end, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true };
+  }
   if (command === 'csv') return csv(rows);
   const oldRows = [...rows];
   let alignments = [...table.alignments];

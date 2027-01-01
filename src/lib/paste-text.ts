@@ -88,6 +88,35 @@ function tableWidth(rows: string[][] | undefined) {
   return rows?.every((row) => row.length === width) ? width : 0;
 }
 
+export function selectionTable(text: string, itemLabel: string, detailLabel: string) {
+  const lines = text.trimEnd().split('\n').filter(line => line.trim());
+  const items = lines.map(line => /^(\s*)(?:[-+*]|\d+[.)])\s+(.+)$/.exec(line));
+  if (items.length && items.every(item => item !== null)) {
+    const rows: string[][] = [];
+    const headers = [itemLabel];
+    const indent = items[0][1].length;
+    for (const [, prefix, content] of items) {
+      if (prefix.length <= indent) rows.push([escapeTablePipes(content)]);
+      else {
+        const field = /^([^:]+):(?:\s+|$)(.*)$/.exec(content);
+        const key = escapeTablePipes(field?.[1] ?? detailLabel);
+        const row = rows.at(-1)!;
+        let column = headers.findIndex((label, i) => i > 0 && label === key && row[i] === undefined);
+        if (column < 0) column = headers.push(key) - 1;
+        row[column] = escapeTablePipes(field?.[2] ?? content);
+      }
+    }
+    return { list: true, markdown: markdownTableFromCells([headers, ...rows.map(row => headers.map((_, i) => row[i] ?? ''))]) };
+  }
+  for (const delimiter of ['\t', ',', ';', '|']) {
+    if (!text.includes(delimiter)) continue;
+    const rows = delimitedRows(text.replace(/^\uFEFF/, '').replace(/\n+$/, ''), delimiter);
+    if (rows && tableWidth(rows) > 1) {
+      return { list: false, markdown: markdownTableFromCells(rows.map(row => row.map(delimitedTableCell))) };
+    }
+  }
+}
+
 export function clipboardTextTable(input: string, explicit = false) {
   const hasTabs = input.includes('\t');
   const text = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
