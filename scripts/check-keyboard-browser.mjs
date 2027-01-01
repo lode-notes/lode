@@ -1143,8 +1143,11 @@ test('Touch table selection, RTL handles and keyboard viewport navigation', { ti
     await cells.nth(1).locator('textarea:focus').waitFor();
     assert.ok((await bar.boundingBox()).y < 340);
     await bar.getByText('Done').tap();
+    await page.setViewportSize({ width: 390, height: 800 });
     await bar.getByText('Toggle fullscreen').tap();
     assert.equal(await root.evaluate(el => el.matches(':popover-open')), false);
+    await cells.first().scrollIntoViewIfNeeded();
+    await cells.first().tap({ trial: true });
     await send('touchStart', cells.first());
     await root.locator('.cm-table-grip.start').waitFor();
     await send('touchEnd');
