@@ -1103,10 +1103,24 @@
     return loadProjectIcons(vaultKey);
   });
 
+  const tagIcons = $derived(new Map([...projectIcons].flatMap(([key, icon]) =>
+    key.startsWith('tag:') ? [[key.slice(4), icon] as const] : [])));
+  const taggedNoteIcons = $derived.by(() => {
+    const icons = new Map<string, IconAssignment>();
+    // A narrower branch overrides its parent, with stable ordering for unrelated tags.
+    const keys = [...tagIcons.keys()].sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b));
+    for (const key of keys) {
+      for (const path of model.tagBranches.get(key)?.paths ?? []) {
+        if (!icons.has(path)) icons.set(path, tagIcons.get(key)!);
+      }
+    }
+    return icons;
+  });
+
   function projectIconFor(path: string, kind?: VaultEntry['kind']) {
     if (path.startsWith(pluginTabPrefix)) return;
     const property = (kind === undefined ? isMarkdown(path) : kind === 'note') && !projectIcons.has(path)
-      ? frontmatterIcon(model.noteSourceSnapshot(path)) : undefined;
+      ? frontmatterIcon(model.noteSourceSnapshot(path)) ?? taggedNoteIcons.get(path) : undefined;
     return resolveProjectIcon(projectIcons, path, property);
   }
 
@@ -1767,6 +1781,7 @@
     return note?.path === activeItem ? folderNotes?.get(parentPath(folder)) : note;
   });
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
+  const hasHiddenNotes = $derived(treePreferences.hidden.some(isMarkdown));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
   const previewFolder = $derived(previewOpen && visibleTree.some(({ path, kind }) => kind === 'folder' && path === folderPreview?.path)
     ? folderPreview!.path : '');
@@ -4345,6 +4360,7 @@
       }
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? t("Unhide folder") : t("Hide folder"), run: () => toggleHiddenFolder(path) });
+    if (kind === 'note') management.push({ label: hiddenFolders.has(path) ? t('Unhide note') : t('Hide note'), run: () => toggleHiddenFolder(path, true) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), [...primary, ...terminal],
       treeLocationActions(entry),
       [...(folder ? [folderSortMenu(path)] : []), ...treeReorderActions(path)],
@@ -5029,12 +5045,12 @@
     }
   }
 
-  function toggleHiddenFolder(path: string) {
+  function toggleHiddenFolder(path: string, note = false) {
     const wasHidden = hiddenFolders.has(path);
     const hidden = wasHidden ? treePreferences.hidden.filter((folder) => folder !== path) : [...treePreferences.hidden, path];
     setTreePreferences({ ...treePreferences, hidden });
     if (!showHiddenFolders) pruneSelection(visibleTree);
-    notify(wasHidden ? 'Folder shown' : 'Folder hidden');
+    notify(note ? (wasHidden ? t('Note shown') : t('Note hidden')) : (wasHidden ? t('Folder shown') : t('Folder hidden')));
   }
 
   function toggleShowHidden() {
@@ -8746,6 +8762,7 @@
       ...(tag?.pages.length === 1 || model.vault && !tag?.pages.length
         ? [{ label: t('Edit tag schema'), disabled: model.busy || model.indexing, run: () => editTagSchema(name) }] : []),
       ...(model.vault ? [{ label: t('Rename tag…'), run: () => openTagRename(name) }] : []),
+      { label: t('Customize icon for tagged notes'), run: () => openProjectIcon('tag:' + tagKey(name)) },
       { label: t('Copy tag'), run: () => copy(`#${name}`) },
     ]];
   }
@@ -8825,7 +8842,14 @@
         return;
       }
       const { updated, skippedHeaders } = result;
-      updateTagColors(moveTagColors(browserTagColors, moves.map(({ from, to }) => ({ from, to: tagName(to)! }))));
+      const renamed = moves.map(({ from, to }) => ({ from, to: tagName(to)! }));
+      updateTagColors(moveTagColors(browserTagColors, renamed));
+      if (tagIcons.size) {
+        const next = new Map(projectIcons);
+        for (const key of tagIcons.keys()) next.delete('tag:' + key);
+        for (const [key, icon] of moveTagColors(tagIcons, renamed)) next.set('tag:' + key, icon);
+        try { changeProjectIcons(next); } catch (error) { uiError = message(error); }
+      }
       closeModal();
       if (!moving) showTag(newTitle);
       notify(moving ? t('Moved tags in {count} notes.', { count: updated }) : updated === 1
@@ -10676,7 +10700,8 @@
                 }}><ListChecks size={16} /></button>
             {/if}
             {#if hiddenFolders.size}
-              <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? t('Hide hidden folders') : t('Show hidden folders')} aria-label={t("Show hidden folders")}
+              {@const showLabel = hasHiddenNotes ? t('Show hidden items') : t('Show hidden folders')}
+              <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? (hasHiddenNotes ? t('Hide hidden items') : t('Hide hidden folders')) : showLabel} aria-label={showLabel}
                 aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={16} /></button>
             {/if}
           {/if}
@@ -11625,7 +11650,7 @@
     <PluginSuggestionPicker options={pluginSuggestion.options} onchoose={choosePluginSuggestion} />
   {:else if currentModal === 'project-icon' && projectIconTarget}
     {#key projectIconTarget}
-      <ProjectIconPicker path={projectIconTarget.path} folder={projectIconTarget.folder}
+      <ProjectIconPicker path={projectIconTarget.path.replace(/^tag:/, '#')} folder={projectIconTarget.folder}
         initial={projectIcons.get(projectIconTarget.path)} onsave={assignProjectIcon} />
     {/key}
   {:else if currentModal === 'name-command' && commandNameDraft}

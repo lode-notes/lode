@@ -51,10 +51,10 @@ export function tagMover(moves: readonly TagMove[]) {
   };
 }
 
-export function moveTagColors(colors: ReadonlyMap<string, TagColor>, moves: readonly TagMove[]) {
+export function moveTagColors<T>(colors: ReadonlyMap<string, T>, moves: readonly TagMove[]) {
   const move = tagMover(moves);
   const next = new Map(colors);
-  const relocated = new Map<string, TagColor>();
+  const relocated = new Map<string, T>();
   for (const [key, color] of colors) {
     const name = move(key);
     if (name === undefined) continue;

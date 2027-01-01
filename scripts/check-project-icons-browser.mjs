@@ -18,7 +18,8 @@ test('project icons inherit, appear on note surfaces, and remember local overrid
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '---\nicon: "🧭"\n---\n\nA note.');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '---\nicon: "🧭"\ntags: [research]\n---\n\nA note.');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', 'A reference. #research/sources');
     });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     async function chooseCommand(name) {
@@ -43,6 +44,20 @@ test('project icons inherit, appear on note surfaces, and remember local overrid
 
     if (!await paste.isVisible()) await writing.click();
     assert.equal(await paste.locator('.project-icon').textContent(), '📚');
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await page.locator('#panel-tags .tag-branch-label[aria-label^="#research,"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Customize icon for tagged notes' }).click();
+    await dialog.getByLabel('Icon name or emoji').fill('🔬');
+    await dialog.getByRole('button', { name: 'Save icon' }).click();
+    await page.getByRole('tab', { name: 'Files', exact: true }).click();
+    assert.equal(await paste.locator('.project-icon').textContent(), '🔬');
+    await paste.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Hide note', exact: true }).click();
+    await paste.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Search', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Search project', exact: true }).fill('file:"Paste to Markdown.md"');
+    await page.getByRole('list', { name: 'Search results' }).getByRole('button', { name: 'Paste to Markdown.md Writing' }).waitFor();
+    await page.getByRole('tab', { name: 'Files', exact: true }).click();
     assert.equal(await wiki.locator('.project-icon').textContent(), '🧭');
     await wiki.click();
     const tab = page.getByRole('tab', { name: 'Wiki links', exact: true });
@@ -63,6 +78,11 @@ test('project icons inherit, appear on note surfaces, and remember local overrid
     await page.reload();
     if (!await wiki.isVisible()) await writing.click();
     await wiki.locator('.project-icon svg').waitFor();
+    assert.equal(await paste.count(), 0);
+    await page.getByRole('button', { name: 'Show hidden items' }).click();
+    assert.equal(await paste.locator('.project-icon').textContent(), '🔬');
+    await paste.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Unhide note', exact: true }).click();
     await openIcon(wiki);
     await dialog.getByRole('button', { name: 'Remove assignment' }).click();
     assert.equal(await wiki.locator('.project-icon').textContent(), '🧭');

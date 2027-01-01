@@ -1,5 +1,6 @@
 import { noteProperties } from './frontmatter';
 import { parentPath, safeRelative } from './paths';
+import { tagName } from './note-tags';
 
 export interface ProjectIcon { glyph: string; color?: string }
 export interface IconAssignment extends ProjectIcon { descendants?: boolean }
@@ -47,7 +48,7 @@ export function loadProjectIcons(root: string | null) {
     const entries: unknown = JSON.parse(localStorage.getItem(projectIconKey(root)) ?? 'null');
     if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return icons;
     for (const [path, value] of Object.entries(entries)) {
-      if (!safeRelative(path) || !value || typeof value.glyph !== 'string') continue;
+      if (!(path.startsWith('tag:') ? tagName(path.slice(4)) : safeRelative(path)) || !value || typeof value.glyph !== 'string') continue;
       const glyph = iconGlyph(value.glyph);
       if (glyph) icons.set(path, { glyph, color: iconColor(value.color), descendants: value.descendants === true });
     }

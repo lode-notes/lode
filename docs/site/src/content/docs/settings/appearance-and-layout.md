@@ -21,7 +21,13 @@ Turn on **Show line numbers** in **Typography → Editor**. Line numbers are off
 
 Right-click a file, folder, or open tab and choose **Customize icon**. Choose an outline icon or enter one emoji. Outline icons accept a custom color. A folder icon can also be the default for items inside it.
 
-Icons appear in the file explorer, tabs, and note titles. Assignments made through the picker are stored in the local Lode profile for that project. To carry an icon with a Markdown note, add the `icon` property with an emoji or an icon name such as `book`, `star`, or `target`. Add `icon-color` with a quoted hex color for an outline icon. Direct assignments take precedence over the note property, followed by the nearest folder default.
+In **Tags**, right-click a tag and choose **Customize icon for tagged notes**. The icon applies to notes with that tag or a nested tag. For example, `#research` includes `#research/sources`. To clear the rule, open the same picker and choose **Remove assignment**.
+
+Icons appear in the file explorer, tabs, and note titles. Assignments made through the picker are stored in the local Lode profile for that project. To carry an icon with a Markdown note, add the `icon` property with an emoji or an icon name such as `book`, `star`, or `target`. Add `icon-color` with a quoted hex color for an outline icon. Lode uses the first available icon: direct assignment, note property, tag rule, then nearest folder default. Deeper tags win, with alphabetical order breaking ties.
+
+## Hide a note in Files
+
+Right-click a note in **Files** and choose **Hide note**. You can still find it in Project Search, open it from the command palette, or follow links to it. Choose **Show hidden items** in Files to see it again, then right-click and choose **Unhide note** to restore it permanently.
 
 ## Add CSS snippets
 

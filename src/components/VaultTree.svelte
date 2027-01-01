@@ -378,6 +378,7 @@
           {@render selectionCheckbox(entry.path, selected)}
           {#if icon}<ProjectIcon {icon} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
+          {#if hiddenFolders.has(entry.path)}<EyeOff size={13} aria-label={t('Hidden note')} />{/if}
           {@render rowBadges(entry.path, entry.availableOffline)}
         </label>
       {:else}
@@ -392,6 +393,7 @@
           onclick={(event) => clickRow(event, entry.path, () => onselect(entry))} oncontextmenu={menu}>
           {#if icon}<ProjectIcon {icon} />{:else if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
+          {#if hiddenFolders.has(entry.path)}<EyeOff size={13} aria-label={t('Hidden note')} />{/if}
           {@render rowBadges(entry.path, entry.availableOffline)}
         </button>
         {/snippet}
