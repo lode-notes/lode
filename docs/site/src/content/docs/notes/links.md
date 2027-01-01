@@ -78,4 +78,6 @@ In **Relations**, select **Show relationship graph** to put parents above the ac
 
 Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → Project files → Links** to control these edits.
 
+To take a note’s attachments with it in a local project, choose **Move note**, select a destination, and check **Move attachments used only by this note and update links**. Review the paths before choosing **Move**. Lode puts those files beside the note and updates links for this move, even if automatic updates are off. Files referenced by other notes or canvases stay in place. If a name conflicts, choose another folder or uncheck the option.
+
 Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)

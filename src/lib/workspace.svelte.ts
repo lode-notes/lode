@@ -3217,10 +3217,51 @@ export class Workspace {
     this.startIndex(vault, 0);
   }
 
+  async exclusiveAttachments(owner: string, vault: DesktopVault, saved?: ProjectText[], signal?: AbortSignal) {
+    const { entries, skippedFolders } = await vault.list(signal, { includeIgnored: true });
+    if (skippedFolders) throw new Error(t('Some folders could not be read. Restore access to them so Lode can update links across the project.'));
+    const texts = new Map(saved?.map(({ path, previous }) => [path, previous]));
+    const files = entries.filter(entry => entry.kind !== 'folder' && !vault.projectIgnore?.(entry.path, entry.kind));
+    const visible = new Set(files.filter(entry => entry.kind === 'attachment').map(entry => entry.path));
+    const resolver = new LinkResolver(files.map(entry => entry.path));
+    const candidates = new Set<string>();
+    const references = (source: string) => withMarkdownSyntax(this.pluginMarkdownSyntax, () => noteAttachmentReferences(source).links);
+    const linksFor = async (path: string) => {
+      const source = texts.get(path) ?? this.documents.get(path)?.draft ?? await vault.readNote(path);
+      return source.includes('[') || source.includes('cover') ? references(source) : [];
+    };
+    for (const link of await linksFor(owner)) {
+      const path = resolver.resolve(owner, link);
+      if (path && visible.has(path) && !isCanvas(path) && !isBase(path)) candidates.add(path);
+    }
+    for (const { path, kind } of entries) {
+      signal?.throwIfAborted();
+      if (!candidates.size) break;
+      if (path === owner || kind === 'folder') continue;
+      if (kind !== 'note' && !isCanvas(path)) continue;
+      const links = [];
+      if (kind === 'note') links.push(...await linksFor(path));
+      else {
+        const raw = await vault.readAttachmentWithin(path, canvasByteLimit, signal);
+        const canvas = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+        for (const node of canvas.nodes ?? []) {
+          candidates.delete(node.file);
+          candidates.delete(node.background);
+          if (typeof node.text === 'string') links.push(...references(node.text));
+        }
+      }
+      for (const link of links) {
+        const target = resolver.resolve(path, link);
+        if (target) candidates.delete(target);
+      }
+    }
+    return candidates;
+  }
+
   async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
     plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean; expectedSource?: string },
-    onRelocated?: (paths: ReadonlyMap<string, string>) => void, backgroundPreparation = false) {
-    const updateLinks = Boolean(plugin) || this.linkSettings.updateLinks;
+    onRelocated?: (paths: ReadonlyMap<string, string>) => void, backgroundPreparation = false, attachmentOwner?: string) {
+    const updateLinks = Boolean(plugin || attachmentOwner) || this.linkSettings.updateLinks;
     if (!this.vault) {
       if (this.busy) throw new Error('Wait for the current project operation to finish.');
       this.busy = this.managingFiles = true;
@@ -3279,6 +3320,12 @@ export class Workspace {
       const notes = entries.filter(({ kind }) => kind === 'note');
       const directNotes = new Set(moves.filter(({ kind }) => kind === 'note').map(({ from }) => from));
       const noteTexts = await this.readLinkNotes(vault, updateLinks ? notes : notes.filter(({ path }) => paths.has(path)));
+      if (attachmentOwner) {
+        const exclusive = await this.exclusiveAttachments(attachmentOwner, vault, noteTexts);
+        if (moves.some(move => move.from !== attachmentOwner && !exclusive.has(move.from))) {
+          throw new Error(t('Attachment links changed. Reopen the move dialog to review the files.'));
+        }
+      }
       const planLinks = () => this.noteAnalysis.relocate(files, noteTexts, paths, this.pluginMarkdownSyntax);
       let rewritten = backgroundPreparation && updateLinks ? await planLinks() : undefined;
       if (backgroundPreparation) {

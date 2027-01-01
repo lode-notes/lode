@@ -418,6 +418,43 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
   }
 }
 
+test('moving a note takes only exclusive attachments and rechecks sharing before writing', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    await page.evaluate(() => {
+      window.fixture.write('00 Home.md', '# Home\n\n![mine](mine.png)\n\n![[shared.png]]\n\n[board](board.png)');
+      for (const file of ['mine.png', 'shared.png', 'board.png']) window.fixture.write(file, file);
+      window.fixture.write('Kept.md', '![shared](shared.png)');
+      window.fixture.write('Board.canvas', JSON.stringify({ nodes: [{ type: 'file', file: 'board.png' }] }));
+      sessionStorage.setItem('fixture.installed', 'true');
+    });
+    await page.reload();
+    await openProject();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill('>Move note');
+    await palette.getByRole('option').filter({ has: page.getByText('Move note', { exact: true }) }).click();
+    const move = page.getByRole('dialog', { name: 'Move files' });
+    await move.getByLabel('Destination folder').selectOption('images');
+    const include = move.getByRole('checkbox', { name: /Move attachments used only/ });
+    assert.equal(await include.isChecked(), false);
+    await include.check();
+    await move.getByText('images/mine.png', { exact: true }).waitFor();
+    assert.equal(await move.locator('.relocation-preview li').count(), 2);
+    await page.evaluate(() => window.fixture.write('Copy.md', '![[mine.png]]'));
+    const submit = move.getByRole('button', { name: 'Move', exact: true });
+    await submit.click();
+    await move.getByText(/Attachment links changed/).waitFor();
+    assert.equal(await read('mine.png'), 'mine.png');
+    await page.evaluate(() => window.fixture.write('Copy.md', 'No references'));
+    await submit.click();
+    await move.waitFor({ state: 'hidden' });
+    assert.equal(await read('images/mine.png'), 'mine.png');
+    assert.equal(await read('mine.png'), null);
+    assert.equal(await read('shared.png'), 'shared.png');
+    assert.equal(await read('board.png'), 'board.png');
+    assert.match(await read('images/00 Home.md'), /!\[mine\]\(mine\.png\)[\s\S]*\[board\]\(\.\.\/board\.png\)/);
+  }, true));
+
 test('project media players copy a timestamp link that seeks when followed', { timeout: 90_000 }, () =>
   withProject(async ({ page }) => {
     await page.evaluate(() => {

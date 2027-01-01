@@ -273,7 +273,7 @@
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import { addRelationship, type EditableRelationship } from './plugins/note-relationships/edit';
   import { projectGitAccess, projectGitId, readGitBranches, watchGitChanges, type GitFileChange, type GitSyncState, type ProjectGitAccess } from './lib/plugin-project-git';
-  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, selectedNoteListItems, shiftSectionHeadingLevels } from './lib/markdown';
+  import { focusedMarkdownBlock, headingId, noteAttachmentReferences, noteBlockAt, noteFragment, noteOutline, selectedNoteListItems, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import { footnotePromptKey, loadNewFootnotePlacement, newFootnotePlacementKey } from './lib/footnote-placement';
@@ -820,6 +820,22 @@
   let renamePattern = $state('');
   let maintenanceSelection = $state<string>();
   let movePaths = $state.raw<string[]>([]);
+  let moveAttachments = $state(false);
+  let exclusiveFiles = $state.raw<Set<string>>();
+  const moveOwner = $derived(currentModal === 'move' && movePaths.length === 1 && model.notes.some(note => note.path === movePaths[0])
+    && model.vault && !model.vault.synced ? movePaths[0] : undefined);
+  $effect(() => {
+    const owner = moveOwner, vault = model.vault;
+    exclusiveFiles = undefined;
+    if (!owner || !vault || !moveAttachments) return;
+    const controller = new AbortController();
+    void model.exclusiveAttachments(owner, vault, undefined, controller.signal).then(files => {
+      if (!controller.signal.aborted) exclusiveFiles = files;
+    }).catch(error => {
+      if (!controller.signal.aborted) modalError = message(error);
+    });
+    return () => controller.abort();
+  });
   let movingTreeEntry = $state(false);
   // Keep controls visually steady while the workspace is inert.
   const quietWorkspaceChange = $derived(movingTreeEntry || model.navigatingNotes);
@@ -1806,6 +1822,12 @@
           createArchive = !entry;
         }
         requested = new Map(movePaths.map((path) => [path, folder ? `${folder}/${fileName(path)}` : fileName(path)]));
+        if (moveOwner && moveAttachments && folder !== parentPath(moveOwner)) {
+          if (!exclusiveFiles) return;
+          for (const path of exclusiveFiles) {
+            if (parentPath(path) !== folder) requested.set(path, folder ? `${folder}/${fileName(path)}` : fileName(path));
+          }
+        }
       }
       const candidateEntries = createArchive ? [...entries, { path: projectArchiveFolder, kind: 'folder' as const }] : entries;
       const { moves } = planRelocation(candidateEntries, requested);
@@ -3914,6 +3936,7 @@
   }
 
   function openMoveDialog(paths: string[], kind: BatchFileModal = 'move') {
+    moveAttachments = false;
     if (kind === 'move') paths = selectionRoots(paths);
     movePaths = kind === 'rename-pattern' ? [...paths].sort((a, b) => a.localeCompare(b)) : paths;
     renamePattern = '';
@@ -6607,7 +6630,8 @@
     try {
       const requested = preview?.requested ?? new Map([[managedPath, kind === 'rename-folder' ? newFolderPath(newTitle, parentPath(managedPath))
           : kind === 'rename-attachment' ? renameAttachmentPath(managedPath, newTitle) : newNotePath(newTitle, parentPath(managedPath))]]);
-      const { paths, updated } = await relocateVaultPaths(requested, preview?.createArchive);
+      const { paths, updated } = await relocateVaultPaths(requested, preview?.createArchive, undefined, false,
+        moveAttachments ? moveOwner : undefined);
       const moved = [...requested.keys()].filter((path) => paths.has(path)).length;
       if (moved) {
         if (kind === 'rename-folder') revealFolder = { path: paths.get(managedPath) ?? '' };
@@ -6632,6 +6656,17 @@
 
   async function moveTreeEntry(entry: VaultEntry, folder: string) {
     if (model.busy) return;
+    if (entry.kind === 'note' && model.vault && !model.vault.synced && folder !== parentPath(entry.path)) {
+      const source = model.noteSourceSnapshot(entry.path);
+      if (source && noteAttachmentReferences(source).links.some(link => {
+        const target = model.resolver.resolve(entry.path, link);
+        return target && !isMarkdown(target) && parentPath(target) !== folder;
+      })) {
+        const dialog = openMoveDialog([entry.path]);
+        moveFolder = folder;
+        return dialog;
+      }
+    }
     movingTreeEntry = true;
     uiError = '';
     try {
@@ -6667,10 +6702,10 @@
   }
 
   async function relocateVaultPaths(requested: ReadonlyMap<string, string>, createArchive = false,
-    plugin?: Parameters<typeof model.relocateFiles>[2], backgroundPreparation = false) {
+    plugin?: Parameters<typeof model.relocateFiles>[2], backgroundPreparation = false, attachmentOwner?: string) {
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      return await model.relocateFiles(requested, createArchive, plugin, retargetVaultPaths, backgroundPreparation);
+      return await model.relocateFiles(requested, createArchive, plugin, retargetVaultPaths, backgroundPreparation, attachmentOwner);
     } finally {
       panes.forEach(({ active }, index) => {
         if (revisions[index] !== model.documents.get(active)?.documentRevision) paneUI[index].reset();
@@ -12419,6 +12454,13 @@
             <option value={path}>{path}</option>
           {/each}
         </select>
+        {#if moveOwner}
+          <label><input type="checkbox" bind:checked={moveAttachments} disabled={model.busy} />
+            {t('Move attachments used only by this note and update links')}</label>
+          {#if moveAttachments && !modalError && !exclusiveFiles?.size}
+            <p class="muted" role="status">{exclusiveFiles ? t('No attachments found.') : t('Checking attachments…')}</p>
+          {/if}
+        {/if}
       {:else if currentModal === 'rename-pattern'}
         <label for="rename-pattern">{t("Filename pattern")}</label>
         <input id="rename-pattern" bind:this={field} bind:value={renamePattern} placeholder={'{n} - {name}'}
