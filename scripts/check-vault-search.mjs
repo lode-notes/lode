@@ -30,6 +30,27 @@ function search(query, documents, matchCase = false) {
   });
 }
 
+test('lexical terms expand regular plurals without changing neighboring literal terms', () => {
+  const docs = [{ path: 'Travel.md', source: 'bike bikes motorbike bikeshare Cities city boxes box' }];
+  const words = query => search(query, docs).flatMap(hit => hit.matches.map(match => match.text));
+  assert.deepEqual(words('lexical:bikes'), ['bike', 'bikes']);
+  assert.deepEqual(words('lexical:(bike OR city OR boxes)'), ['bike', 'bikes', 'Cities', 'city', 'boxes', 'box']);
+  assert.deepEqual(words('match-case:lexical:city'), ['city']);
+  assert.deepEqual(words('lexical:bike content:boxes'), ['bike', 'bikes', 'boxes']);
+  assert.deepEqual(words('lexical:"bike"'), ['bike', 'bike', 'bike', 'bike']);
+  assert.deepEqual(words('lexical:/bike[s]/'), ['bikes', 'bikes']);
+});
+
+test('Arabic lexical matching preserves the marked source and UTF-16 offsets', () => {
+  const source = '🚲 أَحْـمَدُ احمد واحمد مدرسة مدرسه';
+  const docs = [{ path: 'Names.md', source }];
+  const [{ matches }] = search('lexical:إحْمَد', docs);
+  assert.deepEqual(matches.map(m => m.text), ['أَحْـمَدُ', 'احمد']);
+  for (const match of matches) assert.equal(source.slice(match.from, match.to), match.text);
+  assert.equal(search('lexical:مدرسة', docs)[0].matches.length, 2);
+  assert.equal(search('إحْمَد', docs).length, 0);
+});
+
 test('clipped caption matches keep note offsets and link to the cue for that video', () => {
   const url = 'https://www.youtube.com/watch?v=abcdefghijk&t=83s';
   const source = `# Lecture\r\n\r\n- [1:23](<${url}> "Lode caption") A red dwarf star\r\n` +

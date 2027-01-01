@@ -76,12 +76,12 @@ export interface VaultSearchResult {
 
 type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done' | 'syntax'>;
 type IndexedRegion = Region | 'result-block' | 'inline-tag';
-type Field = Exclude<SearchScope, Region | 'match-case' | 'ignore-case'>;
+type Field = Exclude<SearchScope, Region | 'match-case' | 'ignore-case' | 'lexical'>;
 interface SearchLinks {
   resolve(from: string, link: VaultLink): string | undefined;
   from(term: SearchTerm, matchCase: boolean): ReadonlySet<string>;
 }
-type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; links?: SearchLinks; blockQuery?: boolean };
+type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; lexical?: boolean; links?: SearchLinks; blockQuery?: boolean };
 type Found = ScoredMatch;
 
 const matchLimit = 100;
@@ -104,13 +104,40 @@ function spansWholeWords(segmenter: Intl.Segmenter, text: string, start: number,
   return first?.isWordLike && first.index === start - offset && last?.isWordLike && last.index + last.segment.length === end;
 }
 
-function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean) {
-  const key = String(matchCase) + String(glob);
+const arabicVariants = ['اأإآٱ', 'يىی', 'كک', 'ؤو', 'ئء', 'ةه'];
+const arabicMarks = /[ـ\u064b-\u065f\u0670]/gu;
+
+// Expand only the query so match offsets still refer to the original Markdown.
+function lexicalPattern(word: string) {
+  let body: string;
+  if (/^[a-z]{3,}$/i.test(word)) {
+    const upper = word === word.toUpperCase();
+    const suffix = (text: string) => upper ? text.toUpperCase() : text;
+    const base = word.replace(/([^aeiou])ies$/i, '$1' + suffix('y'))
+      .replace(/(ch|sh|ss|bus|x|z)es$/i, '$1')
+      .replace(/(?<![siu])s$/i, '');
+    const plural = /[^aeiou]y$/i.test(base) ? base.slice(0, -1) + suffix('ies')
+      : base + suffix(/(?:ch|sh|s|x|z)$/i.test(base) ? 'es' : 's');
+    body = `(?:${[...new Set([word, base, plural])].join('|')})`;
+  } else {
+    const letters = word.replace(arabicMarks, '');
+    if (!/^[ء-غف-يٱیک]+$/u.test(letters)) return literalPattern(word);
+    body = Array.from(letters, letter => {
+      const group = arabicVariants.find(chars => chars.includes(letter));
+      return (group ? `[${group}]` : letter) + arabicMarks.source + '*';
+    }).join('');
+  }
+  return `(?<![\\p{L}\\p{M}\\p{N}_])${body}(?![\\p{L}\\p{M}\\p{N}_])`;
+}
+
+function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean, lexical = false) {
+  const key = String(matchCase) + String(glob) + String(lexical);
   const cached = patterns.get(term) ?? new Map<string, RegExp>();
   const existing = cached.get(key);
   if (existing) return existing;
   const flags = term.kind === 'regex' ? term.flags : '';
-  let source = term.kind === 'regex' ? term.value : literalPattern(term.value);
+  let source = term.kind === 'regex' ? term.value
+    : lexical && term.kind === 'word' ? lexicalPattern(term.value) : literalPattern(term.value);
   if (glob && term.kind === 'word' && /[*?]/u.test(term.value)) {
     source = '^' + source.replace(/\\\*/g, '.*').replace(/\\\?/g, '.') + '$';
   }
@@ -312,7 +339,7 @@ export class IndexedSearchDocument {
     };
   }
 
-  private term(term: SearchTerm, { range, field, values, matchCase, links, blockQuery }: Context): Found | undefined {
+  private term(term: SearchTerm, { range, field, values, matchCase, lexical, links, blockQuery }: Context): Found | undefined {
     if (values) return values.some((value) => matchesValue(value, term, matchCase)) ? filterMatch : undefined;
     const { path, aliases, tags } = this.document;
     if (field === 'linksfrom') return links?.from(term, matchCase).has(path) ? filterMatch : undefined;
@@ -326,7 +353,8 @@ export class IndexedSearchDocument {
     if (field === 'folder') return matchesSearchPath(parentPath(path) || '.', term, matchCase) ? filterMatch : undefined;
     const source = this.source;
     const name = fileName(path);
-    const pattern = getPattern(term, matchCase, field === 'file' || field === 'path');
+    const pattern = getPattern(term, matchCase, field === 'file' || field === 'path',
+      lexical && (!field || field === 'content' || field === 'file' || field === 'alias'));
     if (field === 'tag' || (blockQuery && !field && term.kind === 'word' && term.value.startsWith('#') && tagName(term.value))) {
       const normalize = matchCase ? (tag: string) => tag.normalize('NFC') : tagKey;
       const needle = normalize(term.value.replace(/^#/u, ''));
@@ -394,6 +422,7 @@ export class IndexedSearchDocument {
       }
       case 'scope': {
         const { scope, child } = expression;
+        if (scope === 'lexical') return this.evaluate(child, { ...context, lexical: true });
         if (scope === 'match-case' || scope === 'ignore-case') return this.evaluate(child, { ...context, matchCase: scope === 'match-case' });
         if (!regionTypes.has(scope)) return this.evaluate(child, { ...context, field: scope as Field });
         const matches: Found[] = [];

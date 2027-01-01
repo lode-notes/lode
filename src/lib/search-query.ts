@@ -1,5 +1,5 @@
 export const searchScopes = ['file', 'path', 'folder', 'ext', 'alias', 'content', 'tag', 'linksto', 'linksfrom', 'line', 'block', 'section', 'heading',
-  'task', 'task-todo', 'task-done', 'syntax', 'match-case', 'ignore-case'] as const;
+  'task', 'task-todo', 'task-done', 'syntax', 'match-case', 'ignore-case', 'lexical'] as const;
 export type SearchScope = typeof searchScopes[number];
 
 export type SearchTerm = { kind: 'word' | 'phrase'; value: string }

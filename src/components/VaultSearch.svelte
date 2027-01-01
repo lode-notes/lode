@@ -349,6 +349,7 @@
       <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
       <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code></li>
       <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code></li>
+      <li><code>lexical:bike</code> → <code>bike</code>, <code>bikes</code> · <code>lexical:احمد</code> → <bdi>أَحْمَد</bdi></li>
     </ul>
     <p>{t('See')} <DocsLink path="/notes/search/#search-syntax-by-example">{t('more search examples')}</DocsLink>.</p>
     {#if search.explanation}<p class="explanation"><strong>{t('Interpreted as')}</strong> {search.explanation}</p>{/if}

@@ -51,6 +51,10 @@ For a folder or the entire project, use **Find all** to list matching notes. In 
 
 ## Search syntax by example
 
+Use `lexical:bike` to find **bike** and **bikes** as whole words, without matching **motorbike**. `lexical:bikes` works in reverse. This covers common regular English plurals such as **cities** and **boxes**, not irregular forms. Use `lexical:(bike OR city)` to apply it to a group.
+
+For Arabic, `lexical:احمد` also finds **أَحْمَد**. The matcher skips vowel marks and elongation strokes and groups common spelling variants, including forms of alef, yeh and kaf. Results highlight the original spelling. Use quotes for literal phrases or `/…/` for regular expressions, even inside a lexical group.
+
 Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in notes under `Writing/`.
 
 ![The Search tab is selected in the project sidebar. Results show two highlighted matches in Wiki links.md.](../../../assets/screenshots/vault-search.webp)
