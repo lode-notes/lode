@@ -39,7 +39,7 @@ Add task planning, visual canvases, spaced repetition, AI, and more as your work
 
 ## What’s new
 
-[Lode v1.6.1](https://github.com/lode-notes/lode/releases/tag/v1.6.1) expands offline translations for the editor, search, backups, and workspace across 19 non-English interface languages. See [what’s in development](docs/site/src/content/docs/start/whats-new.md#in-development-after-lode-v161) for mobile Quick Capture, automatic table paste, Windows updates, and Lode Sync improvements. [Official plugin updates](docs/site/src/content/docs/start/plugin-updates.md) and [Web Clipper updates](docs/site/src/content/docs/import-export/web-clipper.md) follow their own release schedules.
+[Lode v1.6.3](https://github.com/lode-notes/lode/releases/tag/v1.6.3) adds restored project tabs, multiple desktop windows, improved numbered-list paste, bulk tag management, explicit offline network access, catalog update review, and expanded Lode AI workflows and translations. See [what’s new](docs/site/src/content/docs/start/whats-new.md#lode-v163) and [official plugin updates](docs/site/src/content/docs/start/plugin-updates.md). Windows, Linux, unsigned macOS apps, and an iOS simulator build are available; Android and physical iPhone release packages remain unavailable without signing credentials.
 
 ## Features
 
@@ -163,7 +163,7 @@ When asked to publish the next Lode app release, release automation and AI agent
 
 See [Building and publishing Lode](docs/building-and-publishing.md) for the release sequence and troubleshooting.
 
-**Included in Lode v1.6.2:** Project Git, including desktop clone, first publish, recovery, and backup status. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
+**Released alongside Lode v1.6.3:** Lode AI 0.6.1 and Auto-scroll Reading 0.1.2 with localized interfaces. Meeting Notes connected calendars remain pending OAuth configuration. Follow the [app release guide](docs/release-builds.md) and the [official plugin release guide](https://github.com/lode-notes/official-plugins#release-a-plugin).
 
 ## License
 

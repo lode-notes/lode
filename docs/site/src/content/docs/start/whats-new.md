@@ -5,6 +5,22 @@ sidebar:
   label: What’s new
 ---
 
+## Lode v1.6.3
+
+[Download v1.6.3](https://github.com/lode-notes/lode/releases/tag/v1.6.3) · [Compare with v1.6.2](https://github.com/lode-notes/lode/compare/v1.6.2...v1.6.3)
+
+- **Projects and workspace.** Open multiple desktop project windows, restore file tabs and focused panes when reopening a project, and use the pane layout picker from the tool rail. Quick Open returns to the tab bar and can search by meaning using the local model. Cloned and restored projects remember folder access. File and folder menus add location actions.
+- **Markdown editing.** Pasted numbered lists preserve decimal numbering and stay separate from preceding outlines. Switch list styles from the toolbar, see Live Preview bullets while typing, and search code-fence languages in the language picker.
+- **Tags.** Review bulk tag changes from the Tag Browser, including rename, move, and removal actions.
+- **Offline mode and updates.** Fresh profiles start offline. Plugin catalog access requires an explicit choice, and the plugin store can turn Offline mode off. Scheduled update checks are opt-in and stay quiet. Windows NSIS upgrades reuse the existing installation without an uninstall prompt.
+- **Plugin updates.** Review and install individual updates or a batch from the catalog. Lode AI appears first in Official plugins. Plugin authors can bundle per-language JSON catalogs with the starter's local translator. [Official plugin changes](plugin-updates.md#plugin-updates-for-lode-v163)
+- **Lode AI.** The compatible plugin adds a searchable model picker, supported thinking and speed preferences, guided chat, contextual drafts, workflow progress and cancellation, cited Project Search answers, Office chat attachments, and project actions that require review and approval. AI 0.6.1 and Auto-scroll Reading 0.1.2 include plugin-local translations.
+- **Translations and mobile source.** All 19 non-English app catalogs cover the newly marked interface strings. Compatible iOS builds can capture shared photos and files. The published iOS download is a simulator build; it is not an iPhone installation package.
+
+Windows and Linux x64/ARM64 packages, unsigned macOS Intel/Apple silicon app ZIPs, and an Apple silicon iOS simulator ZIP are attached to this release. Windows downloads are not Authenticode signed; macOS ZIPs are not notarized and may be blocked by macOS. Android and physical iPhone distribution packages are unavailable without release signing credentials. Existing mobile users should keep their installed version. See [installation](install.md) and the release assets for exact availability.
+
+Lode Sync retains the v1.6.2 features below. This release fixes the offline default used by Sync's automated tests; it does not announce a new hosted Sync backend release. Meeting Notes connected-calendar changes remain pending OAuth configuration and are not in the published plugin catalog.
+
 ## Lode v1.6.2
 
 Lode v1.6.2 adds these editor, project, mobile, update, and Sync features. The compatible official plugin releases add scanning, attachment search, image search, and hosted AI provider presets.

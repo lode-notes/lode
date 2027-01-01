@@ -7,6 +7,12 @@ sidebar:
 
 Get the latest package for your platform from the [Lode download page](https://lodenotes.com/download/). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Windows is stable, Linux and Android are in beta, and Apple builds are previews. Packages can become available at different times for the same release.
 
+## Version 1.6.3 downloads
+
+[Release assets and checksums](https://github.com/lode-notes/lode/releases/tag/v1.6.3) include Windows installer and portable executables, Linux packages for x64 and ARM64, and unsigned macOS app ZIPs for Intel and Apple silicon. Windows executables are not Authenticode signed. The macOS apps are not notarized and macOS may block opening them. Verify the supplied SHA-256 checksums before installation.
+
+The iOS ZIP runs in the Apple silicon iOS Simulator only. Android and physical iPhone distribution packages for 1.6.3 are unavailable because release signing credentials are not configured. Keep your existing mobile installation; older platform downloads may have an earlier version.
+
 ## Install on Windows
 
 - **Installer (x64):** Run the `Lode_*_x64-setup.exe` download, then open Lode from the Start menu.

@@ -7,6 +7,17 @@ sidebar:
 
 These updates require [Lode 1.6.2 or later](install.md#update-lode). After upgrading, open **Settings → Official plugins** to install or update packages from the compatible catalog. Older builds keep their existing listings. See [official plugin releases](https://github.com/lode-notes/official-plugins/releases) for package versions and supported platforms.
 
+## Plugin updates for Lode v1.6.3
+
+Use Lode 1.6.3 for the matching host features. In **Settings → Official plugins**, review each available update or install a batch. Open the catalog explicitly when Offline mode is enabled.
+
+| Plugin | Version | Changes |
+| --- | --- | --- |
+| Lode AI | 0.6.1 | Searchable model picker, thinking and speed preferences where supported, guided chat, contextual drafts, workflow progress and cancellation, cited Project Search answers, Office chat attachments, reviewed project actions, and plugin-local translations. |
+| Auto-scroll Reading | 0.1.2 | Plugin-local translations across all 19 non-English interface languages. Choose the plugin language in its settings. |
+
+Meeting Notes 0.2.0 connected calendars remain unpublished pending provider OAuth settings. Its catalog entry remains 0.1.0 with local calendar exports. Plugin versions are independent of the app version.
+
 ## Plugin updates in Lode v1.6.2
 
 These official plugin updates are available in the Lode v1.6.2 catalog. Open **Settings → Official plugins** to install them.
