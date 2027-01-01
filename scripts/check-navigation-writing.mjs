@@ -44,7 +44,7 @@ const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-t
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
-const { clipboardTableGrid, preparePaste, readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
+const { clipboardTableGrid, preparePaste, readClipboard, transferClipboard, writeTableCells, formatTableCells } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfMarkdown, pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
 const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highlight.ts');
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
@@ -512,6 +512,24 @@ test('Paste as table accepts CSV cells containing tabs', () => {
 test('Paste as table reads a BOM before a quoted CSV field', () => {
   assert.equal(clipboardTextTable('\uFEFF"Last, First",Role\r\n"Ng, Taylor",Writer', true),
     '| Last, First | Role |\n| --- | --- |\n| Ng, Taylor | Writer |');
+});
+
+test('table clipboard skips gaps but clears selected blanks, including via HTML fallback', () => {
+  const source = '| A | B | C |\n| --- | --- | --- |\n| first | keep | last |';
+  const state = tableEditor(source, source.indexOf('first'));
+  const data = new Map();
+  const clipboard = { setData: (key, value) => data.set(key, value), getData: key => data.get(key) ?? '', files: [], items: [] };
+  writeTableCells(clipboard, [['new', null, '']]);
+  for (const key of ['unused', 'application/x-lode-table-cells']) {
+    data.delete(key);
+    const plan = planTablePaste(state, tableAt(state), clipboardTableGrid(transferClipboard(clipboard)));
+    assert.equal(plan.overwritten, 2);
+    assert.deepEqual(tableAt(state.update(plan.change).state).rows[1].cells.map(cell => cell.value), ['new', 'keep', '']);
+  }
+  const range = { top: 1, bottom: 1, left: 0, right: 2 };
+  assert.equal(planTablePaste(state, tableAt(state), [['x']], 1, 0, range).overwritten, 3);
+  assert.equal(formatTableCells([['a,b', '"']], 'CSV'), '"a,b",""""');
+  assert.equal(formatTableCells([['<b>']], 'HTML'), '<table><tr><td>&lt;b&gt;</td></tr></table>');
 });
 
 test('pasting a blank spreadsheet range clears every cell in the range', () => {

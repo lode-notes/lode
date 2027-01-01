@@ -6,7 +6,7 @@ import type { Table, TableCellRange, TableCommand, TableResize } from './markdow
 import { t } from './i18n.svelte';
 import { TableLayout, scrollSelection } from './table-layout';
 import { dragTag } from './note-tags';
-import { writeTableCells } from './paste';
+import { formatTableCells, readClipboard, writeTableCells, type CellFormat, type ClipboardContent } from './paste';
 import type { VaultLink } from './paths';
 
 export interface TableRendering {
@@ -15,7 +15,7 @@ export interface TableRendering {
   cleanup: (element: HTMLElement) => void;
   navigate: (link: VaultLink) => void;
   canEdit: () => boolean;
-  pasteCells: (view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number, range?: TableCellRange) => void;
+  pasteCells: (view: EditorView, input: ClipboardEvent | ClipboardContent, table: Table, row: number, column: number, range?: TableCellRange, mode?: 'values' | 'unformatted') => void;
 }
 
 const tables = new WeakMap<HTMLElement, LiveTable>();
@@ -548,15 +548,18 @@ class LiveTable {
     event.stopPropagation();
   }
 
+  private clipboardGrid({ top, bottom, left, right, selected }: TableCellRange) {
+    return this.cells.slice(top, bottom + 1).map((cells, row) =>
+      cells.slice(left, right + 1).map((_, column) =>
+        selected && !selected.has((top + row) * cells.length + left + column) ? null : this.value(top + row, left + column)));
+  }
+
   private copyCells(event: ClipboardEvent, position: CellPosition, cut = false) {
     if (!event.clipboardData || event.defaultPrevented) return;
     const selection = this.root.ownerDocument.getSelection();
     if (!this.range && selection && !selection.isCollapsed && this.root.contains(selection.anchorNode)) return;
     const range = this.range ?? this.bounds(position, position);
-    const { top, bottom, left, right } = range;
-    const grid = this.cells.slice(top, bottom + 1).map((cells, row) =>
-      cells.slice(left, right + 1).map((_, column) =>
-        range.selected && !range.selected.has((top + row) * cells.length + left + column) ? '' : this.value(top + row, left + column)));
+    const grid = this.clipboardGrid(range);
     writeTableCells(event.clipboardData, grid);
     event.preventDefault();
     if (cut && grid.some((row) => row.some(Boolean))) {
@@ -664,7 +667,34 @@ class LiveTable {
         focusLiveTableCell(view);
       },
     });
+    const position = { row, column };
+    const range = this.selectedIds().has(row * this.cells[0].length + column) && this.range
+      ? this.range : this.bounds(position, position);
+    const copy = (label: string, format: CellFormat) => ({
+      label, run: async () => {
+        if (view.state.doc !== doc) return;
+        const grid = this.clipboardGrid(range);
+        const text = formatTableCells(grid, format);
+        if (!navigator.clipboard.write || typeof ClipboardItem === 'undefined') return navigator.clipboard.writeText(text);
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([formatTableCells(grid, 'HTML', true)], { type: 'text/html' }),
+        })]);
+      },
+    });
+    const paste = (label: string, mode: 'values' | 'unformatted') => ({
+      label, run: async () => {
+        const contents = await readClipboard('table');
+        if (!cell.isConnected || view.state.doc !== doc || !this.widget.rendering.canEdit()) return;
+        this.widget.rendering.pasteCells(view, contents, this.widget.table, range.top, range.left, range, mode);
+      },
+    });
     const actions = [
+      { label: t('Copy cells as'), actions: [
+        copy(t('Markdown'), 'Markdown'), copy(t('CSV'), 'CSV'), copy(t('TSV'), 'TSV'), copy(t('HTML'), 'HTML'),
+      ] },
+      paste(t('Paste values only'), 'values'),
+      paste(t('Paste without Markdown formatting'), 'unformatted'),
       { label: t('Add row'), actions: [
         action(t('Insert row above'), 'add-row-above', row === 0),
         action(t('Insert row below'), 'add-row-below'),

@@ -6,7 +6,7 @@ import type { PasteContext } from '@lode/plugin-sdk';
 import { attachmentInput, attachmentMediaType, transferAttachments } from './attachments';
 import type { AttachmentInput } from './attachments';
 import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
-import { escapeTablePipes, readClipboardGrid } from './markdown-tables';
+import { escapeTablePipes, readClipboardGrid, type ClipboardGrid } from './markdown-tables';
 import { clipboardTextTable, clipboardUrl, fencedClipboardText, markdownTableFromCells, pasteLink, quotedClipboardText } from './paste-text';
 import { clipboardJson, clipboardLink, textPasteChoices, urlPasteChoices } from './paste-formats';
 import type { PasteKind } from './paste-formats';
@@ -17,7 +17,7 @@ export interface ClipboardContent {
   html: string;
   text: string;
   files: AttachmentInput[];
-  cells?: string[][];
+  cells?: ClipboardGrid;
 }
 
 export type ClipboardChoice = { id: string; label: string; advanced?: boolean } & (
@@ -94,7 +94,8 @@ export function transferClipboard(clipboard: DataTransfer): ClipboardContent {
       .filter((line) => line && !line.startsWith('#'));
     if (urls.length === 1) text = clipboardUrl(urls[0]) ?? '';
   }
-  return { html: clipboard.getData('text/html'), text, files: transferAttachments(clipboard, true), cells: readTableCells(clipboard) };
+  const html = clipboard.getData('text/html');
+  return { html, text, files: transferAttachments(clipboard, true), cells: readTableCells(clipboard.getData(tableCellsType), html) };
 }
 
 export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> {
@@ -163,7 +164,8 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       const failed = [html, text, files].find((value) => value.status === 'rejected');
       if (failed) throw failed.reason;
     }
-    return result;
+    const cells = readTableCells('', result.html);
+    return cells ? { ...result, cells } : result;
   } catch {
     throw new Error('Clipboard access is unavailable. Check clipboard permissions or try standard paste in the editor.');
   }
@@ -182,7 +184,7 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
     return { data: { source: 'text', markdown }, block: true };
   }
   if (cells && (mode === 'table' || cells.length > 1 || cells[0].length > 1)) {
-    return { data: { source: 'text', markdown: markdownTableFromCells(cells) }, block: true, preferText: true };
+    return { data: { source: 'text', markdown: markdownTableFromCells(cells.map(row => row.map(value => value ?? ''))) }, block: true, preferText: true };
   }
   if (mode === 'table') {
     const table = convertClipboard(html || clipboardHtmlSource(text), '', true);
@@ -224,23 +226,36 @@ export function clipboardTableGrid({ html, text, cells }: ClipboardContent, expl
 
 const tableCellsType = 'application/x-lode-table-cells';
 
-export function writeTableCells(clipboard: DataTransfer, cells: string[][]) {
-  // TSV is portable; the app format also preserves Markdown and the shape of empty blocks.
-  const tsv = cells.map((row) => row.map((value) =>
-    /["\t\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value).join('\t')).join('\n');
-  clipboard.setData('text/plain', cells.length === 1 && cells[0].length === 1 ? cells[0][0] : tsv);
+export type CellFormat = 'Markdown' | 'CSV' | 'TSV' | 'HTML';
+
+export function formatTableCells(cells: ClipboardGrid, format: CellFormat, internal = false) {
+  const rows = cells.map(row => row.map(value => value ?? ''));
+  if (format === 'Markdown') return markdownTableFromCells(rows);
+  if (format === 'HTML') {
+    const metadata = internal ? ` data-lode-cells="${encodeURIComponent(JSON.stringify(cells))}"` : '';
+    return `<table${metadata}>` + rows.map(row => '<tr>' + row.map(value =>
+      `<td>${value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</td>`).join('') + '</tr>').join('') + '</table>';
+  }
+  const separator = format === 'CSV' ? ',' : '\t';
+  return rows.map(row => row.map(value => value.includes(separator) || /["\r\n]/.test(value)
+    ? `"${value.replaceAll('"', '""')}"` : value).join(separator)).join('\n');
+}
+
+export function writeTableCells(clipboard: DataTransfer, cells: ClipboardGrid) {
+  clipboard.setData('text/plain', cells.length === 1 && cells[0].length === 1 ? cells[0][0] ?? '' : formatTableCells(cells, 'TSV'));
+  clipboard.setData('text/html', formatTableCells(cells, 'HTML', true));
   clipboard.setData(tableCellsType, JSON.stringify(cells));
 }
 
-function readTableCells(clipboard: DataTransfer): string[][] | undefined {
-  const data = clipboard.getData(tableCellsType);
-  if (!data) return;
+function readTableCells(data: string, html: string): ClipboardGrid | undefined {
   try {
+    data ||= decodeURIComponent(/<table\b[^>]*\bdata-lode-cells="([^"]+)"/i.exec(html)?.[1] ?? '');
+    if (!data) return;
     const rows: unknown = JSON.parse(data);
     if (!Array.isArray(rows) || !Array.isArray(rows[0]) || !rows[0].length) return;
     if (rows.every((row) => Array.isArray(row) && row.length === rows[0].length &&
-        row.every((value) => typeof value === 'string' && !/[\r\n]/.test(value)))) {
-      return rows.map((row) => row.map(escapeTablePipes));
+        row.every((value) => value === null || typeof value === 'string' && !/[\r\n]/.test(value)))) {
+      return rows.map((row) => row.map((value: string | null) => value === null ? null : escapeTablePipes(value)));
     }
   } catch { /* Fall back to the standard clipboard formats. */ }
 }

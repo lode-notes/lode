@@ -59,7 +59,7 @@ export function delimitedRows(text: string, delimiter: string) {
   return rows;
 }
 
-function escapeCellText(text: string) {
+export function escapeCellText(text: string) {
   return text.replace(/[&<>\\]/g, (character) => `&#${character.charCodeAt(0)};`)
     .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }

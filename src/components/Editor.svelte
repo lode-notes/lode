@@ -66,6 +66,7 @@
   import type { PaletteEntry } from '../lib/commands';
   import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
   import type { ClipboardChoice, ClipboardContent, ClipboardFormats, PasteMode } from '../lib/paste';
+  import { escapeCellText } from '../lib/paste-text';
   import { preferredPasteFormat } from '../lib/paste-formats';
   import { pasteOptionsMenu } from '../lib/paste-options';
   import type { PasteOptions } from '../lib/paste-options';
@@ -97,9 +98,9 @@
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
-  import { defaultTableColumns, editTableCell, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
-  import { fillTableCells, type Table, type TableCellRange, type TableCommand } from '../lib/markdown-tables';
-  import { sanitizeMarkdown, wikiSyntax } from '../lib/markdown';
+  import { defaultTableColumns, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
+  import type { Table, TableCellRange, TableCommand } from '../lib/markdown-tables';
+  import { sanitizeMarkdown, stripMarkdownFormatting, wikiSyntax } from '../lib/markdown';
   import { displayMathAt, equationTooLong, inlineMathAt, renderEquation } from '../lib/markdown-math';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import ImagePasteDialog from './ImagePasteDialog.svelte';
@@ -992,30 +993,27 @@
     tablePasteDialog.querySelector<HTMLButtonElement>('button[value="cancel"]')?.focus();
   }
 
-  function pasteLiveTable(view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number, range?: TableCellRange) {
-    if (event.defaultPrevented || !canPaste(view) || !event.clipboardData) return;
-    const contents = transferClipboard(event.clipboardData);
-    const grid = clipboardTableGrid(contents) ??
-      (range && readClipboardTableRow(contents.text));
-    if (range?.selected) {
-      event.preventDefault();
-      if (!grid && !contents.text) return;
-      const change = fillTableCells(view.state, table, range, grid || [[contents.text.replace(/\r\n?|\n/g, ' ')]]);
-      view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
-      return;
+  function pasteLiveTable(view: EditorView, input: ClipboardEvent | ClipboardContent, table: Table, row: number, column: number,
+    range?: TableCellRange, mode?: 'values' | 'unformatted') {
+    if (!canPaste(view)) return;
+    const event = input instanceof ClipboardEvent ? input : undefined;
+    if (event && (event.defaultPrevented || !event.clipboardData)) return;
+    const contents = input instanceof ClipboardEvent ? transferClipboard(input.clipboardData!) : input;
+    const source = mode === 'values' && contents.text ? { ...contents, html: '' } : contents;
+    let grid = clipboardTableGrid(source) ?? (range && readClipboardTableRow(contents.text));
+    if (!grid && range && contents.text) {
+      const text = contents.text.replace(/\r\n?|\n/g, ' ');
+      grid = [[mode === 'values' ? escapeCellText(text) : text]];
     }
-    if (!grid) {
-      if (!range || !contents.text) return;
-      event.preventDefault();
-      const change = editTableCell(view.state, table, row, column, contents.text.replace(/\r\n?|\n/g, ' '));
-      if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
-      return;
-    }
-    event.preventDefault();
-    const plan = planTablePaste(view.state, table, grid, row, column);
+    if (!grid) return;
+    event?.preventDefault();
+    if (mode) grid = grid.map(values => values.map(value =>
+      value === null ? null : escapeCellText(stripMarkdownFormatting(value).replace(/\r\n?|\n/g, ' '))));
+    const plan = planTablePaste(view.state, table, grid, row, column, range);
+    if (!plan.cells.length) return;
     const fitsSelection = range && row + grid.length - 1 <= range.bottom && column + grid[0].length - 1 <= range.right &&
       !plan.addedRows && !plan.addedColumns;
-    if (!previewTablePastes || fitsSelection) {
+    if (!plan.overwritten && (!previewTablePastes || fitsSelection)) {
       view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
     } else previewTablePaste(view, plan);
   }
@@ -1059,14 +1057,14 @@
     }
     view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
     tablePasteDialog.close();
-    view.focus();
+    if (!view.dom.contains(document.activeElement)) view.focus();
   }
 
   function closeTablePaste() {
     if (tablePasteDialog.open) return;
     const target = tablePaste;
     tablePaste = undefined;
-    if (target && target.path === path && canPaste(target.view) && !target.view.hasFocus) target.view.focus();
+    if (target && target.path === path && canPaste(target.view) && !target.view.dom.contains(document.activeElement)) target.view.focus();
   }
 
   function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean,
@@ -1202,7 +1200,7 @@
         if (grid) {
           if (doc !== view.state.doc) throw new Error(t('The note changed. Paste again into the current table.'));
           const plan = planTablePaste(view.state, table, grid);
-          if (mode === 'table' || previewTablePastes) previewTablePaste(view, plan);
+          if (plan.overwritten || mode === 'table' || previewTablePastes) previewTablePaste(view, plan);
           else view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
           return;
         }

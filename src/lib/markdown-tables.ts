@@ -501,7 +501,15 @@ export function tablePasteTarget(state: EditorState, table = tableAt(state)) {
   if (row.from <= from && to <= row.to && columnAt(row.cells, from) === columnAt(row.cells, to)) return table;
 }
 
-export function planTablePaste(state: EditorState, table: Table, grid: string[][], row = table.row, column = table.column) {
+export type ClipboardGrid = (string | null)[][];
+
+export function planTablePaste(state: EditorState, table: Table, grid: ClipboardGrid, row = table.row, column = table.column, range?: TableCellRange) {
+  if (range && grid.length === 1 && grid[0].length === 1) {
+    const value = grid[0][0];
+    grid = Array.from({ length: range.bottom - row + 1 }, () => Array(range.right - column + 1).fill(value));
+  } else if (range?.selected) {
+    grid = grid.slice(0, range.bottom - row + 1).map(values => values.slice(0, range.right - column + 1));
+  }
   const rows = tableValues(table);
   const oldRows = [...rows];
   const columns = Math.max(rowWidth(rows), column + grid[0].length);
@@ -510,7 +518,9 @@ export function planTablePaste(state: EditorState, table: Table, grid: string[][
   for (let index = 0; index < addedRows; index++) rows.push(emptyRow(columns));
   for (const cells of rows) while (cells.length < columns) cells.push('');
   let overwritten = 0;
-  const cells = grid.flatMap((values, y) => values.map((after, x) => {
+  const cells = grid.flatMap((values, y) => values.flatMap((value, x) => {
+    if (value === null || (range?.selected && !range.selected.has((row + y) * table.alignments.length + column + x))) return [];
+    const after = escapeTablePipes(value.trim());
     const existing = table.rows[y + row];
     const before = existing?.cells[x + column]?.value ?? (existing && x + column < table.alignments.length ? '' : undefined);
     if (before && before !== after) overwritten++;

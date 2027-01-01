@@ -1274,6 +1274,7 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).click();
     await page.keyboard.press('End');
     await pasteGrid(editor, 'Edited\tExtra\nNext\tTail');
+    await pastePreview.getByRole('button', { name: 'Apply paste' }).click();
     await lines.filter({ hasText: /\| Next\s+\| Tail\s+\|/ }).waitFor();
     assert.equal(await pastePreview.isVisible(), false);
     await page.keyboard.press('ControlOrMeta+z');
@@ -1477,6 +1478,35 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await target.nth(0).click();
     await target.nth(2).click({ modifiers: ['ControlOrMeta'] });
     assert.deepEqual(await cellText(selected), ['Old 1', 'Old 3']);
+    const applyPaste = page.getByRole('button', { name: 'Apply paste', exact: true });
+    const menuItem = name => page.getByRole('menuitem', { name, exact: true });
+    await target.nth(2).click({ button: 'right' });
+    await menuItem('Copy cells as').click();
+    await menuItem('CSV').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Old 1,,Old 3');
+    await source.nth(1).click({ button: 'right' });
+    await menuItem('Paste values only').click();
+    await applyPaste.click();
+    assert.deepEqual(await cellText(source), ['Alpha | tag', 'Old 1', '"quoted"', 'Old 3', 'Keep source']);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.evaluate(() => navigator.clipboard.writeText('**Plain**'));
+    await target.first().click({ modifiers: ['ControlOrMeta'] });
+    await target.nth(2).click({ modifiers: ['Shift'] });
+    await target.first().click({ button: 'right' });
+    await menuItem('Paste without Markdown formatting').click();
+    await applyPaste.click();
+    assert.deepEqual(await cellText(target), ['Plain', 'Plain', 'Plain', 'Old 4', 'Keep target']);
+    assert.equal(await target.locator('strong').count(), 0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await target.first().click();
+    await target.nth(2).click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('Escape');
+    await source.nth(1).click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.press('ControlOrMeta+v');
+    await applyPaste.click();
+    assert.deepEqual(await cellText(source), ['Alpha | tag', 'Old 1', '"quoted"', 'Old 3', 'Keep source']);
+    await page.keyboard.press('ControlOrMeta+z');
     await wrapped.click();
     const editor = wrapped.getByRole('textbox');
     const long = 'Keep target text visible across several wrapped lines while editing this cell.';
@@ -1533,6 +1563,7 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await page.mouse.up();
     assert.deepEqual(await cellText(selected), ['Old 1', 'Old 2', 'Old 3', 'Old 4']);
     await page.keyboard.press('ControlOrMeta+v');
+    await applyPaste.click();
     await target.locator('strong').getByText('Alpha', { exact: true }).waitFor();
     assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Omega', 'Keep target']);
 
@@ -1553,10 +1584,12 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await page.keyboard.press('Shift+ArrowLeft');
     await page.evaluate(() => navigator.clipboard.writeText('| Replacement | **Last** |'));
     await page.keyboard.press('ControlOrMeta+v');
+    await applyPaste.click();
     assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Replacement', 'Last']);
 
     await page.evaluate(() => navigator.clipboard.writeText('One\tTwo\tThree'));
     await page.keyboard.press('ControlOrMeta+v');
+    await applyPaste.click();
     const preview = page.getByRole('dialog', { name: 'Paste into table', exact: true });
     await target.getByText('Three', { exact: true }).waitFor();
     assert.equal(await preview.isVisible(), false);
