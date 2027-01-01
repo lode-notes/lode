@@ -1398,6 +1398,28 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     const columns = table.locator('.cm-live-table-column-handle');
     await page.getByRole('button', { name: 'Append row' }).click();
     assert.equal(await rows.count(), 4);
+    await rows.nth(2).click();
+    assert.equal(await selected.count(), 5);
+    await page.keyboard.press('ControlOrMeta+b');
+    assert.equal(await target.locator('strong').count(), 5);
+    assert.equal(await selected.count(), 5);
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.equal(await target.locator('strong').count(), 0);
+    for (const host of ['one', 'two']) {
+      await rows.nth(2).click();
+      page.once('dialog', dialog => dialog.accept(`https://${host}.example`));
+      await page.keyboard.press('ControlOrMeta+Alt+k');
+      assert.equal(await target.locator(`a[href^="https://${host}.example"]`).count(), 5);
+      assert.equal(await target.first().textContent(), 'Old 1');
+    }
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+z');
+    await rows.nth(2).click();
+    await page.keyboard.press('ControlOrMeta+p');
+    await page.locator('[data-palette-input]').fill('Uppercase selection');
+    await page.keyboard.press('Enter');
+    await target.first().getByText('OLD 1', { exact: true }).waitFor({ timeout: 3000 });
+    await page.keyboard.press('ControlOrMeta+z');
     await rows.nth(1).click();
     await rows.nth(2).click({ modifiers: ['Shift'] });
     await rows.nth(1).dragTo(rows.nth(3), { targetPosition: { x: 4, y: 22 } });
@@ -1430,6 +1452,11 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await columns.nth(1).click();
     await columns.nth(3).click({ modifiers: ['ControlOrMeta'] });
     assert.equal(await selected.count(), 6);
+    await page.keyboard.press('ControlOrMeta+i');
+    assert.equal(await table.locator('em').count(), 5);
+    assert.equal(await selected.locator('em').count(), 5);
+    await page.keyboard.press('ControlOrMeta+i');
+    assert.equal(await table.locator('em').count(), 0);
     await page.keyboard.press('ControlOrMeta+d');
     assert.deepEqual(await cellText(target), ['Old 1', 'B', 'Old 3', 'D', 'Keep target']);
     await page.keyboard.press('ControlOrMeta+z');
@@ -1483,7 +1510,7 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     await target.nth(2).click({ button: 'right' });
     await menuItem('Copy cells as').click();
     await menuItem('CSV').click();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Old 1,,Old 3');
+    await page.waitForFunction(async () => await navigator.clipboard.readText() === 'Old 1,,Old 3', null, { timeout: 3000 });
     await source.nth(1).click({ button: 'right' });
     await menuItem('Paste values only').click();
     await applyPaste.click();

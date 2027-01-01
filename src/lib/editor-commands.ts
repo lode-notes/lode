@@ -159,8 +159,8 @@ export function trimmedMarkdownSelection(state: EditorState) {
   return { from: start, to: start + text.length, text };
 }
 
-export function inlineStyleRange(state: EditorState, marker: string) {
-  const { from: start, to: end, text } = trimmedMarkdownSelection(state);
+export function inlineStyleRange(state: EditorState, marker: string, selection = trimmedMarkdownSelection(state)) {
+  const { from: start, to: end, text } = selection;
   if (!text && !state.selection.main.empty) return;
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(start, 1);
   while (node && (node.to < end || !matchesInlineStyle(state, node, marker))) node = node.parent;
@@ -174,6 +174,12 @@ export function inlineStyleRange(state: EditorState, marker: string) {
     bodyTo--;
   }
   return { from: node.from, to: node.to, bodyFrom, bodyTo };
+}
+
+export function inlineDelimiter(marker: string, text: string) {
+  if (marker !== '`') return marker;
+  const length = [...text.matchAll(/`+/g)].reduce((max, [run]) => Math.max(max, run.length + 1), 1);
+  return '`'.repeat(length);
 }
 
 function selectedLineNumbers(state: EditorState) {

@@ -1,4 +1,9 @@
 import { isolateHistory } from '@codemirror/commands';
+import { syntaxTree } from '@codemirror/language';
+import { inlineDelimiter, inlineStyleRange, markdownActions } from './editor-commands';
+import { selectionTransforms } from './selection-transforms';
+import { commandLabel } from './command-labels.svelte';
+import { escapeTablePipes } from './markdown-tables';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { contextLink, tagPageGesture, textFieldContextActions } from './context-menu';
 import { clearTableCells, editTableAxis, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt, type AxisEdit } from './markdown-tables';
@@ -19,6 +24,20 @@ export interface TableRendering {
 }
 
 const tables = new WeakMap<HTMLElement, LiveTable>();
+const selections = new WeakMap<EditorView, LiveTable>();
+const styles = markdownActions.filter(action => ['insert-bold', 'insert-italic', 'insert-strikethrough',
+  'insert-highlight', 'insert-inline-code', 'insert-link'].includes(action.id));
+const transforms = selectionTransforms.filter(action => ['selection-uppercase', 'selection-lowercase',
+  'selection-title-case', 'selection-strip-markdown'].includes(action.id));
+
+export function selectedTable(view: EditorView | undefined) {
+  return view && selections.get(view);
+}
+
+export function tableTransform(id: string) {
+  return transforms.some(action => action.id === id);
+}
+
 export function liveTableMenu(target: Element, modKey: string) {
   const cell = target.closest<HTMLTableCellElement>('td, th');
   const root = cell?.closest<HTMLElement>('.cm-live-table');
@@ -212,6 +231,10 @@ class LiveTable {
     this.layout = new TableLayout(table, widget.layoutKey, !widget.readOnly, () => view.requestMeasure());
     table.addEventListener('focusout', (event) => {
       if (this.controls.contains(event.relatedTarget as Node | null)) return;
+      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.format-toolbar, .palette-input-row')) {
+        doc.addEventListener('focusin', this.trackCommandFocus);
+        return;
+      }
       if (!(event.relatedTarget instanceof HTMLTableCellElement) || event.relatedTarget.closest('table') !== table) this.clearSelection();
     });
 
@@ -292,6 +315,7 @@ class LiveTable {
   }
 
   destroy() {
+    this.clearSelection();
     this.endDrag();
     for (const row of this.cells) for (const cell of row) this.widget.rendering.cleanup(cell.content);
   }
@@ -312,7 +336,14 @@ class LiveTable {
     };
   }
 
+  private trackCommandFocus = (event: FocusEvent) => {
+    if (!(event.target instanceof Element) || event.target.closest('.format-toolbar, .palette-input-row, .palette-content')) return;
+    if (!this.root.contains(event.target)) this.clearSelection();
+  };
+
   private clearSelection() {
+    this.root.ownerDocument.removeEventListener('focusin', this.trackCommandFocus);
+    if (selections.get(this.view) === this) selections.delete(this.view);
     this.axis = undefined;
     const range = this.range;
     this.range = this.anchor = undefined;
@@ -464,10 +495,74 @@ class LiveTable {
     this.syncPosition(end.row, end.column);
     this.anchor = { row: anchor.row, column: anchor.column };
     this.range = range;
+    selections.set(this.view, this);
     this.cells.forEach((cells, row) => cells.forEach(({ element }, column) => {
       element.classList.toggle('cm-live-table-selected', row >= range.top && row <= range.bottom &&
         column >= range.left && column <= range.right && (!range.selected || range.selected.has(row * cells.length + column)));
     }));
+  }
+
+  format(id: string, range = this.range) {
+    const action = styles.find(item => item.id === id);
+    const transform = transforms.find(item => item.id === id)?.transform;
+    if (!range || (!action && !transform && id !== 'trim')) return false;
+    const { view } = this;
+    if (!this.widget.rendering.canEdit() || !this.root.isConnected) return true;
+    const { state } = view;
+    const { rows, alignments } = this.widget.table;
+    const entries = [];
+    for (let row = range.top; row <= range.bottom; row++) {
+      const line = rows[row];
+      for (let col = range.left; col <= range.right; col++) {
+        if (range.selected && !range.selected.has(row * alignments.length + col)) continue;
+        const cell = line.cells[col];
+        if (!cell) continue;
+        const { from, to, value } = cell;
+        if (id === 'trim') {
+          const end = line.cells[col + 1]?.start ?? line.to;
+          const pipe = state.sliceDoc(end - 1, end) === '|';
+          const start = cell.start;
+          const insert = (start > line.from ? ' ' : '') + value.trim() + (pipe && value ? ' ' : '');
+          entries.push({ from: start, to: end - Number(pipe), value: insert });
+          continue;
+        }
+        if (!value.trim()) continue;
+        const active = action && id !== 'insert-link' && inlineStyleRange(state, action.prefix, { from, to, text: value });
+        const body = active && active.from === from && active.to === to ? state.sliceDoc(active.bodyFrom, active.bodyTo) : undefined;
+        const node = syntaxTree(state).resolveInner(from, 1);
+        const link = node.parent?.name === 'Link' ? node.parent : node;
+        const url = link.name === 'Link' && link.from === from && link.to === to
+          ? link.getChild('URL') ?? (value.endsWith(']()') ? { from: to - 1, to: to - 1 } : null) : null;
+        entries.push({ from, to, value, body, url });
+      }
+    }
+    const remove = entries.every(entry => entry.body !== undefined);
+    let destination = '';
+    if (id === 'insert-link' && entries.length) {
+      const url = entries[0].url;
+      destination = window.prompt(t('Markdown link'), url ? state.sliceDoc(url.from, url.to) : 'https://')?.trim() ?? '';
+      if (!destination || view.state.doc !== state.doc || !this.widget.rendering.canEdit()) return true;
+      destination = destination.replace(/[\s()|<>]/g, c => c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c));
+    }
+    const changes = entries.flatMap(({ from, to, value, body, url }) => {
+      let insert = value;
+      if (id === 'insert-link') {
+        if (url) return [{ from: url.from, to: url.to, insert: destination }];
+        insert = `[${value}](${destination})`;
+      } else if (transform) {
+        if (url && id !== 'selection-strip-markdown') {
+          insert = transform(state.sliceDoc(from, url.from)) + state.sliceDoc(url.from, to);
+        } else insert = escapeTablePipes(transform(value).replace(/\r?\n/g, ' '));
+      } else if (action) {
+        const delimiter = inlineDelimiter(action.prefix, value);
+        const padding = action.prefix === '`' && /^`|`$/.test(value) ? ' ' : '';
+        if (body === undefined) insert = delimiter + padding + value + padding + delimiter;
+        else if (remove) insert = body;
+      }
+      return insert === state.sliceDoc(from, to) ? [] : [{ from, to, insert }];
+    });
+    if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    return true;
   }
 
   private fill(range: TableCellRange, value: string, direction?: 'down' | 'right') {
@@ -690,6 +785,11 @@ class LiveTable {
       },
     });
     const actions = [
+      { label: t('Formatting'), actions: [...styles, ...transforms, { id: 'trim', title: t('Trim whitespace') }].map(({ id, title }) => ({
+        label: commandLabel(title), run: () => {
+          if (cell.isConnected && view.state.doc === doc) this.format(id, range);
+        },
+      })) },
       { label: t('Copy cells as'), actions: [
         copy(t('Markdown'), 'Markdown'), copy(t('CSV'), 'CSV'), copy(t('TSV'), 'TSV'), copy(t('HTML'), 'HTML'),
       ] },

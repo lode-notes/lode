@@ -12,7 +12,7 @@ function titleCase(text: string) {
     (word) => word.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase()));
 }
 
-const selectionTransforms = [
+export const selectionTransforms = [
   { id: 'selection-uppercase', title: 'Uppercase selection', keywords: 'transform case upper caps', transform: (text: string) => text.toLocaleUpperCase() },
   { id: 'selection-lowercase', title: 'Lowercase selection', keywords: 'transform case lower', transform: (text: string) => text.toLocaleLowerCase() },
   { id: 'selection-title-case', title: 'Title case selection', keywords: 'transform case capitalize words', transform: titleCase },

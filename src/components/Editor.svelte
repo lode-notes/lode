@@ -93,7 +93,8 @@
   import { automaticFootnotes, editorFootnoteNotes, editorFootnotes, footnoteEditPrompt, liveFoldArrows, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import type { FootnotePlacement } from '../lib/footnote-placement';
   import type { NoteAnalysisClient } from '../lib/note-analysis-client';
-  import { focusLiveTableCell } from '../lib/live-table';
+  import { focusLiveTableCell, selectedTable, tableTransform } from '../lib/live-table';
+  import { inlineDelimiter } from '../lib/editor-commands';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
@@ -864,9 +865,18 @@
     });
   }
 
-  export function transformSelection(edit: (typeof selectionEditCommands)[number]['edit']) {
+  export function hasTableTransform(id: string) {
+    return (id === 'trim' || tableTransform(id)) && !!selectedTable(editor);
+  }
+
+  export function trimTableSelection() {
+    selectedTable(editor)?.format('trim');
+  }
+
+  export function transformSelection(edit: (typeof selectionEditCommands)[number]['edit'], id: string) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.state.readOnly || view.compositionStarted) return;
+    if (selectedTable(view)?.format(id)) return;
     const change = edit(view.state);
     if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.command' });
     view.focus();
@@ -918,6 +928,7 @@
   function insertAction(action: MarkdownAction, slash?: SlashQuery) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.compositionStarted) return;
+    if (!slash && selectedTable(view)?.format(action.id)) return;
     const change = insertMarkdownAction(view.state, action, language.language.parser, slash);
     if (change) {
       view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.command' });
@@ -1340,11 +1351,7 @@
       return;
     }
     const text = selected || placeholder;
-    let delimiter = marker;
-    if (marker === '`') {
-      const length = [...text.matchAll(/`+/g)].reduce((max, [run]) => Math.max(max, run.length + 1), 1);
-      delimiter = '`'.repeat(length);
-    }
+    const delimiter = inlineDelimiter(marker, text);
     const padding = marker === '`' && /^`|`$/.test(text) ? ' ' : '';
     const prefix = delimiter + padding;
     const start = from + prefix.length;
@@ -1377,6 +1384,7 @@
     const view = editableView();
     if (!view) return;
     if (id === 'table-insert') return editTable('insert');
+    if (selectedTable(view)?.format(id)) return;
     if (!action) return;
     if (action.detail === 'Formatting') {
       const attribute = id === 'insert-bold' ? 'bold' : id === 'insert-italic' ? 'italic' : id === 'insert-highlight' ? 'backgroundColor' : undefined;

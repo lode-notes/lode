@@ -9823,9 +9823,14 @@
     // Selection counts are reactive. Read the actual range again when executing.
     const selection = currentUI.editorSelection ? activeEditor?.selectedRange() : undefined;
     const selectedMarkdown = selection && draft.slice(selection.from, selection.to).trim();
-    add(editor ?? (selection ? undefined : 'Select text in the active editor.'),
+    if (activeEditor?.hasTableTransform('trim')) {
+      add(editor, { id: 'table-trim-whitespace', title: t('Trim whitespace'), detail: t('Formatting'), icon: Type,
+        editorOnly: true, run: () => activeEditor?.trimTableSelection() });
+    }
+    add(editor,
       ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, title: commandLabel(entry.title), aliases: [entry.title], icon: Type, editorOnly: true,
-        run: () => activeEditor?.transformSelection(edit) })));
+        unavailable: selection || activeEditor?.hasTableTransform(entry.id) ? undefined : 'Select text in the active editor.',
+        run: () => activeEditor?.transformSelection(edit, entry.id) })));
     add(editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
       { id: 'move-note-selection', title: t("Move selection to another note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'move selected text existing note destination append leave link', run: () => openSelectionTransfer('move') },
