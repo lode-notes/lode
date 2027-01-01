@@ -31,6 +31,20 @@ const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fe
 converter.use(gfm);
 converter.remove(['style', 'script', 'iframe', 'object', 'embed', 'head']);
 
+// Only relax escapes in clipboard text nodes, before links, code and tables are assembled.
+const escapeText = converter.escape.bind(converter);
+converter.escape = (text) => {
+  const escaped = escapeText(text)
+    .replace(/\\\\(?=[\p{L}\p{N}])/gu, '\\')
+    .replace(/(?<=[\p{L}\p{N}])\\_(?=[\p{L}\p{N}])/gu, '_')
+    .replace(/(?<=\S\s)\\\*(?=\s\S)/g, '*')
+    .replace(/^\\-(?=[\p{L}\p{N}])/u, '-')
+    .replace(/^\\([-+*])([ \t]+)(?=\\\[[ xX]\\\](?:\s|$))/, '$1$2');
+  // Keep literal links, footnotes and reference definitions from becoming active.
+  if (/\]\s*[(\[:]|\[\^|\[\[/.test(text)) return escaped;
+  return escaped.replace(/\\\[([^\\[\]]*)\\\]/g, '[$1]');
+};
+
 function unescapeNumberedPrefix(content: string) {
   // Turndown escapes the period before it adds heading or inline formatting markers.
   return content.replace(/^(\d+)\\\.(?= )/, '$1.');

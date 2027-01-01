@@ -427,6 +427,18 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     await menu.waitFor({ state: 'hidden' });
     assert.equal(await content(), 'Before Rich text\nSecond line');
 
+    for (const [html, expected] of [
+      ['<ul><li>[ ] Snap zoom</li><li>[x] Done</li></ul>', /- +\[ \] Snap zoom\n- +\[x\] Done/],
+      ['<p>- [ ] Rename</p>', /- \[ \] Rename/],
+      ['<h3>[Beta] file_name</h3><p>C:\\Notes\\file_name, 2 * 3</p>', /### \[Beta\] file_name\n\nC:\\Notes\\file_name, 2 \* 3/],
+      ['<p><a href="https://example.org">my_link</a> <code>[ ] x_y</code></p>', /\[my_link\]\(https:\/\/example.org\) `\[ \] x_y`/],
+      ['<p>*literal* [label](url)</p>', /\\\*literal\\\* \\\[label\\\]\(url\)/],
+    ]) {
+      await reset('');
+      assert.match(await paste({ 'text/html': html }), expected);
+      await editor.press('Escape');
+    }
+
     await reset('');
     assert.equal(await paste({
       'text/html': '<h1>15. Behavioral Interview Questions</h1><p>15. This is a paragraph.</p>',
