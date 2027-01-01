@@ -36,6 +36,15 @@ function unescapeNumberedPrefix(content: string) {
   return content.replace(/^(\d+)\\\.(?= )/, '$1.');
 }
 
+// Rich clipboard lists can carry task markers as text rather than checkbox inputs.
+const renderListItem = converter.rules.array.find((rule) => rule.filter === 'li')?.replacement;
+if (renderListItem) converter.addRule('clipboardTasks', {
+  filter: 'li',
+  replacement: (content, node, options) => renderListItem(
+    content.replace(/^(\s*)\\\[([ xX])\\\](?=\s|$)/, '$1[$2]'), node, options,
+  ),
+});
+
 converter.addRule('clipboardHeadings', {
   filter: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
   replacement: (content, node) => {
