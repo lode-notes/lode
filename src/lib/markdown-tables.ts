@@ -403,6 +403,57 @@ export const clearTableCells = fillTableCells;
 
 export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-column';
 
+export type AxisEdit = 'before' | 'after' | 'duplicate' | 'delete' | 'clean' | 'move' | 'up' | 'down';
+
+export function editTableAxis(state: EditorState, table: Table, axis: 'row' | 'column', action: AxisEdit,
+  indices: number[], amount = 1) {
+  if (state.readOnly || !Number.isInteger(amount)) return;
+  const rows = tableValues(table);
+  const width = table.alignments.length;
+  const vertical = axis === 'row';
+  const order = Array.from({ length: vertical ? rows.length : width }, (_, i) => i);
+  const requested = new Set(indices);
+  const selected = order.filter(i => action !== 'clean' ? requested.has(i)
+    : vertical ? i > 0 && rows[i].every(value => !value.trim()) : rows.every(row => !row[i].trim()));
+  if (action === 'clean' && selected.length === order.length) selected.shift();
+  if (!selected.length || (vertical && !selected[0])) return;
+  const chosen = new Set(selected);
+  const rest = order.filter(i => !chosen.has(i));
+  const first = selected[0], last = selected[selected.length - 1];
+  let at = first;
+  let next = order.slice();
+  let copies: number[] = [];
+  if (action === 'delete' || action === 'clean') {
+    if (!rest.length) return;
+    next = rest;
+    at = Math.min(first, rest.length - 1);
+  } else if (action === 'move') {
+    if (amount < Number(vertical) || amount > order.length) return;
+    at = rest.filter(i => i < amount).length;
+    next = rest;
+    next.splice(at, 0, ...selected);
+  } else if (action === 'up' || action === 'down') {
+    const step = action === 'up' ? -1 : 1;
+    if (first + step < Number(vertical) || last + step >= order.length) return;
+    for (const i of step < 0 ? selected : selected.slice().reverse()) swap(next, i, i + step);
+    at += step;
+  } else {
+    if (amount < 1 || amount > 1000) return;
+    if (action !== 'before') at = last + 1;
+    if (action === 'duplicate') copies = selected;
+    next.splice(at, 0, ...Array(copies.length || amount).fill(-1));
+  }
+  if (next.length === order.length && next.every((v, i) => v === i)) return;
+  // Copies carry values and alignment, but only originals own formula coordinates.
+  const source = next.map((v, i) => v < 0 ? copies[i - at] ?? -1 : v);
+  const values = vertical ? next.map((v, i) => v >= 0 ? rows[v] : rows[source[i]]?.slice() ?? emptyRow(width)) : rows;
+  if (!vertical) for (const row of rows) row.splice(0, width, ...source.map(i => row[i] ?? ''));
+  const alignments = vertical ? table.alignments : source.map(i => table.alignments[i] ?? '');
+  const change = replaceTableStructure(state, table, values, alignments, vertical ? at : 0, vertical ? 0 : at,
+    rows, vertical ? table.alignments.map((_, i) => i) : next);
+  return { change, positions: next.flatMap((v, i) => chosen.has(v) ? [i] : []) };
+}
+
 export function resizeTable(state: EditorState, table: Table, action: TableResize, count: number): TransactionSpec | undefined {
   const rows = tableValues(table);
   const oldRows = [...rows];

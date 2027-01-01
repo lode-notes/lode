@@ -26,7 +26,7 @@ const { automaticFootnotes, markdownEditor } = await server.ssrLoadModule('/src/
 const { renameTagBranches, tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { moveTagColors, planTagMoves } = await server.ssrLoadModule('/src/lib/tag-browser.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
-const { insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { editTableAxis, insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
@@ -1228,6 +1228,24 @@ test('table sums recover a finite result after an intermediate overflow', () => 
   assert.equal(summarizeTableValues(['1e308', '1e308', '-1e308'], 'sum'), '1e+308');
   assert.equal(summarizeTableValues(['1e308', '1e308'], 'sum'), undefined);
   assert.equal(summarizeTableValues(['1e308', '1e308'], 'mean'), '1e+308');
+});
+
+test('bulk table operations track original formula coordinates and column alignment', () => {
+  let state = tableEditor('| A | B | C |\n| --- | :---: | --- |\n| x | 3 | |\n| y | 4 | |\n| z | 5 | |\n\n<!-- TBLFM: @3$3=@2$2 -->', 2);
+  const edit = (...args) => {
+    state = state.update(editTableAxis(state, tableAt(state), ...args).change).state;
+    return tableAt(state);
+  };
+  edit('row', 'move', [1, 3], 4);
+  edit('column', 'duplicate', [0, 1]);
+  assert.equal(tableAt(state).formulas[0].source, '@2$5=@3$2');
+  assert.equal(tableAt(state).alignments[3], 'center');
+  edit('column', 'delete', [2, 3]);
+  edit('row', 'before', [1], 3);
+  edit('column', 'after', [0], 2);
+  assert.equal(tableAt(state).formulas[0].source, '@5$5=@6$4');
+  edit('row', 'clean', []);
+  assert.equal(edit('column', 'clean', []).formulas[0].source, '@2$3=@3$2');
 });
 
 test('table edits carry formulas and references through insertions, moves, sorting, and transpose', () => {

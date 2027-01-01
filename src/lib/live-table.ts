@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { contextLink, tagPageGesture, textFieldContextActions } from './context-menu';
-import { clearTableCells, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt } from './markdown-tables';
+import { clearTableCells, editTableAxis, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt, type AxisEdit } from './markdown-tables';
 import type { Table, TableCellRange, TableCommand, TableResize } from './markdown-tables';
 import { t } from './i18n.svelte';
 import { dragTag } from './note-tags';
@@ -71,6 +71,8 @@ interface LiveCell {
 }
 
 interface CellPosition { row: number; column: number }
+type Axis = keyof CellPosition;
+let tableId = 0;
 
 const actions = [
   ['add-row', 'Add row'], ['add-column', 'Add column'],
@@ -87,6 +89,7 @@ class LiveTable {
   private writing = false;
   private anchor?: CellPosition;
   private range?: TableCellRange;
+  private axis?: Axis;
   private drag?: { start: CellPosition; events: AbortController; base?: Set<number> };
   private dragged = false;
 
@@ -97,6 +100,7 @@ class LiveTable {
     const scroller = this.root.appendChild(doc.createElement('div'));
     scroller.className = 'cm-live-table-scroll';
     const table = scroller.appendChild(doc.createElement('table'));
+    const id = ++tableId;
     const header = table.createTHead();
     const body = table.createTBody();
     this.cells = widget.table.rows.map((_, row) => {
@@ -109,6 +113,11 @@ class LiveTable {
         if (!widget.readOnly) {
           element.tabIndex = row || column ? -1 : 0;
           const position = { row, column };
+          if (!row || !column) {
+            // Handle labels belong to the buttons, not the cell's accessible name.
+            content.id = `live-table-value-${id}-${row}-${column}`;
+            element.setAttribute('aria-labelledby', content.id);
+          }
           if (!column) this.addHandle(element, position, 'row');
           if (!row) this.addHandle(element, position, 'column');
           element.addEventListener('pointerdown', (event) => {
@@ -192,24 +201,36 @@ class LiveTable {
     });
 
     table.addEventListener('focusout', (event) => {
+      if (this.controls.contains(event.relatedTarget as Node | null)) return;
       if (!(event.relatedTarget instanceof HTMLTableCellElement) || event.relatedTarget.closest('table') !== table) this.clearSelection();
     });
 
     this.controls = doc.createElement('div');
     this.controls.className = 'cm-live-table-controls';
     this.toggle = this.controls.appendChild(this.button('+', 'cm-live-table-plus'));
-    this.toggle.setAttribute('aria-label', 'Table options');
+    this.toggle.setAttribute('aria-label', t('Table options'));
     this.toggle.setAttribute('aria-expanded', 'false');
     this.panel = this.controls.appendChild(doc.createElement('div'));
     this.panel.className = 'cm-live-table-panel';
     this.panel.hidden = true;
-    if (!widget.readOnly) this.root.append(this.controls);
+    if (!widget.readOnly) {
+      this.root.append(this.controls);
+      for (const axis of ['row', 'column'] as const) {
+        const button = scroller.appendChild(this.button('+', `cm-live-table-edge edge-${axis}`));
+        button.title = axis === 'row' ? t('Append row') : t('Append column');
+        button.setAttribute('aria-label', button.title);
+        button.addEventListener('click', () => this.resize(axis === 'row' ? 'add-row' : 'add-column', 1));
+      }
+    }
     this.toggle.addEventListener('click', () => {
       if (!this.panel.hidden) this.closeOptions();
       else if (this.widget.rendering.canEdit()) this.showOptions();
     });
     this.controls.addEventListener('focusout', (event) => {
-      if (!this.controls.contains(event.relatedTarget as Node | null)) this.closeOptions();
+      if (!this.controls.contains(event.relatedTarget as Node | null)) {
+        this.closeOptions();
+        if (!table.contains(event.relatedTarget as Node | null)) this.clearSelection();
+      }
     });
     this.controls.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !this.panel.hidden) {
@@ -282,6 +303,7 @@ class LiveTable {
   }
 
   private clearSelection() {
+    this.axis = undefined;
     const range = this.range;
     this.range = this.anchor = undefined;
     if (!range) return;
@@ -297,9 +319,42 @@ class LiveTable {
     handle.tabIndex = -1;
     handle.setAttribute('aria-label', `${t('Select all')} ${axis === 'row' ? '↔' : '↕'} ${position[axis] + 1}`);
     handle.setAttribute('aria-keyshortcuts', axis === 'row' ? 'Shift+Space' : 'Control+Space');
+    handle.title = axis === 'row' ? t('Select or drag row (Alt+↑/↓ to move)') : t('Select or drag column');
     handle.addEventListener('mousedown', event => event.preventDefault());
+    let moved = false;
+    handle.addEventListener('pointerdown', start => {
+      moved = false;
+      if (start.button || (axis === 'row' && !position.row) || !this.widget.rendering.canEdit()) return;
+      handle.setPointerCapture(start.pointerId);
+      let marker: HTMLElement | undefined;
+      let slot: number | undefined;
+      const vertical = axis === 'row';
+      const targets = vertical ? this.cells.map(row => row[0].element) : this.cells[0].map(cell => cell.element);
+      const rtl = !vertical && getComputedStyle(handle).direction === 'rtl';
+      handle.onpointermove = event => {
+        if (!moved && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5) return;
+        if (!moved && !this.axisIndices(axis).includes(position[axis])) this.selectAxis(position, axis);
+        moved = true;
+        marker?.removeAttribute('data-drop');
+        const index = targets.findIndex(cell => {
+          const rect = cell.getBoundingClientRect();
+          return vertical ? event.clientY < rect.top + rect.height / 2 :
+            rtl ? event.clientX > rect.left + rect.width / 2 : event.clientX < rect.left + rect.width / 2;
+        });
+        slot = index < 0 ? targets.length : Math.max(Number(vertical), index);
+        marker = targets[Math.min(slot, targets.length - 1)];
+        marker.dataset.drop = `${axis}-${slot === targets.length ? 'end' : 'start'}`;
+      };
+      handle.onlostpointercapture = () => {
+        marker?.removeAttribute('data-drop');
+        handle.onpointermove = handle.onpointerup = handle.onlostpointercapture = null;
+      };
+      handle.onpointerup = () => {
+        if (slot !== undefined) this.applyAxis(axis, 'move', slot);
+      };
+    });
     handle.addEventListener('click', event => {
-      if (!this.widget.rendering.canEdit()) return;
+      if ((moved && event.detail) || !this.widget.rendering.canEdit()) return;
       this.selectAxis(position, axis, event.shiftKey, event.ctrlKey || event.metaKey);
     });
   }
@@ -315,6 +370,36 @@ class LiveTable {
       range.bottom = this.cells.length - 1;
     }
     this.selectRange(anchor, position, range, add ? this.selectedIds() : undefined);
+    this.axis = axis;
+  }
+
+  private axisIndices(axis: Axis) {
+    if (this.axis !== axis || !this.range) return [];
+    const { top, bottom, left, right, selected } = this.range;
+    const rows = axis === 'row';
+    const width = this.cells[0].length;
+    if (rows ? left || right !== width - 1 : top || bottom !== this.cells.length - 1) return [];
+    return Array.from({ length: rows ? bottom - top + 1 : right - left + 1 }, (_, i) => i + (rows ? top : left))
+      .filter(i => !selected || (rows ? this.cells[i].every((_, j) => selected.has(i * width + j))
+        : this.cells.every((_, j) => selected.has(j * width + i))));
+  }
+
+  private applyAxis(axis: Axis, action: AxisEdit, amount = 1) {
+    if (!this.widget.rendering.canEdit()) return;
+    const result = editTableAxis(this.view.state, this.widget.table, axis, action, this.axisIndices(axis), amount);
+    if (!result) return;
+    this.closeOptions();
+    this.view.dispatch({ ...result.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    if (action === 'move' || action === 'up' || action === 'down') {
+      const indices = new Set(result.positions);
+      const selected = new Set<number>();
+      this.cells.forEach((cells, row) => cells.forEach((_, column) => {
+        if (indices.has(axis === 'row' ? row : column)) selected.add(row * cells.length + column);
+      }));
+      const start = { row: 0, column: 0, [axis]: result.positions[0] };
+      this.selectIds(selected, start, start);
+      this.axis = axis;
+    } else focusLiveTableCell(this.view);
   }
 
   private selectedIds() {
@@ -364,6 +449,7 @@ class LiveTable {
   }
 
   private selectCells(anchor: CellPosition, end: CellPosition, range = this.bounds(anchor, end)) {
+    this.axis = undefined;
     this.cells[end.row][end.column].element.focus();
     this.syncPosition(end.row, end.column);
     this.anchor = { row: anchor.row, column: anchor.column };
@@ -403,6 +489,12 @@ class LiveTable {
     const lastColumn = this.cells[row].length - 1;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (event.altKey && !mod && !event.shiftKey && this.axis === 'row' && (key === 'arrowup' || key === 'arrowdown')) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.applyAxis('row', key === 'arrowup' ? 'up' : 'down');
+      return;
+    }
     if (event.altKey || event.defaultPrevented) return;
     if (mod && !event.shiftKey && key === 'a') {
       this.selectCells({ row: 0, column: 0 }, { row: lastRow, column: lastColumn });
@@ -623,6 +715,31 @@ class LiveTable {
   private showOptions() {
     this.toggle.focus();
     this.panel.replaceChildren();
+    const add = (axis: Axis, action: AxisEdit, label: string, count?: HTMLInputElement) => {
+      const button = this.panel.appendChild(this.button(label, 'secondary'));
+      button.addEventListener('click', () => {
+        if (!count || count.reportValidity()) this.applyAxis(axis, action, count?.valueAsNumber);
+      });
+      return button;
+    };
+    const axis = this.axis;
+    const selection = axis && this.axisIndices(axis);
+    if (axis && selection?.length && (axis === 'column' || selection[0] > 0)) {
+      const rows = axis === 'row';
+      const count = this.panel.appendChild(this.root.ownerDocument.createElement('input'));
+      count.type = 'number';
+      count.min = count.value = '1';
+      count.max = '1000';
+      count.required = true;
+      count.setAttribute('aria-label', rows ? t('Rows to insert') : t('Columns to insert'));
+      add(axis, 'before', rows ? t('Insert rows above') : t('Insert columns left'), count);
+      add(axis, 'after', rows ? t('Insert rows below') : t('Insert columns right'), count);
+      add(axis, 'duplicate', rows ? t('Duplicate rows') : t('Duplicate columns'));
+      add(axis, 'delete', rows ? t('Delete selected rows') : t('Delete selected columns')).disabled =
+        !rows && selection.length === this.cells[0].length;
+    }
+    add('row', 'clean', t('Remove empty rows'));
+    add('column', 'clean', t('Remove empty columns'));
     for (const [action, label] of actions) {
       const button = this.panel.appendChild(this.button(label, 'secondary'));
       const count = action === 'remove-row' ? this.cells.length - 1 : this.cells[0].length - 1;
