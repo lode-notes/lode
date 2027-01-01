@@ -37,6 +37,11 @@
     systemPdfViewer?: boolean;
   } = $props();
   const skipConfirmationKey = 'lode.loose-file.skip-edit-confirmation';
+  const widthKey = 'lode.loose-file.full-width';
+  const sizeKey = 'lode.loose-file.text-size';
+  const sizes = ['14px', '16px', '18px', '20px', '24px', '28px'];
+  let fullWidth = $state(localStorage.getItem(widthKey) !== 'false');
+  let textSize = $state(sizes.find(size => size === localStorage.getItem(sizeKey)) ?? '');
   let skipConfirmation = $state(false);
   let dialog: HTMLDialogElement;
   let picker = $state<HTMLInputElement>();
@@ -425,7 +430,8 @@
   <!-- Let providers show Markdown files even if they report a generic MIME type. -->
   <input type="file" hidden bind:this={picker} onchange={readPickedFile} />
 {/if}
-<dialog class="loose-file-viewer" class:standalone data-lode-part="dialog" aria-labelledby="loose-file-title" bind:this={dialog}
+<dialog class="loose-file-viewer" class:standalone class:markdown={file?.kind === 'markdown'}
+  data-lode-part="dialog" aria-labelledby="loose-file-title" bind:this={dialog}
   oncancel={(event) => { event.preventDefault(); void close(); }}
   onkeydown={(event) => {
     if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -434,6 +440,18 @@
     }
   }}>
   <header>
+    {#if file?.kind === 'markdown'}
+      <div class="view-options">
+        <label><input type="checkbox" bind:checked={fullWidth}
+          onchange={event => localStorage.setItem(widthKey, String(event.currentTarget.checked))} /> {t('Full width')}</label>
+        <label>{t('Note text size')}
+          <select bind:value={textSize} onchange={event => localStorage.setItem(sizeKey, event.currentTarget.value)}>
+            <option value="">{t('Default')}</option>
+            {#each sizes as size}<option value={size}>{size}</option>{/each}
+          </select>
+        </label>
+      </div>
+    {/if}
     <h2 id="loose-file-title">{file?.name ?? t('Open file')}</h2>
     {#if file}
       {#if file.path}<p class="muted" dir="auto">{file.path}</p>{/if}
@@ -441,7 +459,9 @@
     {/if}
   </header>
   {#if file}
-    <section class="loose-file-content" class:text-preview={file.kind === 'text' || file.kind === 'docx'} bind:this={content}>
+    <section class="loose-file-content" class:text-preview={file.kind === 'text' || file.kind === 'docx'}
+      class:compact={file.kind === 'markdown' && !fullWidth}
+      style:--loose-size={file.kind === 'markdown' && textSize ? textSize : null} bind:this={content}>
       {#if editing && file.kind === 'text'}
         {#await import('./TextSourceViewer.svelte')}
           <p role="status">{t('Opening text editor…')}</p>
@@ -554,12 +574,23 @@
     display: flex; flex-direction: column; gap: .75rem;
     width: min(900px, calc(100vw - 36px)); max-height: calc(100dvh - 36px); margin: auto; padding: 1rem;
   }
+  dialog.loose-file-viewer.markdown[open] {
+    width: calc(100vw - 36px); height: calc(100dvh - 36px); max-width: none;
+  }
+  .view-options, .view-options label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .view-options { float: inline-end; margin-inline-start: 1rem; gap: 1rem; }
+  @media (max-width: 700px) {
+    .view-options { float: none; margin: 0 0 .5rem; gap: .5rem; }
+  }
+  .compact { width: min(100%, 900px); margin-inline: auto; }
+  .markdown article { font-size: var(--loose-size, var(--reading-size, 16px)); }
+  .markdown textarea { font-size: var(--loose-size, inherit); }
   dialog.loose-file-viewer.standalone[open] {
     width: 100%; height: 100%; max-height: none; max-width: none;
     border: 0; border-radius: 0; box-shadow: none;
   }
-  .standalone .loose-file-content { flex: 1; }
-  .standalone textarea { height: 100%; resize: none; }
+  .standalone .loose-file-content, .markdown .loose-file-content { flex: 1; }
+  .standalone textarea, .markdown textarea { height: 100%; resize: none; }
   h2, p, pre { margin: 0; overflow-wrap: anywhere; }
   .loose-file-content { min-height: 8rem; overflow: auto; }
   .loose-file-content.text-preview { display: flex; flex-direction: column; height: min(55dvh, 38rem); }
