@@ -3063,7 +3063,7 @@
           appUpdateCheck = undefined;
           await downloadAppUpdate(false);
         }
-      } else if (source === 'scheduled' && result.tag && autoCheckAppUpdates && !autoInstallAppUpdates) {
+      } else if (source === 'scheduled' && result.tag && autoCheckAppUpdates && (!appUpdaterAvailable || !autoInstallAppUpdates)) {
         notify(t('Lode {version} is available. See Settings → General.', { version: result.tag }));
       }
     } catch (error) {
@@ -3090,8 +3090,8 @@
     }
   }
 
-  async function openAppRelease(tag: string) {
-    try { await openUrl(`https://github.com/lode-notes/lode/releases/tag/${encodeURIComponent(tag)}`); }
+  async function openAppRelease(url: string) {
+    try { await openUrl(url); }
     catch (error) { uiError = message(error); }
   }
 
@@ -12045,7 +12045,6 @@
           {/each}
         </select>
       </div>
-      <NetworkSettings />
       {#if desktopWindow}
         <div class="settings-row">
           <label for="default-pdf-viewer">{t('PDF viewer')}</label>
@@ -12057,19 +12056,22 @@
             <option value="system">{t('System default')}</option>
           </select>
         </div>
+      {/if}
+      <NetworkSettings />
+      {#if desktopWindow}
         <AppUpdateSettings offline={networkSettings.offline} checkingAppUpdates={!!appUpdateCheck}
           checkingAppUpdatesManually={appUpdateCheck === 'manual'} {downloadingAppUpdate}
           {appUpdateError} {appUpdateResult} appUpdaterAvailable={appUpdaterAvailable ?? false} {autoInstallAppUpdates} {autoCheckAppUpdates}
           oncheck={() => checkForAppUpdates()} oninstall={() => downloadAppUpdate(true)} onrelease={openAppRelease}
-          onautoinstall={(checked) => {
-            autoInstallAppUpdates = checked;
-            saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
-            if (autoInstallAppUpdates) void checkForAppUpdates('enable-auto-install');
-          }}
-          onautocheck={(checked) => {
-            autoCheckAppUpdates = checked;
+          onmode={(mode) => {
+            if (appUpdaterAvailable) {
+              autoInstallAppUpdates = mode === 'install';
+              saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
+            }
+            autoCheckAppUpdates = mode !== 'off';
             saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
-            checkDailyAppUpdate();
+            if (mode === 'install') void checkForAppUpdates('enable-auto-install');
+            else checkDailyAppUpdate();
           }} />
         <DesktopTraySettings {closeToTray} {minimizeToTray}
           onclosechange={(checked) => {

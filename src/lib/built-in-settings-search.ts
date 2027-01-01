@@ -29,11 +29,10 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     ...(options.windows ? [{ page: 'settings', label: t('Hardware acceleration'), target: 'setting-hardware-acceleration' }] as const : []),
     ...(options.desktop ? [
       { page: 'settings', label: t('PDF viewer'), target: 'default-pdf-viewer', description: t('System default') },
-      { page: 'settings', label: t('Automatically check for updates'), target: 'auto-check-app-updates' },
+      { page: 'settings', label: t('Automatic updates'), target: 'update-mode', description: options.updater ? t('Automatically install updates') : t('Automatically check for updates') },
       { page: 'settings', label: t('Close to tray'), target: 'close-to-tray' },
       { page: 'settings', label: t('Minimize to tray'), target: 'minimize-to-tray' },
     ] as const : []),
-    ...(options.desktop && options.updater ? [{ page: 'settings', label: t('Automatically install updates'), target: 'auto-install-app-updates' }] as const : []),
     { page: 'settings', label: t('Guided tour'), target: 'start-settings-tour' },
     { page: 'editor-settings', label: t('New footnote placement'), target: 'new-footnote-placement' },
     { page: 'editor-settings', label: t('Show footnote editing prompt'), target: 'footnote-prompt' },

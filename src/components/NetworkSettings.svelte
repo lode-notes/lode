@@ -34,17 +34,6 @@
   <legend>{t('Network')}</legend>
   <div class="settings-row settings-group-row">
     <div>
-      <label for="offline-mode">{t('Offline mode')}</label>
-      <p id="offline-mode-description" class="muted setting-description">
-        {t('Pause Lode network activity, including Sync, catalogs, update checks, and plugin requests.')}
-      </p>
-    </div>
-    <input id="offline-mode" type="checkbox" role="switch" class="settings-switch"
-      checked={networkSettings.offline} disabled={saving} aria-describedby="offline-mode-description"
-      onchange={(event) => changeOffline(event.currentTarget)} />
-  </div>
-  <div class="settings-row">
-    <div>
       <label for="remote-media">{t('Allow remote media')}</label>
       <p id="remote-media-description" class="muted setting-description">
         {t('Load external images, audio, and video embedded in notes while online. Local previews remain available.')}
@@ -53,6 +42,17 @@
     <input id="remote-media" type="checkbox" role="switch" class="settings-switch"
       checked={networkSettings.remoteMedia} aria-describedby="remote-media-description"
       onchange={(event) => changeRemoteMedia(event.currentTarget)} />
+  </div>
+  <div class="settings-row">
+    <div>
+      <label for="offline-mode">{t('Offline mode')}</label>
+      <p id="offline-mode-description" class="muted setting-description">
+        {t('Pause Lode network activity, including Sync, catalogs, update checks, and plugin requests.')}
+      </p>
+    </div>
+    <input id="offline-mode" type="checkbox" role="switch" class="settings-switch"
+      checked={networkSettings.offline} disabled={saving} aria-describedby="offline-mode-description"
+      onchange={(event) => changeOffline(event.currentTarget)} />
   </div>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
 </fieldset>
