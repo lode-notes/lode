@@ -22,6 +22,7 @@ import stylesheet from './document-export.css?raw';
 export const exportStylesheet = stylesheet;
 
 export interface ExportSource {
+  continuePage?: boolean;
   title: string;
   path: string;
   markdown: string;
@@ -203,6 +204,7 @@ export async function preparePrintExport(sources: readonly ExportSource[], layou
       const chapter = await prepareExportContent(source, 'note', standalone, true, collection);
       prepared.push(chapter);
       chapter.content.className = 'export-chapter';
+      if (source.continuePage) chapter.content.classList.add('continue-page');
       chapter.content.id = collection.chapters.get(source.path)!.id;
       documentContent.append(chapter.content);
     }
@@ -237,9 +239,10 @@ export async function renderDocumentContent(source: ExportSource, layout: Export
   finally { detach(); }
 }
 
-export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {
-  const { markup } = await prepareExport(source, layout, true);
-  return exportHtmlDocument(markup, source.title);
+export async function standaloneHtml(source: ExportSource, layout: ExportLayout, group?: { name: string; sources: ExportSource[] }) {
+  const { markup, dispose } = await preparePrintExport(group?.sources ?? [source], layout, true);
+  try { return exportHtmlDocument(markup, group?.name ?? source.title); }
+  finally { dispose(); }
 }
 
 function exportHtmlDocument(markup: string, name: string) {

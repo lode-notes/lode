@@ -121,6 +121,15 @@ export function linkFragment(target: string) {
   return hash === -1 ? '' : decoded(target.slice(hash + 1));
 }
 
+export function folderWikiLink(path: string) {
+  const target = path.replace(/[%\]#|]/g, encodeURIComponent);
+  return `folder:${target}|${fileName(path).replace(/[\]|]/g, ' ')}`;
+}
+
+export function folderLinkTarget({ target, wiki }: VaultLink) {
+  if (wiki && /^folder:(?!:)/i.test(target)) return decoded(target.slice(7).trim());
+}
+
 export function validProjectLinkName(name: string) {
   return name.trim().length > 0 && !/[\\/:\[\]#|\x00-\x1f]/u.test(name);
 }

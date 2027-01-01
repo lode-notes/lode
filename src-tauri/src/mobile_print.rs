@@ -7,7 +7,10 @@ use tauri::{
 pub fn init() -> TauriPlugin<Wry> {
     Builder::new("lode-print")
         .setup(|app, api| {
+            #[cfg(target_os = "android")]
             let handle = api.register_android_plugin("app.lode.mobile", "PrintPlugin")?;
+            #[cfg(target_os = "ios")]
+            let handle = lode_plugin_folders_ios::register_print(api)?;
             app.manage(handle);
             Ok(())
         })

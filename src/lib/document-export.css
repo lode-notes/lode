@@ -43,6 +43,9 @@
 .export-chapter + .export-chapter { margin-top: 2.5em; }
 
 @media screen {
+  .export-content .note-page-break, .export-chapter + .export-chapter:not(.continue-page) {
+    border-top: 1px dashed #87948c; margin-block: 1.5em; padding-top: .75em;
+  }
   .standalone-export { background: #edf1ed; margin: 0; }
   .standalone-export .export-content { max-width: 51rem; margin: 2rem auto; padding: clamp(1rem, 5vw, 3rem); }
   .standalone-export .export-content.slides { max-width: 60rem; background: transparent; padding: 0 1rem; }
@@ -58,7 +61,8 @@
   .print-surface { display: block; }
   .export-content { page: lode-note; print-color-adjust: exact; }
   .export-content.slides { page: lode-slide; }
-  .export-chapter + .export-chapter { margin-top: 0; break-before: page; }
+  .export-chapter + .export-chapter:not(.continue-page) { margin-top: 0; page-break-before: always; break-before: page; }
+  .export-content:not(.slides) .note-page-break { height: 0; page-break-after: always; break-after: page; }
   .export-slide { box-sizing: border-box; padding: .55in .65in; break-after: page; }
   .export-slide:last-child { break-after: auto; }
   .export-content :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; line-height: normal; }

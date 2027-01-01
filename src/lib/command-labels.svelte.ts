@@ -134,6 +134,7 @@ export function commandLabel(source: string): string {
     case "Green": return t("Green");
     case "Heading": return t("Heading");
     case "Horizontal divider": return t("Horizontal divider");
+    case "Page break": return t("Page break");
     case "Image link": return t("Image link");
     case "Indent list subtree": return t("Indent list subtree");
     case "Inline code": return t("Inline code");

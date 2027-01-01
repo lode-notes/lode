@@ -107,6 +107,35 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       assert.equal(await combined.getPageIndex(destination[0]), 1);
       assert.ok(links.some((link) => link.dest === sectionTarget), 'the link points to that destination');
     } finally { await combinedTask.destroy(); }
+    for (const explicit of [false, true]) {
+      await surface.evaluate(async (root, explicit) => {
+        const { preparePrintExport } = await import('/src/lib/document-export.ts');
+        const { LinkResolver } = await import('/src/lib/paths.ts');
+        const resolver = new LinkResolver(['A.md', 'B.md']);
+        const first = '# B\n\n[[A|See A]]\n\n```\n<!-- lode:page-break -->\n```';
+        const notes = [
+          { path: 'B.md', title: 'B', markdown: first },
+          { path: 'A.md', title: 'A', continuePage: true,
+            markdown: '# A\n\nBefore' + (explicit ? '\n\n<!-- lode:page-break -->\n\nAfter' : '') },
+        ].map(note => ({ ...note, resolver, vault: null }));
+        const prepared = await preparePrintExport(notes, 'note', true);
+        root.innerHTML = prepared.markup;
+        prepared.dispose();
+      }, explicit);
+      assert.equal(await surface.locator('.note-page-break').count(), Number(explicit));
+      assert.equal(await surface.locator('a').first().getAttribute('href'), '#export-chapter-2');
+      const task = getDocument({ data: new Uint8Array(await page.pdf({ preferCSSPageSize: true, outline: true, tagged: true })) });
+      try {
+        const pdf = await task.promise;
+        assert.equal(pdf.numPages, explicit ? 2 : 1);
+        assert.deepEqual((await pdf.getOutline()).map(item => item.title), ['B', 'A']);
+        if (explicit) {
+          const text = (await (await pdf.getPage(2)).getTextContent()).items.map(item => item.str).join(' ');
+          assert.match(text, /After/);
+          assert.doesNotMatch(text, /Before/);
+        }
+      } finally { await task.destroy(); }
+    }
   } finally {
     await browser?.close();
     await server.close();

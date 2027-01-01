@@ -1718,7 +1718,7 @@ export class Workspace {
     const pathStyle = this.linkSettings.wikiPathStyle;
     const { resolver, aliases } = this.wikiCatalog;
     const suggestions = await wikiSuggestions(query, {
-      resolver, aliases, from, notes: this.notes, canCreate: allowCreate && Boolean(vault) && !this.busy, pathStyle,
+      resolver, aliases, from, entries: allowCreate ? entries : undefined, notes: this.notes, canCreate: allowCreate && Boolean(vault) && !this.busy, pathStyle,
       headings: (path) => (path === from ? liveHeadings?.() : undefined) ?? this.index.get(path)?.headings ?? [],
     }, signal);
     return signal.aborted || entries !== this.entries || vault !== this.vault || pathStyle !== this.linkSettings.wikiPathStyle

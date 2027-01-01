@@ -156,6 +156,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lode_sync_linux_k
 
 ## Mobile Sync
 
+In **Files**, open a synced note or folder’s menu and choose **Keep attachments offline**. Lode saves the current versions of linked and embedded project files. For folders it includes subfolders, files stored there, and attachments linked from those notes even if stored elsewhere. Run it again after adding or replacing files, or to retry interrupted downloads. Files already available offline are skipped.
+
 In a configured Android or iPhone build, tap **Lode Sync**, sign in, and unlock with another device, the Sync passphrase, or the recovery key. Open the project from the Projects picker or choose **Open in workspace** in Sync. The file tree supports creating, renaming, and deleting empty folders.
 
 Project-wide Markdown changes, including note moves and link updates, use an encrypted local undo history. Use **Undo last project change** or **Redo project change** from the command palette. Lode checks the current notes before changing them again. Each change can include up to 1,000 notes or 4 MiB of text changes.

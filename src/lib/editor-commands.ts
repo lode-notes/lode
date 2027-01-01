@@ -5,6 +5,7 @@ import type { PaletteEntry } from './commands';
 import { listDirective, listItemOnLine, orderedListBreak, orderedListStyle } from './list-subtree';
 import { isOrderedListDirective, orderedListDirective, outlinePattern, type OrderedListMarker } from './ordered-list-style';
 import { insertTable } from './markdown-tables';
+import { pageBreakMarker } from './markdown';
 import { matchesSlashQuery } from './slash-menu';
 import type { SlashQuery } from './slash-menu';
 import { textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
@@ -62,6 +63,7 @@ export const markdownActions: readonly MarkdownAction[] = [
   { id: 'insert-mermaid-block', title: 'Insert Mermaid block', detail: 'Block', keywords: 'diagram flowchart fence', prefix: '```mermaid\n', suffix: '\n```', block: true },
   { id: 'insert-math-block', title: 'Insert math block', detail: 'Block', keywords: 'equation display latex tex', prefix: '$$\n', suffix: '\n$$', block: true },
   { id: 'insert-divider', title: 'Horizontal divider', detail: 'Block', keywords: 'line horizontal rule separator', prefix: '---', standalone: true, block: true },
+  { id: 'insert-page-break', title: 'Page break', detail: 'Block', keywords: 'print pdf new page', prefix: pageBreakMarker, standalone: true, block: true },
   { id: 'insert-bold', title: 'Bold', detail: 'Formatting', keywords: 'strong emphasis', prefix: '**', placeholder: 'Bold text', suffix: '**' },
   { id: 'insert-italic', title: 'Italic', detail: 'Formatting', keywords: 'emphasis', prefix: '*', placeholder: 'Italic text', suffix: '*' },
   { id: 'insert-strikethrough', title: 'Strikethrough', detail: 'Formatting', keywords: 'strike crossed out', prefix: '~~', placeholder: 'Struck text', suffix: '~~' },

@@ -17,7 +17,7 @@ mod local_mcp;
 mod loose_file;
 mod media;
 mod mermaid_engine;
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 mod mobile_print;
 #[cfg(mobile)]
 mod mobile_projects;
@@ -224,12 +224,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
         .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
-    let builder = builder
-        .plugin(mobile_print::init())
-        .plugin(lode_sync::android_credentials_plugin());
+    let builder = builder.plugin(lode_sync::android_credentials_plugin());
     let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(mobile)]
     let builder = builder
+        .plugin(mobile_print::init())
         .plugin(capture::mobile_shortcuts())
         .plugin(community::platform::mobile_folders::init());
     #[cfg(windows)]
@@ -314,7 +313,7 @@ pub fn run() {
             mobile_projects::mobile_projects,
             #[cfg(mobile)]
             mobile_projects::mobile_export,
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             mobile_print::mobile_print_document,
             #[cfg(desktop)]
             open_detached_note,

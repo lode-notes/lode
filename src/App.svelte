@@ -52,6 +52,8 @@
   import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import ListTree from '@lucide/svelte/icons/list-tree';
+  import Lock from '@lucide/svelte/icons/lock';
+  import LockOpen from '@lucide/svelte/icons/lock-open';
   import List from '@lucide/svelte/icons/list';
   import Tag from '@lucide/svelte/icons/tag';
   import TerminalIcon from '@lucide/svelte/icons/terminal';
@@ -157,6 +159,7 @@
   import { localizePluginLabel } from './lib/plugin-labels.svelte';
   import { interfaceLanguages, language, languagePreferenceKey, loadInterfaceLanguage, setInterfaceLanguage, systemLanguageOption, t } from './lib/i18n.svelte';
   import PrintOptions from './components/PrintOptions.svelte';
+  import ExportOrder from './components/ExportOrder.svelte';
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
@@ -215,6 +218,7 @@
   import type { RecoveryItem } from './lib/recovery';
   import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
   import type { VaultLink } from './lib/paths';
+  import { folderLinkTarget, folderWikiLink } from './lib/paths';
   import { encodePath, markdownFileLink } from './lib/markdown-file-link';
   import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
   import type { VaultEntry } from './lib/vault';
@@ -297,7 +301,7 @@
   import { loadTagColors, moveTagColors, planTagMoves, saveTagColors, type TagColor } from './lib/tag-browser';
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
-  import { androidApp, closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
+  import { androidApp, closeMobileProjectZipPreview, listMobileProjects, mobileApp, mobileProject, previewMobileProjectZip, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileQueuedEdits, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
@@ -306,6 +310,8 @@
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
+  const editLockKey = 'lode.mobile-edit-lock.v1';
+  let editLocked = $state(mobileApp && loadEnabledPreference(editLockKey));
   const systemPdfViewerKey = 'lode.pdf.use-system-viewer';
   let systemPdfViewer = $state(loadEnabledPreference(systemPdfViewerKey));
   const webClipperGuide = '/import-export/web-clipper/';
@@ -624,6 +630,7 @@
   let restorePrintDialog: (() => void) | undefined;
   let viewportWidth = $state(window.innerWidth);
   let drawer = $state<Panel>();
+  let floatingOutline = $state<HTMLElement>();
   let localGraphOpen = $state(false);
   let closeGraphButton = $state<HTMLButtonElement>();
   let bookmarks = $state.raw(loadBookmarks());
@@ -3478,7 +3485,7 @@
     return showModal('export');
   }
 
-  async function openGroupExport(paths: readonly string[], name = 'Selected notes') {
+  async function openGroupExport(paths: readonly string[], name = t('Selected notes')) {
     if (exportBusy || settingsTransferBusy || model.managingFiles || !model.vault) return;
     const vault = model.vault;
     const resolver = model.resolver;
@@ -3602,8 +3609,8 @@
         if (result) report(typeof result === 'string' ? result : 'HTML exported');
         return;
       }
-      if (mobilePrintAvailable) {
-        await printMobileDocument(exportFileName(source.title), await standaloneHtml(source, layout), layout === 'slides');
+      if (mobileApp) {
+        await printMobileDocument(exportFileName(group?.name ?? source.title), await standaloneHtml(source, layout, group), layout === 'slides');
         return;
       }
       const nativePdf = action === 'pdf' && windowsDesktop;
@@ -3893,6 +3900,7 @@
         { label: t('Show in file manager'), icon: FolderOpen,
           run: () => vault.showInFileManager(path, kind === 'folder' ? 'folder' : 'file') },
       ] : []),
+      ...(kind === 'folder' ? [{ label: t('Copy link'), icon: Link2, run: () => copy(`[[${folderWikiLink(path)}]]`, false) }] : []),
       ...projectPathActions(path),
     ];
   }
@@ -4180,7 +4188,7 @@
   }
 
   function togglePreviewTask(document: NoteDocument, index: number, source: string, offset: number, checked: boolean) {
-    if (model.busy || model.documents.get(document.active) !== document || document.draft !== source) return false;
+    if (editLocked || model.busy || model.documents.get(document.active) !== document || document.draft !== source) return false;
     const editor = paneUI[index].editor ?? paneUI.find((ui, position) => ui.editor && panes[position]?.active === document.active)?.editor;
     if (editor) return editor.setTask(source, offset, checked);
     const change = taskMarkerChange(source.slice(offset - 1, offset + 2), offset, checked);
@@ -4306,6 +4314,43 @@
     ];
   }
 
+  const offlineBatches = new WeakSet<MobileSyncVault>();
+  async function keepAttachmentsOffline(vault: MobileSyncVault, path: string, folder: boolean) {
+    if (model.vault !== vault || offlineBatches.has(vault)) return;
+    offlineBatches.add(vault);
+    try {
+      const { entries, resolver } = model;
+      const selected = entries.filter(file => folder ? pathInFolder(file.path, path) : file.path === path);
+      const targets = new Set(selected.filter(file => file.kind === 'attachment').map(file => file.path));
+      let failed = 0;
+      notify(t('Checking attachments…'));
+      for (const file of selected) {
+        if (model.vault !== vault) return;
+        if (file.kind !== 'note') continue;
+        try {
+          const source = model.documents.get(file.path)?.draft ?? await vault.readNote(file.path);
+          for (const link of noteAttachmentReferences(source).links) {
+            const target = resolver.resolve(file.path, link);
+            if (target) targets.add(target);
+          }
+        } catch { failed++; }
+      }
+      const files = entries.filter(file => file.kind === 'attachment' && targets.has(file.path));
+      const pending = files.filter(file => !file.availableOffline);
+      for (const [index, file] of pending.entries()) {
+        if (model.vault !== vault) return;
+        notify(t('Saving attachment {current} of {total} offline…', { current: index + 1, total: pending.length }));
+        try { await vault.setAttachmentOffline(file.path, true); }
+        catch { failed++; }
+      }
+      if (model.vault !== vault) return;
+      if (pending.length) await model.refreshTree();
+      if (model.vault === vault) notify(failed
+        ? t('Could not read or download {count} files. Try again to finish.', { count: failed })
+        : t('Attachments available offline: {count}', { count: files.length }));
+    } finally { offlineBatches.delete(vault); }
+  }
+
   function treeContextMenu(event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) {
     if (model.busy) return;
     const { path, kind } = entry;
@@ -4340,7 +4385,7 @@
     if (model.vault) {
       const vault = model.vault;
       if (kind === 'note') management.push(...fileCommands(path).map(({ title, run }) => ({ label: title, run })));
-      if (desktopWindow && folder) {
+      if (desktop && folder) {
         const paths = model.entries.filter((entry) => entry.kind === 'note' && pathInFolder(entry.path, path)).map((entry) => entry.path);
         if (paths.length) management.push({ label: t('Export folder as PDF'), run: () => openGroupExport(paths, fileName(path)) });
       }
@@ -4349,6 +4394,10 @@
         ...(vault instanceof MobileSyncVault ? [{ label: t('Rename attachment'), run: () => openRenameDialog('rename-attachment', path) }] : []),
         { label: t('Move file'), run: () => openMoveDialog([path]) },
         { label: t('Delete attachment'), run: () => confirmAttachmentTrash(vault, [path], false) });
+      if ((kind === 'folder' || kind === 'note') && vault instanceof MobileSyncVault) {
+        management.unshift({ label: t('Keep attachments offline'), disabled: offlineBatches.has(vault),
+          run: () => keepAttachmentsOffline(vault, path, kind === 'folder') });
+      }
       if (kind === 'attachment' && vault instanceof MobileSyncVault) {
         management.unshift({
           label: entry.availableOffline ? t("Remove offline copy") : t("Keep offline"),
@@ -5018,7 +5067,7 @@
   function dropAttachments(event: DragEvent, document: NoteDocument, index: number) {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
-    if (!model.vault || model.busy) return;
+    if (editLocked || !model.vault || model.busy) return;
     const files = transferAttachments(event.dataTransfer);
     if (!files.length) { notify('Drop files to attach them to this note.'); return; }
     focusedPane = index;
@@ -5662,6 +5711,14 @@
       else showTag(link.target);
       return;
     }
+    const folder = folderLinkTarget(link);
+    if (folder !== undefined) {
+      const entry = model.entries.find(item => item.kind === 'folder' && item.path === folder);
+      if (!entry) { notify(`File not found: ${folder}`); return; }
+      revealInFiles(entry.path, 'folder');
+      showFolderPreview(entry.path);
+      return;
+    }
     const projectLink = projectLinkTarget(link);
     if (projectLink) return openLinkedProject(projectLink, index);
     if (!link.wiki && externalUrl(link.target)) {
@@ -5943,6 +6000,7 @@
 
   function runTaskCommand(action: Parameters<Editor['editTask']>[0]) {
     const status = activeEditor?.editTask(action);
+    if (typeof status === 'object') return notify(status.label);
     if (status) notify(action === 'convert' ? 'List item converted to task'
       : `Task marked ${status === 'doing' ? 'In progress' : status === 'done' ? 'Done' : 'To do'}`);
   }
@@ -9587,7 +9645,6 @@
       { id: 'export-html', title: t("Export note as HTML"), detail: activePath || t('Export'), category: t("Export"), icon: Globe,
         run: () => exportCurrentNote('html'), keywords: 'save standalone web page' },
       { id: 'export-pdf', title: t("Export note as PDF"), detail: activePath || t('Export'), category: t("Export"), icon: Printer,
-        unavailable: mobileApp && !mobilePrintAvailable ? 'PDF printing is unavailable on this device.' : undefined,
         run: () => mobileApp ? exportCurrentNote('pdf') : openExport(), keywords: 'save print document' },
     );
     addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
@@ -10626,6 +10683,12 @@
         {/if}
         {#if note}
           {@const mode = views.find(({ id }) => id === view) ?? views[0]}
+          {#if mobileApp}
+            <button class="icon-button" id="mobile-edit-lock" type="button" aria-label={t('Read-only')} aria-pressed={editLocked}
+              onclick={() => { editLocked = !editLocked; saveEnabledPreference(editLockKey, editLocked); }}>
+              {#if editLocked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
+            </button>
+          {/if}
           {#if panelButtonVisible('find')}
             <button id="find-in-note-button" class="icon-button" type="button" data-tooltip={toolbarTooltip(t('Find in note'), 'find')} aria-label={t('Find in note')}
               disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
@@ -10754,7 +10817,7 @@
                 aria-expanded={menuRequest?.trigger?.id === 'file-selection-actions'}
                 onclick={(event) => toggleButtonMenu(event.currentTarget, t('Selection actions'), [treeSelectionActions(selectedEntries)], 'explorer')}>{t('Selection actions')}</button>
               <button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy} onclick={() => openMarkdownFormatting()}>{t('Format selected')}</button>
-              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>{t('Export PDF')}</button>{/if}
+              {#if desktop}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>{t('Export PDF')}</button>{/if}
               <button class="icon-button small" title={t('Clear selection')} aria-label={t('Clear selection')} disabled={workspaceBusy} onclick={() => changeTreeSelection()}><X size={15} /></button>
             </div>
           {/if}
@@ -10988,9 +11051,9 @@
                {@const cover = noteCover(frontmatter(document.draftSnapshot)?.text ?? '')}
                {@const editorKey = { document, revision: document.documentRevision }}
                {@const blockFocus = ui.blockFocus?.document === document ? ui.blockFocus : undefined}
-               {@const onrename = (title: string) => renameInlineTitle(document, title)}
+               {@const onrename = editLocked ? undefined : (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
-                  path: document.active, vault: model.vault, resolver: model.resolver, saveBlockEmbed, pluginSyntax, pluginSerializers,
+                  path: document.active, vault: model.vault, resolver: model.resolver, saveBlockEmbed: editLocked ? undefined : saveBlockEmbed, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
                   canvasEmbeds: canvasEmbeds?.[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                  trustedMarkdown, listPattern,
@@ -10999,7 +11062,7 @@
                  {#if cover && model.vault && !distractionFree}
                    {@const path = model.resolver.resolve(document.active, { target: cover.target, wiki: false })}
                    <NoteCover vault={model.vault} path={path && imageType(path) ? path : undefined} position={cover}
-                     disabled={!canEditCover(document)} onchoose={() => openNoteCover(index)}
+                     disabled={editLocked || !canEditCover(document)} onchoose={() => openNoteCover(index)}
                      onposition={(position) => changeNoteCover(document, cover.target, position)}
                      onremove={() => changeNoteCover(document, cover.target)} />
                  {/if}
@@ -11063,7 +11126,7 @@
                    {/if}
                  </section>
                {/if}
-               {#if !blockFocus && document.draftDocument.length === 0}
+               {#if !editLocked && !blockFocus && document.draftDocument.length === 0}
                  <div class="add-yaml-prompt">
                    <button class="secondary" type="button" disabled={workspaceBusy || document.outsideVersion !== undefined}
                      onclick={() => openAddYaml(index)}><Plus size={15} /> {t("Add YAML")}</button>
@@ -11079,7 +11142,7 @@
                       <p class="pane-placeholder">{t("Opening editor…")}</p>
                     {:then { default: Editor }}
                       {#key editorKey}
-                          <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} cover={coverHeader} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          <Editor bind:this={ui.editor} value={document.draftDocument} readonly={editLocked} {title} {titleIcon} cover={coverHeader} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={quietWorkspaceChange} {analyzeFootnotes} {newFootnotePlacement} {showFootnotePrompt}
                            showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
                            {rememberFoldedSections}
@@ -11129,7 +11192,7 @@
                      {#snippet readingPreview(onnavigate: (link: VaultLink) => void)}
                         <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} cover={coverHeader} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draftSnapshot.length >= backgroundNoteLength ? loadEditor() : undefined}
-                      tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
+                      tasksDisabled={editLocked || workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
                         ? () => closeReadingFind(index) : undefined}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
@@ -11234,6 +11297,17 @@
     </div>
       {@render pluginDock('right')}
     </div>
+    {#if mobileApp && note && !attachment && sections.length && !drawer && !distractionFree}
+      {#key activePath}
+        <button class="floating-outline-button" aria-label={t("Outline")} popovertarget="floating-outline">
+          <ListTree size={20} aria-hidden="true" />
+        </button>
+        <aside id="floating-outline" bind:this={floatingOutline} popover="auto" aria-label={t("Outline")}>
+          <Outline {sections} readonly selected={currentHeading} colors={previewColors} updating={note.outlineUpdating}
+            onjump={(section, index) => { floatingOutline?.hidePopover(); jumpFromOutline(section, index); }} />
+        </aside>
+      {/key}
+    {/if}
   </main>
 
   {#if linksPanel || autoDetails}
@@ -11296,7 +11370,7 @@
               {#if tab === 'outline'}
                 {#if activePath && !attachment}
                   {#key activePath}
-                    <Outline {sections} source={layout.outlineWordCounts ? draftSnapshot : undefined} colors={previewColors} readonly={workspaceBusy}
+                    <Outline {sections} source={layout.outlineWordCounts ? draftSnapshot : undefined} colors={previewColors} readonly={editLocked || workspaceBusy}
                       updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
                       contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
                       onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}
@@ -11913,7 +11987,7 @@
     {@const invalidPage = !mobileApp && exportLayout === 'note' && !!printSettingsError(printSettings)}
     <div class="modal-form">
       {#if exportGroup}
-        <p>{exportGroup.name} · {exportGroup.sources.length} {exportGroup.sources.length === 1 ? 'note' : 'notes'}</p>
+        <p>{exportGroup.name} · {exportGroup.sources.length}</p>
         {#if windowsDesktop && exportGroup.sources.length > 1}
           <label for="export-group-mode">{t("PDF output")}</label>
           <select id="export-group-mode" bind:value={exportSeparately} disabled={exportBusy}>
@@ -11921,8 +11995,12 @@
             <option value={true}>{t("One PDF per note")}</option>
           </select>
         {/if}
+        {#if !exportSeparately && exportGroup.sources.length > 1}
+          <ExportOrder sources={exportGroup.sources} busy={exportBusy}
+            onchange={sources => { if (exportGroup) exportGroup = { ...exportGroup, sources }; }} />
+        {/if}
       {:else}
-        <label for="export-layout">{mobileApp && !mobilePrintAvailable ? 'HTML layout' : 'Print, PDF, and HTML layout'}</label>
+        <label for="export-layout">{t('Print, PDF, and HTML layout')}</label>
         <select id="export-layout" bind:value={exportLayout} disabled={exportBusy}>
           <option value="note">{t("Note")}</option>
           <option value="slides">{t("Slides")}</option>
@@ -11934,9 +12012,9 @@
           title={exportGroup?.name ?? exportSource.title} busy={exportBusy} windows={windowsDesktop} separate={!!exportGroup && exportSeparately} />
       {/if}
       <div class="recovery-actions" aria-busy={exportBusy}>
-        {#if mobilePrintAvailable}
+        {#if mobileApp}
           <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> {t("Print or save as PDF")}</button>
-        {:else if !mobileApp}
+        {:else}
           {#if !exportGroup || !exportSeparately}
             <button class="primary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('print')}><Printer size={15} /> {t("Print")}</button>
           {/if}

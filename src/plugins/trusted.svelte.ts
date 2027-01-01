@@ -453,7 +453,6 @@ export class TrustedPlugins {
             if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
             return host.workspace.openView(path, pane);
           },
-          registerFileViewer: (extension, mount, options) => registerFileViewer(extension, mount, options?.searchText),
           registerAttachmentSearch: (extension, mount, searchText) => registerFileViewer(extension, mount, searchText, true),
           registerWidget: (location, mount) => add('widgets', { owner, location, mount: wrap(mount), key: this.nextWidget++ }),
         },
@@ -507,7 +506,7 @@ export class TrustedPlugins {
           },
         },
       } satisfies Omit<TrustedPluginDesktop, keyof TrustedPluginContextV15 | 'workspace'> & {
-        workspace: Omit<TrustedPluginDesktop['workspace'], 'onPaneChange' | 'registerViewType' | 'createView' | 'getViews'>;
+        workspace: Omit<TrustedPluginDesktop['workspace'], 'registerFileViewer' | 'onPaneChange' | 'registerViewType' | 'createView' | 'getViews'>;
       };
       const register = (type: PluginExternalRequest['type'], action: string, callback: (request: PluginExternalRequest) => void | Promise<void>) => {
         check();
@@ -551,6 +550,7 @@ export class TrustedPlugins {
 
       const viewTypes = new Map<string, { type: PluginCustomView; closeViews: Set<PluginCleanup> }>();
       const workspace: PluginViewWorkspace = {
+        registerFileViewer: (extension, mount, options) => registerFileViewer(extension, mount, options?.searchText),
         getPanes: host.panes.getPanes,
         onPaneChange: (listener) => {
           check();

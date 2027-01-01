@@ -25,6 +25,12 @@ export function liveTableMenu(target: Element, modKey: string) {
 }
 let removalCountId = 0;
 
+function fitCell(input: HTMLTextAreaElement) {
+  if (CSS.supports('field-sizing', 'content')) return;
+  input.style.height = 'auto';
+  input.style.height = `${input.scrollHeight}px`;
+}
+
 export function focusLiveTableCell(view: EditorView) {
   const table = tableAt(view.state);
   if (!table) return false;
@@ -77,7 +83,7 @@ class LiveTable {
   private readonly controls: HTMLDivElement;
   private readonly toggle: HTMLButtonElement;
   private readonly panel: HTMLDivElement;
-  private active?: { row: number; column: number; input: HTMLInputElement };
+  private active?: { row: number; column: number; input: HTMLTextAreaElement };
   private writing = false;
   private anchor?: CellPosition;
   private range?: TableCellRange;
@@ -108,25 +114,31 @@ class LiveTable {
             this.dragged = false;
             if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey ||
                 !this.widget.rendering.canEdit() ||
-                (event.target as Element).closest('input, button, summary, a, .note-embed-content')) return;
+                (event.target as Element).closest('input, textarea, button, summary, a, .note-embed-content')) return;
             const events = new AbortController();
             this.drag = { start: position, events };
             const finish = () => this.endDrag();
             doc.addEventListener('pointerup', finish, { capture: true, signal: events.signal });
             doc.addEventListener('pointercancel', finish, { capture: true, signal: events.signal });
-            // A drag across the grid selects cells rather than starting a native text selection.
-            event.preventDefault();
+            // Keep native text selection within a cell until the pointer crosses into another.
+            if (event.shiftKey) event.preventDefault();
+            else {
+              this.clearSelection();
+              const selection = doc.getSelection();
+              if (selection && content.contains(selection.anchorNode)) selection.removeAllRanges();
+            }
           });
           element.addEventListener('pointerover', (event) => {
             const start = this.drag?.start;
             if (!(event.buttons & 1) || !start || (start === position && !this.dragged)) return;
             if ((event.target as Element).closest('.note-embed-content')) return;
             this.dragged = true;
+            doc.getSelection()?.removeAllRanges();
             this.selectCells(start, position);
           });
           element.addEventListener('click', (event) => {
             const target = event.target as Element;
-            if (event.defaultPrevented || target.closest('input, button, summary, .note-embed-content')) return;
+            if (event.defaultPrevented || target.closest('input, textarea, button, summary, .note-embed-content')) return;
             if (this.dragged && event.detail) {
               event.preventDefault();
               return;
@@ -138,6 +150,14 @@ class LiveTable {
               event.preventDefault();
               this.selectCells(this.anchor ?? this.active ?? position, position);
               return;
+            }
+            const selection = doc.getSelection();
+            if (selection && content.contains(selection.anchorNode) && content.contains(selection.focusNode)) {
+              if (!selection.isCollapsed) return;
+              if (selection.anchorNode === content.firstChild && content.textContent === this.value(row, column)) {
+                this.edit(row, column, selection.anchorOffset);
+                return;
+              }
             }
             this.edit(row, column);
           });
@@ -218,7 +238,10 @@ class LiveTable {
       if (active?.row === row && active.column === column) {
         if (!this.writing) {
           const source = this.value(row, column);
-          if (source !== (previous.table.rows[row].cells[column]?.value ?? '')) active.input.value = source;
+          if (source !== (previous.table.rows[row].cells[column]?.value ?? '')) {
+            active.input.value = source;
+            fitCell(active.input);
+          }
         }
       } else {
         this.render(cell, this.value(row, column), renderingChanged);
@@ -301,6 +324,8 @@ class LiveTable {
 
   private copyCells(event: ClipboardEvent, position: CellPosition, cut = false) {
     if (!event.clipboardData || event.defaultPrevented) return;
+    const selection = this.root.ownerDocument.getSelection();
+    if (!this.range && selection && !selection.isCollapsed && this.root.contains(selection.anchorNode)) return;
     const range = this.range ?? this.bounds(position, position);
     const { top, bottom, left, right } = range;
     const grid = this.cells.slice(top, bottom + 1).map((cells, row) =>
@@ -322,15 +347,15 @@ class LiveTable {
     if (cell.content.firstElementChild) queueMicrotask(() => { if (cell.content.isConnected) hydrate(cell.content); });
   }
 
-  edit(row: number, column: number) {
+  edit(row: number, column: number, offset?: number) {
     const cell = this.cells[row]?.[column];
     if (!cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
     if (this.active?.row === row && this.active.column === column) return true;
     this.active?.input.blur();
     this.clearSelection();
     this.closeOptions();
-    const input = this.root.ownerDocument.createElement('input');
-    input.type = 'text';
+    const input = this.root.ownerDocument.createElement('textarea');
+    input.rows = 1;
     input.className = 'cm-live-table-input';
     input.setAttribute('aria-label', `${row ? `Row ${row}` : 'Header'}, column ${column + 1}`);
     input.value = this.value(row, column);
@@ -347,7 +372,16 @@ class LiveTable {
       }
       finally { this.writing = false; }
     };
-    input.addEventListener('input', (event) => { if (!(event as InputEvent).isComposing) save(); });
+    input.addEventListener('input', (event) => {
+      // Physical line breaks would split a Markdown table row.
+      if (input.value.includes('\n')) {
+        const caret = input.selectionStart;
+        input.value = input.value.replace(/\n/g, ' ');
+        input.setSelectionRange(caret, caret);
+      }
+      fitCell(input);
+      if (!(event as InputEvent).isComposing) save();
+    });
     input.addEventListener('compositionend', save);
     input.addEventListener('paste', (event) => this.widget.rendering.pasteCells(this.view, event, this.widget.table, row, column));
     input.addEventListener('blur', () => {
@@ -372,8 +406,11 @@ class LiveTable {
       }
     });
     cell.element.append(input);
+    fitCell(input);
     input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    const caret = offset ?? input.value.length;
+    input.setSelectionRange(caret, caret);
+    this.view.requestMeasure();
     this.syncPosition(row, column);
     return true;
   }

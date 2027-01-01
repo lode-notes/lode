@@ -1,0 +1,49 @@
+Categories:
+  - Writing
+License: AGPL-3.0-only
+WebSite: https://lodenotes.com
+SourceCode: https://github.com/lode-notes/lode
+IssueTracker: https://github.com/lode-notes/lode/issues
+Changelog: https://github.com/lode-notes/lode/releases
+
+AutoName: Lode
+Summary: Write offline, link Markdown notes and organize projects on your device
+Description: |-
+  Write Markdown notes, follow backlinks and search across local projects.
+  Capture links from the Android share sheet and transfer projects with ZIP files.
+
+  This build omits hosted Sync configuration. Optional external plugins and
+  rendering engines are downloaded separately and are not verified by F-Droid.
+
+RepoType: git
+Repo: https://github.com/lode-notes/lode.git
+
+Builds:
+  - versionName: 1.6.3
+    versionCode: 1006003
+    commit: 37e421a6cec1c5aabee9539627a834543aa92d1a69d7848c373a67b6e704f1e6
+    patch:
+      - network-consent.patch
+      - consent-translations.patch
+    sudo:
+      - apt-get update
+      - apt-get install -y build-essential pkg-config libssl-dev libclang-dev cmake curl xz-utils rustup openjdk-21-jdk-headless
+    output: src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+    build:
+      - export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+      - export NDK_HOME=$$NDK$$
+      - unset LODE_SYNC_URL LODE_SYNC_PUBLISHABLE_KEY
+      - curl -fLo node.tar.xz https://nodejs.org/dist/v22.22.0/node-v22.22.0-linux-x64.tar.xz
+      - echo '9aa8e9d2298ab68c600bd6fb86a6c13bce11a4eca1ba9b39d79fa021755d7c37  node.tar.xz' | sha256sum -c -
+      - tar xf node.tar.xz
+      - export PATH="$PWD/node-v22.22.0-linux-x64/bin:$JAVA_HOME/bin:$HOME/.cargo/bin:$PATH"
+      - rustup default 1.93.1
+      - rustup target add aarch64-linux-android x86_64-linux-android
+      - npm ci --no-fund --no-audit
+      - npm run build:android -- --apk --target aarch64 x86_64 --ci
+    ndk: 28.2.13676358
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 1.6.3
+CurrentVersionCode: 1006003

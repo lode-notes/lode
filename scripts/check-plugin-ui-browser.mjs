@@ -570,7 +570,7 @@ for (const mobile of [false, true]) {
           },
         };
       }, { mobile, aiPackage, chartsPackage, spreadsheetPackage: mobile ? undefined : spreadsheetPackage,
-        workbookBytes, reviewPackage: mobile ? undefined : reviewPackage });
+        workbookBytes, reviewPackage });
 
       await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: packagedAi ? 110_000 : 45_000 });
       if (!mobile && aiPackage) {
@@ -1780,13 +1780,14 @@ for (const mobile of [false, true]) {
         await spreadsheet.getByRole('button', { name: 'B1, 20', exact: true }).waitFor();
       }
 
-      if (!mobile && reviewPackage) {
+      if (reviewPackage) {
         await (await findCommand('Open project review')).click();
         const review = page.locator('.lode-project-review');
         const broken = review.getByRole('listitem').filter({ hasText: 'Missing reference' });
         const overdue = review.getByRole('listitem').filter({ hasText: 'Send report' });
         const suggested = review.getByRole('listitem').filter({ hasText: 'Zebra Guide' });
         await Promise.all([broken.waitFor(), overdue.waitFor(), suggested.waitFor()]);
+        assert.ok(await review.evaluate(el => el.scrollWidth <= el.clientWidth));
         assert.equal(await review.getByRole('listitem').count(), 3);
         await broken.getByRole('button', { name: 'Dismiss' }).click();
         await broken.waitFor({ state: 'hidden' });

@@ -1,5 +1,5 @@
 import { headingLinkFragments } from './markdown';
-import { fileName, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
+import { fileName, folderWikiLink, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
 import type { LinkResolver, WikiPathStyle } from './paths';
 
 export interface WikiSuggestion {
@@ -12,6 +12,7 @@ export interface WikiSuggestion {
 interface WikiContext {
   from: string;
   notes: readonly { path: string }[];
+  entries?: readonly { path: string; kind: string }[];
   resolver: LinkResolver;
   aliases: ReadonlyMap<string, readonly string[]>;
   headings: (path: string) => readonly string[];
@@ -84,12 +85,23 @@ function wikiCreationPath(from: string, target: string, resolver: LinkResolver, 
   } catch { return; }
 }
 
-export async function wikiSuggestions(query: string, { from, notes, resolver, aliases, headings, canCreate, pathStyle }: WikiContext,
+export async function wikiSuggestions(query: string, { from, notes, entries, resolver, aliases, headings, canCreate, pathStyle }: WikiContext,
   signal?: AbortSignal): Promise<WikiSuggestion[]> {
   if (signal?.aborted) return [];
   const separator = query.indexOf('|');
   const raw = (separator < 0 ? query : query.slice(0, separator).replace(/\\$/, '')).trim();
   const alias = separator < 0 || !query.slice(separator + 1).trim() ? '' : query.slice(separator);
+  if (entries && /^folder:(?!:)/i.test(raw)) {
+    const term = fold(raw.slice(7).trim());
+    const results: WikiSuggestion[] = [];
+    for (const { path, kind } of entries) {
+      if (kind !== 'folder' || !fold(path).includes(term)) continue;
+      const target = folderWikiLink(path);
+      results.push({ title: fileName(path), detail: path, target: alias ? target.split('|')[0] + alias : target });
+      if (results.length === suggestionLimit) break;
+    }
+    return results;
+  }
   const hash = raw.indexOf('#');
   if (hash >= 0) {
     const name = raw.slice(0, hash);

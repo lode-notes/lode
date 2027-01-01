@@ -2,6 +2,7 @@ import type { MarkdownConfig } from '@lezer/markdown';
 import { parser as commonmark } from '@lezer/markdown';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { wikiSyntax } from './markdown';
+import { dateMention } from './local-date';
 import { frontmatter } from './frontmatter';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
@@ -12,7 +13,7 @@ import { emptyMarkdownSyntax, pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 
 const lodeSyntax = {
-    defineNodes: ['WikiLink', 'WikiImage', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath', 'Ruby',
+    defineNodes: ['WikiLink', 'WikiImage', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath', 'Ruby', 'DateMention',
       'TextAttributes', 'TextAttributeLabel', 'TextAttributeSuffix', 'LiteralTextAttributes',
       { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
     parseBlock: [{
@@ -60,6 +61,13 @@ const lodeSyntax = {
       },
     }],
     parseInline: [{
+      name: 'DateMention',
+      parse(context, next, from) {
+        if (next !== 64 || context.hasOpenLink) return -1;
+        const date = dateMention(context.slice(from, Math.min(from + 64, context.end)), from ? context.slice(from - 1, from) : '');
+        return date ? context.addElement(context.elt('DateMention', from, from + date.raw.length)) : -1;
+      },
+    }, {
       name: 'WikiLink', before: 'Link',
       parse(context, next, from) {
         const bracket = next === 33 ? from + 1 : from;

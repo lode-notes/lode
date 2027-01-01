@@ -916,6 +916,8 @@ export interface PluginCustomView {
 }
 
 export interface PluginViewWorkspace {
+  /** Feature-detect on older mobile API v15 hosts. */
+  registerFileViewer(extension: string, mount: PluginMount, options?: PluginFileViewerOptions): PluginCleanup;
   getPanes(): PluginPaneState;
   /** Receives the current snapshot, then changes to layout, tabs, and focus. */
   onPaneChange(listener: (state: PluginPaneState) => void): PluginCleanup;
@@ -957,7 +959,8 @@ export type PluginMarkdownRenderContext = PluginMarkdownRenderLocation & (
 };
 
 export type PluginTaskStatus = 'todo' | 'doing' | 'done';
-export type PluginTaskEdit = (source: string, marker: number, status: PluginTaskStatus) => readonly PluginTextChange[] | undefined;
+/** Only Cycle task status supplies cycle. Set its label to describe a custom transition. */
+export type PluginTaskEdit = (source: string, marker: number, status: PluginTaskStatus, cycle?: { label?: string }) => readonly PluginTextChange[] | undefined;
 
 export interface PluginNoteIndex {
   readonly notes: readonly NoteInfo[];
@@ -1128,7 +1131,6 @@ export interface TrustedPluginDesktop extends TrustedPluginWindow {
     openFile(path: string, pane?: number, options?: { preserveFocus?: boolean }): Promise<boolean>;
     /** Display a plain-text badge on a tab in a specific pane. Dispose it when it no longer applies. */
     registerTabBadge?(paneId: string, path: string, badge: PluginFileTreeBadge): PluginCleanup;
-    registerFileViewer(extension: string, mount: PluginMount, options?: PluginFileViewerOptions): PluginCleanup;
     /** Index attachment passages and mount only for a Project Search hit. Requires attachments:read. */
     registerAttachmentSearch?(extension: string, mount: PluginMount, searchText: NonNullable<PluginFileViewerOptions['searchText']>): PluginCleanup;
     registerWidget(location: 'workspace' | 'note' | 'status', mount: PluginMount): PluginCleanup;

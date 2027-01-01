@@ -9,6 +9,8 @@ import { hydrateRemoteMedia } from './remote-media';
 import { MarkdownEmbeds } from './markdown-embeds';
 import type { ReadMarkdownNote, WatchMarkdownNote } from './markdown-embeds';
 import { t } from './i18n.svelte';
+import { dateMention, formatLocalDate } from './local-date';
+import { loadDateFormats } from './note-insertions';
 import { equationTooLong } from './markdown-math';
 import { hydrateMermaid } from './mermaid';
 import type { LinkResolver } from './paths';
@@ -94,6 +96,39 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
       }
     }
     addCodeCopyButtons(root, lifetime);
+    const dates = root.querySelectorAll<HTMLTimeElement>('time.date-mention');
+    if (dates.length) {
+      const refresh = () => {
+        const now = new Date();
+        const pattern = loadDateFormats().date;
+        for (const element of dates) {
+          const parsed = dateMention(element.title, '', now);
+          if (!parsed) continue;
+          element.dateTime = formatLocalDate(parsed.date, 'YYYY-MM-DD');
+          element.textContent = formatLocalDate(parsed.date, pattern);
+        }
+        return setTimeout(() => { timer = refresh(); }, now.setHours(24, 0, 0, 0) - Date.now() + 100);
+      };
+      let timer = refresh();
+      lifetime.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    }
+    const branches = root.querySelectorAll('li > ul, li > ol, li > p + p');
+    for (const item of new Set(Array.from(branches, child => child.parentElement!))) {
+      const button = root.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.className = 'list-toggle';
+      const update = (open: boolean) => {
+        button.setAttribute('aria-expanded', String(open));
+        button.setAttribute('aria-label', open ? t('Collapse') : t('Expand'));
+        button.textContent = open ? '▾' : '▸';
+        item.classList.toggle('list-collapsed', !open);
+      };
+      update(true);
+      button.onclick = () => update(item.classList.contains('list-collapsed'));
+      const title = item.querySelector(':scope > p:first-child');
+      (title ?? item).prepend(button);
+      lifetime.addEventListener('abort', () => { button.remove(); item.classList.remove('list-collapsed'); }, { once: true });
+    }
     for (const equation of root.querySelectorAll<HTMLElement>('.math-error[title]')) {
       if (equation.title === `Error: ${equationTooLong}`) equation.title = t('This equation is too long to render.');
     }

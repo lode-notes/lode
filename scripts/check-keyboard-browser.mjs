@@ -1113,7 +1113,7 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Table notes');
+        localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Table notes');
     });
     await page.goto(url.href, { timeout: 60000 });
     page.setDefaultTimeout(10000);
@@ -1361,6 +1361,41 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     const target = table.getByRole('row').nth(2).getByRole('cell');
     const selected = table.locator('.cm-live-table-selected');
     const cellText = (cells) => cells.allTextContents();
+
+    const wrapped = target.nth(4);
+    await wrapped.click();
+    const editor = wrapped.getByRole('textbox');
+    const long = 'Keep target text visible across several wrapped lines while editing this cell.';
+    await editor.fill(long);
+    await page.keyboard.press('Escape');
+    const height = (await wrapped.boundingBox()).height;
+    const points = await wrapped.locator('.cm-live-table-value').evaluate((value) => {
+      const range = document.createRange();
+      return [2, 29].map(offset => {
+        range.setStart(value.firstChild, offset);
+        range.collapse(true);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.x, y: rect.y + rect.height / 2 };
+      });
+    });
+    const highlight = async () => {
+      await page.mouse.move(points[0].x, points[0].y);
+      await page.mouse.down();
+      await page.mouse.move(points[1].x, points[1].y, { steps: 10 });
+      await page.mouse.up();
+    };
+    await highlight();
+    assert.equal(await page.evaluate(() => getSelection().toString()), long.slice(2, 29));
+    await page.keyboard.press('ControlOrMeta+c');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), long.slice(2, 29));
+    await page.mouse.click(points[0].x, points[0].y);
+    assert.equal(await editor.evaluate(el => el.selectionStart, undefined, { timeout: 2000 }), 2);
+    assert.ok(Math.abs((await wrapped.boundingBox()).height - height) < 2);
+    assert.ok(await editor.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+    await highlight();
+    assert.equal(await editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), long.slice(2, 29));
+    await editor.fill('Keep target');
+    await page.keyboard.press('Escape');
 
     await source.nth(2).click();
     await target.nth(3).click({ modifiers: ['Shift'] });

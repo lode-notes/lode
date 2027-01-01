@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { Marked, Renderer, Tokenizer } from 'marked';
 import type { MarkedExtension, Token, Tokens } from 'marked';
-import { externalUrl } from './paths';
+import { externalUrl, folderLinkTarget } from './paths';
 import type { VaultLink } from './paths';
 import { arrangeSections } from './outline';
 import { isTableMetadataComment } from './markdown-table-formulas';
@@ -14,6 +14,7 @@ import type { Callout } from './markdown-obsidian';
 import { frontmatter, frontmatterMetadata, noteCover, noteProperties } from './frontmatter';
 import { footnotePlacement } from './footnote-placement';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
+import { dateMention, formatLocalDate } from './local-date';
 import { markdownMath } from './markdown-math';
 import { markdownRuby } from './markdown-ruby';
 import { renderTextAttributes, textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
@@ -95,6 +96,7 @@ export function headingLinkFragments(headings: readonly { title: string }[]) {
   });
 }
 
+export const pageBreakMarker = '<!-- lode:page-break -->';
 export const wikiSyntax = /^(!?)\[\[([^\]|\r\n]+?)(?:\\?\|([^\]\r\n]+))?\]\]/;
 
 const wiki: MarkedExtension = {
@@ -117,6 +119,18 @@ const wiki: MarkedExtension = {
 
 const tags: MarkedExtension = {
   extensions: [{
+    name: 'dateMention',
+    level: 'inline',
+    start: source => source.indexOf('@'),
+    tokenizer(source, tokens) {
+      if (source[0] !== '@' || this.lexer.state.inLink || this.lexer.state.inRawBlock) return;
+      const parsed = dateMention(source, tokens.at(-1)?.raw.at(-1));
+      if (parsed) return { type: 'dateMention', raw: parsed.raw, text: parsed.raw, iso: formatLocalDate(parsed.date, 'YYYY-MM-DD') };
+    },
+    renderer(token) {
+      return `<time class="date-mention" datetime="${token.iso}" title="${escape(token.raw)}">${token.iso}</time>`;
+    },
+  }, {
     name: 'noteTag',
     level: 'inline',
     start: nextInlineTag,
@@ -305,8 +319,12 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
         if (outline) outline.depth = depth;
       }
     },
-    html: ({ text }) => isOrderedListDirective(text) || isTableMetadataComment(text) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim()) || queryMarker.test(text.trim())
-      ? '' : escape(text),
+    html(token) {
+      const marker = token.text.trim();
+      if (token.block && marker === pageBreakMarker) return '<div class="note-page-break" role="separator"></div>\n';
+      return liveContents.get(token) ?? (isOrderedListDirective(token.text) || isTableMetadataComment(token.text) ||
+        taskPlanningComment.test(marker) || tocMarkers.includes(marker) || queryMarker.test(marker) ? '' : escape(token.text));
+    },
     code({ lang, text }) {
       const plugin = lang && pluginRendererReference(lang.trim());
       if (plugin && !plugin.argument) return `<div data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="block"><pre><code>${escape(text)}</code></pre></div>\n`;
@@ -386,6 +404,7 @@ export function renderMarkdownMarkup(source: string, { interactiveTasks = false,
       if (start >= 0) paragraph.imageOffset = note.offset(positionAt(start + raw.length - 1) + 1);
     } : undefined);
   const placement = source.includes('^[') || source.includes('[^') ? footnotePlacement(noteProperties(source).fields) : undefined;
+  if (source.includes(tocMarkers[0])) refreshRenderedContents(tokens);
   return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern), placement);
 }
 
@@ -475,7 +494,7 @@ export function noteAttachmentReferences(raw: string) {
   const links: (VaultLink & { embed: boolean })[] = [];
   walkTokens(tokens, (token) => {
     const link = tokenLink(token);
-    if (link) links.push({ ...link, embed: token.type === 'image' || (token.type === 'wiki' && token.embed === true) });
+    if (link && folderLinkTarget(link) === undefined) links.push({ ...link, embed: token.type === 'image' || (token.type === 'wiki' && token.embed === true) });
   });
   const blocks = new Set(indexMarkdownBlocks(tokens).keys());
   const headings = tokens.flatMap((token) => {
@@ -517,7 +536,8 @@ function metadataFromTokens(header: ReturnType<typeof frontmatter>, tokens: Toke
   const metadata = header ? frontmatterMetadata(header.text) : { aliases: [], tags: [], tagAliases: [] };
   markdown.walkTokens(tokens, (token) => {
     if (token.type === 'wiki' && typeof token.target === 'string') {
-      links.push({ target: token.target, wiki: true });
+      const link = { target: token.target, wiki: true };
+      if (folderLinkTarget(link) === undefined) links.push(link);
     } else if (token.type === 'link' && typeof token.href === 'string' && !externalUrl(token.href)) {
       links.push({ target: token.href, wiki: false });
     } else if (token.type === 'noteTag' && typeof token.name === 'string') {
@@ -654,6 +674,7 @@ export function noteHoverExcerpt(source: string, fragment = '') {
 
 export function prepareMarkdownNote(source: string, listPattern?: readonly OrderedListMarker[]) {
   const { tokens, block } = indexedMarkdownNote(source);
+  if (source.includes(tocMarkers[0])) refreshRenderedContents(tokens);
   const definitions = footnoteDefinitions(tokens, walkTokens);
   const placement = footnotePlacement(noteProperties(source).fields);
   const headings = tokens.flatMap((token, index) => {
@@ -945,6 +966,25 @@ export function querySection(source: string, cursor: number) {
       open = undefined;
     }
   }
+}
+
+const liveContents = new WeakMap<Token, string>();
+
+// Replace only the generated list, after indexing source positions for interactive tasks and images.
+function refreshRenderedContents(tokens: Token[]) {
+  const start = tokens.findIndex(token => token.type === 'html' && token.raw.trim() === tocMarkers[0]);
+  if (start < 0) return;
+  const end = tokens.findIndex((token, i) => i > start && token.type === 'html' && token.raw.trim() === tocMarkers[1]);
+  if (end < 0 || tokens.slice(start + 1, end).some(token => !['space', 'list'].includes(token.type))) return;
+  const headings = tokens.flatMap((token, from) => {
+    const title = tokenHeading(token);
+    return title && token.type === 'heading' ? [{ from, title, level: token.depth }] : [];
+  });
+  const fragments = headingLinkFragments(headings);
+  const links = arrangeSections(headings, tokens.length).map(({ title, indent }, i) =>
+    `<div style="padding-inline-start:${indent}em">${link(`#${encodeURIComponent(fragments[i])}`, escape(title), 'link')}</div>`);
+  liveContents.set(tokens[start], links.length ? `<nav class="note-contents">${links.join('')}</nav>` : '');
+  tokens.splice(start + 1, end - start);
 }
 
 export function noteTocRange(source: string) {

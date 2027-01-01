@@ -235,6 +235,12 @@
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   const display = new Compartment();
+  const access = new Compartment();
+  const editorAccess = (locked: boolean) => [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
+  $effect(() => {
+    const view = editor;
+    if (view && view.state.readOnly !== readonly) view.dispatch({ effects: access.reconfigure(editorAccess(readonly)) });
+  });
   const completion = new Compartment();
   const pluginAnalysis = new Compartment();
   const pluginKeys = new Compartment();
@@ -812,16 +818,17 @@
       const { content, status } = target;
       const next = action === 'cycle' ? nextTaskStatus(status) : action === 'toggle' && status !== 'done' ? 'done' : 'todo';
       let changes;
+      const cycle: { label?: string } | undefined = action === 'cycle' ? {} : undefined;
       if (action === 'convert') changes = [{ from: content, insert: `${target.hasListSpacing ? '' : ' '}[ ] ` }];
       else {
         const source = markdownSnapshot(state.doc);
-        const planned = taskEdit?.(source, content + 1, next);
+        const planned = taskEdit?.(source, content + 1, next, cycle);
         changes = planned ?? editBasicTaskStatus(state, target, next);
       }
       if (!changes.length) return;
       view.dispatch({ changes, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.task' });
       view.focus();
-      return next;
+      return cycle?.label ? { label: cycle.label } : next;
     } catch (error) { oncommanderror(error); }
   }
 
@@ -1841,7 +1848,8 @@
       parent,
       state: foldMemory.restore(EditorState.create({ doc: value, extensions: [
         EditorState.allowMultipleSelections.of(true),
-        EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
+        access.of(editorAccess(readonly)),
+        EditorState.transactionFilter.of(tr => tr.docChanged && tr.startState.readOnly && !syncing ? [] : tr),
         EditorView.editorAttributes.of({ dir: 'ltr' }),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
         EditorView.perLineTextDirection.of(true), noteLineDirection,

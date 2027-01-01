@@ -34,6 +34,7 @@ To stop saving and restoring folds, turn off **Remember folded sections** in **S
 - Press **Tab** to nest an item and its children under the previous item. Press **Shift+Tab** to move the branch up one level.
 - Press **Enter** at the end of a parent item to add a child above its existing children. Press **Enter** on an empty item to outdent it or exit the top-level list. **Shift+Enter** adds an indented continuation line.
 - Click the fold arrow beside a parent, or press **Ctrl+↑/↓** (**⌘↑/↓** on macOS) to fold or unfold its branch.
+- In Live Preview and Reading view, use the triangle beside an ordinary list item to hide or show its nested list or extra paragraphs. For a paragraph, leave a blank line and indent the text to align with the parent’s title.
 - Press **Ctrl+A** (**⌘A** on macOS) in a list item to select its text. Press again to select the containing list, then the entire note.
 - In a list item, **Home** moves to the start of its text. Press it again to reach the Markdown marker. Live Preview shows indentation guides beside nested items.
 
@@ -137,7 +138,11 @@ In **Live Preview**, click a numbered reference to jump to its named definition,
 Press **Ctrl+K** (**⌘K** on macOS) while editing a note. Use **Undo** to reverse each edit in one step.
 
 - Run **Insert local date**, **Insert local time**, or **Insert local timestamp** at the cursor or over the selection. Set their patterns with **Configure date and time formats**. Use `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `Z` for the local UTC offset. Put literal text in brackets, as in `YYYY-MM-DD[T]HH:mm:ssZ`.
-- Run **Insert or refresh table of contents** to add a nested list of links to the note's headings after its YAML properties. Keep the two Markdown comments around the list so the same command can update it in place.
+- Type `@today`, `@tomorrow`, `@yesterday`, `@next Friday`, or `@1st January 2028` in a note or template. Live Preview and Reading view show the local date using your date pattern. English phrases stay in the Markdown and update at midnight. “Next” means the next occurrence after today; a missing year means the current year.
+- Type `[[folder:` and select a project folder, or use **Copy link** in a folder’s menu. Follow the link to browse its notes in Files. For example, `[[folder:Projects/Travel|Travel]]` displays **Travel**.
+- On mobile, tap the padlock in the note toolbar to protect the editor from accidental typing, formatting and task changes. Tap again to edit. The setting applies across notes on this device.
+- Run **Insert or refresh table of contents** to add links to the note’s headings after its YAML properties. Keep both surrounding comments. Reading view and the preview in Split view update the links as headings change. Run the command again to refresh the Markdown list for other readers.
+- On mobile, tap the floating **Outline** button in a note with headings, then tap a heading to jump to it.
 - Run **Insert named footnote** to open the footnote dialog. With the cursor on a reference or definition, run **Jump between footnote reference and definition**. A definition with several references takes you to the first one.
 - Select text and run **Uppercase selection**, **Lowercase selection**, **Title case selection**, **Slugify selection**, **Strip Markdown formatting**, or **Normalize punctuation**. Stripping formatting preserves text and link labels. Normalizing punctuation uses straight quotes and ASCII equivalents for dashes and ellipses.
 - Select lines and run **Sort selected lines A–Z**, **Sort selected lines Z–A**, **Deduplicate selected lines**, **Join selected lines**, or **Remove blank lines**. A partial selection includes each line it touches. Deduplication keeps the first identical line, and joining trims each line and uses spaces between them.

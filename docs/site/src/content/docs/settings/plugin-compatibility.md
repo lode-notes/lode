@@ -18,11 +18,12 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Trusted desktop DOM and CSS, scripted views, and CodeMirror extension objects | `app:trusted` |
 | Supply Vim motions and text objects for fenced code, with optional Markdown heading and section motions | `app:trusted`, `editor:extensions`, and a build exposing `codeMirror.registerCodeNavigation` |
 | Nested workspace layouts, dynamic widgets, file viewers, protocol handlers, and Reading, Live Preview, and export hooks | `app:trusted` |
-| Trusted desktop file viewers that index attachment passages and open a search hit at a saved location | `app:trusted` and `attachments:read` |
+| Trusted desktop and mobile file viewers that index attachment passages and open a search hit at a saved location | `app:trusted` and `attachments:read` |
 | External folder mounts, native filesystem events, restart-resumable attachment transfers, and confirmed permanent deletion | `app:trusted` |
 | Automatic catalog dependency installation | Declared dependencies and compatible provider packages |
 | Settings panels, modal state and close actions, file-tree commands, workspace and index events | Available |
 | Registered inline Markdown syntax shared by Source, Live Preview, Reading view, search, and rendered export | `editor:extensions` |
+| Extend task cycling separately from checkbox clicks | `editor:extensions`, `editor:write` and a build passing the fourth `registerTaskEdit` callback argument |
 | Bases queries and panel-based views, graph queries and local-graph panels | `vault:read` |
 | Sandboxed attachment viewers, including mobile | `vault:read` and `attachments:read` |
 | Indexed attachment paths for a trusted plugin’s file picker | `app:trusted` and `attachments:read` |
@@ -35,7 +36,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Shared CodeMirror extension objects on Android and iPhone | mobile platform opt-in and `app:trusted` |
 | Trusted project file scans, bounded reads, document conversion, and conflict-checked note merges on desktop and mobile | `app:trusted` and applicable project grants |
 | Trusted link and embed resolution in supplied Markdown on compatible API 15 builds | `app:trusted`, `vault:read` |
-| Searchable passages from trusted file viewers and navigation to a matching passage | Compatible desktop API v15 build, `app:trusted`, and `attachments:read`. Feature-detect `workspace.registerAttachmentSearch` to show a dedicated view only for search hits. |
+| Searchable passages from trusted file viewers and navigation to a matching passage | Compatible desktop or mobile API v15 build, `app:trusted`, and `attachments:read`. Feature-detect `workspace.registerFileViewer` on mobile. The search-only `workspace.registerAttachmentSearch` is desktop-only. |
 | Conflict-checked attachment replacement through `projectFiles.replace` | `app:trusted`, `attachments:read`, and `attachments:write` |
 | Live Bases layouts with saved view settings in files and embeds, plus custom formula functions | `app:trusted` |
 | Graph Explorer node colors and selectable layouts for project and local maps | `app:trusted` and the Visual Workspace official plugin |

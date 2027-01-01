@@ -96,6 +96,17 @@ svg { flex: none; }
   overflow: auto hidden;
 }
 .mobile-workspace .rail-spacer { display: none; }
+.floating-outline-button, #floating-outline {
+  position: fixed; inset: auto; inset-inline-end: calc(var(--safe-inline-end, 0px) + 16px);
+  bottom: calc(var(--mobile-rail-height) + var(--status-bar-height) + env(safe-area-inset-bottom) + 16px);
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--lode-menu-shadow);
+}
+.floating-outline-button { z-index: 2; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+#floating-outline .outline-jump { min-height: 44px; }
+#floating-outline {
+  margin: 0 0 52px; width: min(85vw, 340px); max-height: min(55dvh, 440px);
+  padding: 8px; overflow: auto; border-radius: var(--lode-panel-radius);
+}
 .mobile-workspace .rail .mobile-capture-button {
   display: flex;
   width: auto;
@@ -571,6 +582,15 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-line.cm-live-heading { position: relative; font-size: var(--heading-size); font-family: var(--font-heading, inherit); font-weight: 650; line-height: 1.19; letter-spacing: -.022em; padding-block: .27em .14em; color: var(--heading-override, var(--heading-color)); }
 .live-editor .fold-marker.cm-heading-fold { position: absolute; inset-inline-end: 100%; inset-block-start: .27em; inline-size: 18px; block-size: max(18px, 1lh); padding: 0; }
 .live-editor .cm-heading-fold:hover { color: var(--accent); background: var(--highlight); }
+.markdown-body .list-toggle { color: var(--muted); width: 1.5em; cursor: pointer; }
+.markdown-body .list-collapsed > :is(ul,ol), .markdown-body .list-collapsed > p ~ p { display: none; }
+.date-mention { padding: .05em .32em; border-radius: .35em; background: var(--highlight); color: var(--accent); }
+.markdown-body .note-page-break { margin: 1.5em 0; border-top: 1px dashed var(--muted); }
+@media print {
+  .markdown-body .list-toggle { display: none; }
+  .markdown-body .list-collapsed > :is(ul,ol) { display: block; }
+  .markdown-body .list-collapsed > p ~ p { display: block; }
+}
 @media (hover: hover) {
   .live-editor .cm-live-heading:not(:hover) > .cm-heading-fold:not(:focus-visible) { opacity: 0; }
 }
@@ -778,6 +798,12 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   .cm-live-code-body textarea::selection { color: HighlightText; background: Highlight; }
 }
 .markdown-body hr { border: 0; border-top: 1px solid var(--line); }
+.markdown-body .note-contents {
+  margin-block: 1em; padding: .65em 1em; border-inline-start: 3px solid var(--accent);
+  background: var(--quote); border-radius: var(--lode-control-radius);
+}
+.markdown-body .note-contents a { display: inline-block; padding-block: .15em; text-decoration: none; }
+.markdown-body .note-contents a:hover { text-decoration: underline; }
 .markdown-body table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; margin-bottom: 1.2em; }
 .markdown-body :is(td,th) { padding: 6px 10px; border: 1px solid var(--line); }
 .markdown-body :is(td,th):not([align]) { text-align: left; }
@@ -791,11 +817,12 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .cm-live-table :is(th, td):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cm-live-table table :is(th, td).cm-live-table-selected { background: var(--highlight); }
 .cm-live-table-value { min-block-size: 1.45em; }
-.cm-live-table :is(th, td):has(> .cm-live-table-input) > .cm-live-table-value { visibility: hidden; }
+.cm-live-table :is(th, td):has(> .cm-live-table-input) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cm-live-table :is(th, td):has(> .cm-live-table-input) > .cm-live-table-value { display: none; }
 .cm-live-table-input {
-  position: absolute; inset: 0; inline-size: 100%; block-size: 100%; padding: 6px 10px;
-  border: 0; border-radius: 0; outline: 2px solid var(--accent); outline-offset: -2px;
-  background: var(--field); color: var(--text); text-align: inherit; font-weight: inherit;
+  display: block; inline-size: 100%; min-block-size: 1.45em; field-sizing: content;
+  padding: 0; border: 0; outline: none; resize: none; overflow: hidden;
+  background: transparent; font: inherit; text-align: inherit; overflow-wrap: anywhere;
 }
 .cm-live-table-controls { margin-block-start: 6px; }
 .cm-live-table-plus {

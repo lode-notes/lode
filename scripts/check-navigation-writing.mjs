@@ -164,6 +164,39 @@ test('saving edited notes preserves CR-only line endings and the BOM', async () 
   }
 });
 
+test('folder completion keeps project paths distinct from note and cross-project links', async () => {
+  const { folderLinkTarget } = await server.ssrLoadModule('/src/lib/paths.ts');
+  const path = 'Archive/Plans #2';
+  const entries = [{path, kind:'folder'}, {path:'Plans.md', kind:'note'}];
+  const results = await wikiSuggestions('folder:plan', {from:'Home.md', entries, notes:[], canCreate:true});
+  assert.equal(results.length, 1);
+  const [target, label] = results[0].target.split('|');
+  assert.equal(label, 'Plans #2');
+  assert.equal(folderLinkTarget({target,wiki:true}), path);
+  assert.equal(folderLinkTarget({target:'Folder::Home',wiki:true}), undefined);
+  assert.deepEqual(noteMetadata(`[[${results[0].target}]]`).links, []);
+});
+
+test('date mentions use local calendar days and leave email, invalid dates and code alone', async () => {
+  const { dateMention } = await server.ssrLoadModule('/src/lib/local-date.ts');
+  const now = new Date(2027, 0, 1, 23, 30);
+  assert.equal(dateMention('@next Friday', '', now).date.getDate(), 8);
+  assert.equal(dateMention('@yesterday', '', now).date.getFullYear(), 2026);
+  assert.equal(dateMention('@29th February 2027'), undefined);
+  const html = renderMarkdownMarkup('Meet @next Friday, @tomorrow or @1st January 2028. `@today` x@tomorrow.org @31st April');
+  assert.equal(html.match(/class="date-mention"/g)?.length, 3);
+  assert.match(html, /datetime="2028-01-01"/);
+});
+
+test('rendered contents follow current headings, including duplicates, without interpreting fenced markers', () => {
+  const toc = '<!-- lode:toc -->\n\n- [Old](#old)\n\n<!-- /lode:toc -->';
+  const html = renderMarkdownMarkup(`${toc}\n\n# New\n\n### New\n\n\`\`\`\n# Hidden\n\`\`\``);
+  assert.match(html, /<nav class="note-contents">.*data-target="#new".*data-target="#new-1".*<\/nav>/);
+  assert.doesNotMatch(html, /#old|#hidden/);
+  assert.doesNotMatch(renderMarkdownMarkup(`\`\`\`\n${toc}\n\`\`\`\n# Title`), /<nav/);
+  assert.doesNotMatch(renderMarkdownMarkup(toc), /#old/);
+});
+
 test('a UTF-8 BOM before a heading stays out of rendered Markdown and metadata', () => {
   const source = '\uFEFF# Heading\n\nBody';
   assert.match(renderMarkdownMarkup(source), /^<h1\b[^>]*>Heading<\/h1>/);

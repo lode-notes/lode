@@ -45,6 +45,8 @@ To investigate a portable updater issue, start from a writable folder with an ex
 
 ### Android GitHub release signing
 
+For Google Play and F-Droid, follow the [Android store runbook](android-stores.md). The store workflow produces private artifacts independently of GitHub release uploads.
+
 Set the Actions secrets `ANDROID_RELEASE_KEYSTORE_BASE64` and `ANDROID_RELEASE_KEYSTORE_PASSWORD` from the existing release keystore. Set `ANDROID_RELEASE_KEY_PASSWORD` if the key password differs from the keystore password. Set the Actions variables `ANDROID_RELEASE_KEY_ALIAS` and `ANDROID_RELEASE_CERT_SHA256`. Use the lowercase certificate fingerprint reported by `apksigner verify --print-certs` on the previous public APK. The workflow verifies this fingerprint, the tagged version, and both supported architectures before attaching the APK and SHA-256 checksum to the draft. The Play Console uses the signed AAB distribution described above.
 
 ## macOS release

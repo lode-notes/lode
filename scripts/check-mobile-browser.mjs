@@ -73,6 +73,10 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
         files.set(fixtureProject + '/Home.md', '# Home\n\n:fixture.portable/term[Portable syntax]'
           + (trustedFixture ? `\n\n${blockSource}\n\nAfter the card.` : '') + '\n\n' + base);
         if (vaultFixture) files.set(fixtureProject + '/Home.md', '# Home\n\n![[Sample.log]]');
+        if (pluginEnabled === 'editor-tools') {
+          files.set(fixtureProject + '/Home.md', '# Home\n\n- Check @next Friday\n  - Nested detail\n- Sibling\n- [ ] Task\n\n1. Summary\n\n   Extra paragraph\n\n[[folder:Plans|Browse plans]]');
+          files.set(fixtureProject + '/Plans/Trip.md', '# Trip');
+        }
         if (markdownFixture) {
           files.set(fixtureProject + '/Home.md', '# Home\n\n![[Child]]');
           files.set(fixtureProject + '/Child.md', '![[Grandchild]]');
@@ -166,6 +170,9 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               if (action.type === 'restore_zip') {
                 files.set(`${root}/Imported.md`, '# Imported\n\nPortable Markdown.');
                 files.set(`${root}/Private.md`, '---\npublish: false\n---\n\nPrivate site content.');
+                if (officialPlugin?.manifest.id === 'lode-tools.advanced-tables') {
+                  files.set(`${root}/Imported.md`, '# Imported\n\n| City | Region | Code | Status |\n|---|---|---|---|\n| Rome | East | A | Ready |\n| Paris | West | B | Waiting |\n\nEnd');
+                }
                 if (officialPlugin?.manifest.id === 'lode-tools.visual-workspace') {
                   files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n'
                     + (sessionOnly ? '[[Private]]' : '![[Map.canvas]]'));
@@ -253,7 +260,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           case 'mobile_print_document': window.printRequest = args; return;
           case 'mobile_export': window.siteRequest = source; return 'Saved lode-site.zip.';
           case 'plugin:path|join': return paths.join('/');
-          case 'plugin:fs|read_dir': return [...files.keys()].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
+          case 'plugin:fs|read_dir': return [...files.keys(), ...(pluginEnabled === 'editor-tools' ? [fixtureProject + '/Plans'] : [])].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
             .map((file) => ({ name: file.slice(path.length + 1), ...record(file) }));
           case 'plugin:fs|stat': case 'plugin:fs|lstat': return record(path);
           case 'plugin:fs|exists': return files.has(path);
@@ -373,6 +380,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                   throw 'This attachment needs internet. Connect to download it.';
                 }
                 if (action.keepOffline) {
+                  sessionStorage.setItem('offline-downloads', String(Number(sessionStorage.getItem('offline-downloads')) + 1));
                   sessionStorage.setItem('sync-offline-attachment', 'true');
                   return null;
                 }
@@ -668,6 +676,35 @@ test('mobile capture restores drafts and uses project destinations and private s
     assert.ok(!(await files()).some(([, body]) => body.includes('Still needs review')));
   }));
 
+test('iPhone sends reordered notes, page breaks and shared pages to native printing', { timeout: 90_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const editor = page.locator('.cm-content');
+    await editor.tap();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/page break');
+    await page.getByText('Page break', { exact: true }).first().tap();
+    await editor.filter({ hasText: 'lode:page-break' }).waitFor();
+    await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    await page.getByRole('button', { name: 'Select files', exact: true }).tap();
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    for (const file of ['Home.md', 'Child.md']) {
+      await tree.locator(`[data-tree-path="${file}"] input[type=checkbox]`).check();
+    }
+    await page.getByRole('button', { name: 'Export PDF', exact: true }).tap();
+    const order = page.getByRole('group', {name:'Note order'});
+    await order.getByRole('button', { name: 'Move up' }).nth(1).tap();
+    assert.match(await order.locator('li').first().textContent(), /Home\.md/);
+    await order.getByLabel('Start each note on a new page').uncheck();
+    await page.getByRole('button', { name: 'Print or save as PDF' }).tap();
+    const request = await (await page.waitForFunction(() => window.printRequest)).jsonValue();
+    assert.equal(request.name, 'Selected notes');
+    assert.match(request.html, /id="export-chapter-1"[^>]*>.*Home.*class="note-page-break".*class="export-chapter continue-page" id="export-chapter-2".*Child/s);
+  }, false, 'markdown', null, [], []));
+
 test('iPhone share drafts are kept for review across restarts', { timeout: 120_000 }, () =>
   withMobile(async (page, tools) => {
     const review = page.getByRole('dialog', { name: 'Quick capture' });
@@ -940,6 +977,38 @@ test('installed Import & Capture scans camera photos into a note on mobile', {
   }, false, false, bundle);
 });
 
+test('installed Advanced Tables filters live and rendered Markdown on mobile', {
+  timeout: 90_000, skip: !process.env.LODE_TEST_TABLES_PACKAGE,
+}, async () => {
+  const bytes = await readFile(process.env.LODE_TEST_TABLES_PACKAGE);
+  const bundle = { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+  await withMobile(async (page, tools) => {
+    await page.getByRole('button', { name: 'Skip tour' }).tap();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    await projects.getByLabel('New folder name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
+    for (const selector of ['.cm-live-table', '.reading-pane']) {
+      const root = page.locator(selector);
+      await root.locator('.advanced-tools summary').tap();
+      await root.getByLabel('Filter rows', { exact: true }).fill('Paris');
+      await root.getByLabel('Freeze').selectOption('1');
+      await root.getByLabel('Borders').selectOption('Dashed');
+      const cell = root.locator('td:visible').filter({ hasText: 'Paris' });
+      await cell.waitFor();
+      assert.equal(await root.locator('td:visible').filter({ hasText: 'Rome' }).count(), 0);
+      assert.deepEqual(await cell.evaluate(c => [getComputedStyle(c).position, getComputedStyle(c).borderTopStyle]), ['sticky', 'dashed']);
+      await root.getByRole('button', { name: 'Clear filters' }).tap();
+      await root.locator('td:visible').filter({ hasText: 'Rome' }).waitFor();
+      if (selector === '.reading-pane') break;
+      await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to Read');
+      await page.getByRole('option', { name: /^Switch to Read/ }).tap();
+    }
+  }, false, false, bundle);
+});
+
 test('installed Visual Workspace opens its board, graph, and Canvas embed on mobile', {
   timeout: 60_000, skip: !process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE,
 }, async () => {
@@ -1170,6 +1239,31 @@ test('mobile workspace opens and renames individual copies with colliding synced
     const merged = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-captures')));
     assert.equal(merged.length, 2);
     assert.match(merged.find(({ item }) => item === '11111111').text, /First device\s+Third device/);
+  }, true));
+
+test('mobile Sync keeps note and folder attachments offline once', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'mobile@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+      sessionStorage.setItem('sync-captures', JSON.stringify([{
+        item: 'trip', path: 'Trip.md', operation: 'base', state: 'synced',
+        text: '![[Notes/Reference.txt]] [again](Notes/Reference.txt)',
+      }]));
+    });
+    await page.reload();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    if (!await tree.isVisible()) await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    for (const path of ['Trip.md', 'Notes']) {
+      await tree.locator(`[data-tree-path="${path}"]`).click({ button: 'right' });
+      await page.getByText('Keep attachments offline', { exact: true }).tap();
+      await page.getByText('Attachments available offline: 1').waitFor();
+      await page.getByText('Attachments available offline: 1').waitFor({ state: 'hidden' });
+    }
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('offline-downloads')), '1');
   }, true));
 
 test('mobile Sync reads and edits project settings offline without showing .lode as a note', { timeout: 60_000 }, () =>
@@ -1403,6 +1497,59 @@ test('mobile Sync opens directly and resolves an offline edit from the original 
     await sync.getByRole('button', { name: 'Sign out', exact: true }).tap();
     await sync.getByLabel('Email address').waitFor();
   }, true));
+
+test('mobile editor tools protect edits, fold items, display mentions and open folder links', { timeout: 90_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const editor = page.locator('.cm-content');
+    await editor.locator('time.date-mention').waitFor();
+    const date = await editor.locator('time').getAttribute('datetime');
+    assert.equal(new Date(`${date}T12:00:00`).getDay(), 5);
+    const lock = page.locator('#mobile-edit-lock');
+    await lock.tap();
+    await page.locator('.cm-content[contenteditable=false]').waitFor();
+    assert.equal(await editor.locator('.cm-live-task').isDisabled(), true);
+    await editor.locator('.cm-list-fold').first().tap();
+    await editor.locator('.cm-list-fold.is-folded').waitFor();
+    assert.doesNotMatch(await editor.textContent(), /Nested detail/);
+    assert.match(await editor.textContent(), /Sibling/);
+    await editor.locator('.cm-list-fold').first().tap();
+    await editor.locator('.cm-list-fold').nth(1).tap();
+    assert.doesNotMatch(await editor.textContent(), /Extra paragraph/);
+    await lock.tap();
+    await page.locator('.cm-content[contenteditable=true]').waitFor();
+    assert.equal(await editor.locator('.cm-live-task').isDisabled(), false);
+    await lock.tap();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to Read');
+    await page.getByRole('option', { name: /^Switch to Read/ }).tap();
+    const preview = page.locator('.reading-pane');
+    await preview.locator('.list-toggle').first().tap();
+    assert.equal(await preview.getByText('Nested detail', {exact:true}).isVisible(), false);
+    await preview.locator('.list-toggle').nth(1).tap();
+    assert.equal(await preview.getByText('Extra paragraph', {exact:true}).isVisible(), false);
+    assert.equal(await preview.locator('time').getAttribute('datetime'), date);
+    await preview.getByText('Browse plans').tap();
+    await page.locator('#folder-previews').getByText('Trip', {exact:true}).waitFor();
+  }, false, 'editor-tools'));
+
+test('mobile floating outline follows edits and dismisses on jump', { timeout: 90_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const editor = page.locator('.cm-content');
+    await editor.tap();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('## Second section');
+    await page.locator('.floating-outline-button').tap();
+    const panel = page.locator('#floating-outline');
+    await panel.getByText('Second section', { exact: true }).waitFor();
+    await panel.getByText('Home', { exact: true }).tap();
+    await panel.waitFor({ state: 'hidden' });
+  }, false, true));
 
 test('mobile plugin retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {

@@ -6,7 +6,7 @@ import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@c
 import { isolateHistory } from '@codemirror/commands';
 import { aiReview } from './editor-ai-review';
 import { mediaKind } from './attachments';
-import { noteFootnotes, queryMarker, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { noteFootnotes, pageBreakMarker, queryMarker, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import { imageAlignmentAt } from './image-alignment';
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
@@ -97,9 +97,9 @@ const headingGutter = new class extends GutterMarker {
 }();
 
 class HeadingFold extends WidgetType {
-  constructor(readonly range: { from: number; to: number }, readonly folded: boolean) { super(); }
+  constructor(readonly range: { from: number; to: number }, readonly folded: boolean, readonly list = false) { super(); }
   eq(other: HeadingFold) {
-    return this.folded === other.folded && this.range.from === other.range.from && this.range.to === other.range.to;
+    return this.list === other.list && this.folded === other.folded && this.range.from === other.range.from && this.range.to === other.range.to;
   }
   toDOM(view: EditorView) {
     const button = view.dom.ownerDocument.createElement('button');
@@ -109,8 +109,8 @@ class HeadingFold extends WidgetType {
     return button;
   }
   updateDOM(button: HTMLButtonElement, view: EditorView) {
-    const label = this.folded ? 'Expand section' : 'Collapse section';
-    button.className = this.folded ? 'fold-marker cm-heading-fold is-folded' : 'fold-marker cm-heading-fold';
+    const label = this.list ? (this.folded ? t('Expand') : t('Collapse')) : this.folded ? 'Expand section' : 'Collapse section';
+    button.className = `fold-marker ${this.list ? 'cm-list-fold' : 'cm-heading-fold'}${this.folded ? ' is-folded' : ''}`;
     button.title = label;
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-expanded', String(!this.folded));
@@ -147,8 +147,8 @@ export function setEditorTask(view: EditorView, offset: number, checked: boolean
 type SetTask = (view: EditorView, offset: number, checked: boolean) => boolean;
 
 class TaskCheckbox extends WidgetType {
-  constructor(readonly offset: number, readonly checked: boolean, readonly setTask: SetTask) { super(); }
-  eq(other: TaskCheckbox) { return this.offset === other.offset && this.checked === other.checked; }
+  constructor(readonly offset: number, readonly checked: boolean, readonly setTask: SetTask, readonly disabled: boolean) { super(); }
+  eq(other: TaskCheckbox) { return this.offset === other.offset && this.checked === other.checked && this.disabled === other.disabled; }
   toDOM(view: EditorView) {
     const input = document.createElement('input');
     input.type = 'checkbox';
@@ -164,6 +164,7 @@ class TaskCheckbox extends WidgetType {
   }
   updateDOM(input: HTMLElement) {
     if (!(input instanceof HTMLInputElement) || taskCheckboxOffset(input) !== this.offset) return false;
+    input.disabled = this.disabled;
     input.checked = input.defaultChecked = this.checked;
     return true;
   }
@@ -555,6 +556,10 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       add(Decoration.mark({ class: 'note-tag', attributes: {
         'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: 'Ctrl/⌘ + click to browse. Alt + click to open a tag page.',
       } }), from, to);
+    } else if (name === 'DateMention') {
+      if (!focused || !selectionTouches(state, from, to)) {
+        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), 'directive', hydrate) }), from, to);
+      }
     } else if (name === 'Ruby') {
       if (!focused || !selectionTouches(state, from, to)) {
         add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), 'ruby', hydrate) }), from, to);
@@ -607,10 +612,18 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const item = node.parent;
       const list = item?.parent;
       const task = item?.getChild('Task')?.getChild('TaskMarker');
+      if (item && item.to > first.to && (item.getChild('BulletList') || item.getChild('OrderedList') || item.getChildren('Paragraph').length > 1)) {
+        let folded: { from: number; to: number } | undefined;
+        foldedRanges(state).between(first.to, first.to, (start, end) => {
+          if (start === first.to) folded = { from: start, to: end };
+        });
+        const widget = new HeadingFold(folded ?? { from: first.to, to: item.to }, !!folded, true);
+        ranges.push(Decoration.widget({ widget, side: -1 }).range(from));
+      }
       if (task) {
         if (!focused || !selectionTouches(state, from, task.to)) {
           const checked = /x/i.test(doc.sliceString(task.from, task.to));
-          add(Decoration.replace({ widget: new TaskCheckbox(task.from + 1, checked, setTask) }), from, task.to);
+          add(Decoration.replace({ widget: new TaskCheckbox(task.from + 1, checked, setTask, state.readOnly) }), from, task.to);
         }
       } else if (item && list?.name === 'OrderedList') {
         const label = orderedItemLabel(doc, item, pattern, ordinals);
@@ -895,7 +908,8 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const callout = name === 'Blockquote' && calloutHeader.test(state.doc.lineAt(from).text);
       const math = name === 'DisplayMath' && displayMathAt(state.sliceDoc(start, to));
       const plugin = name === 'PluginBlock';
-      if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
+      const pageBreak = name === 'CommentBlock' && state.sliceDoc(from, to).trim() === pageBreakMarker;
+      if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !pageBreak && !image && !media && !callout && !math && !plugin) continue;
       if (editingBlock(start, to)) continue;
       if (name === 'FencedCode' && !state.readOnly) {
         // Let Markdown hydration mount query results instead of a generic code panel.

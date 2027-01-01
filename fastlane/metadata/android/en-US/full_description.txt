@@ -1,0 +1,13 @@
+Keep a field journal, plan a project or collect research in plain Markdown. Lode saves local projects on your device. Start writing without an account or an internet connection.
+
+• Write in Markdown and switch between source, live preview and reading views.
+• Link related notes with [[wiki links]] and follow backlinks to see where an idea came from.
+• Search across notes, organize files in folders and track tasks with checklists.
+• Capture text or links from other apps using the Android share sheet.
+• Add the quick capture widget to your home screen for ideas on the go.
+• Import a project from a ZIP archive and export a copy for backup or transfer.
+• Print a note or save it as a PDF using Android’s print dialog.
+
+Local projects live in app storage. Export a backup before uninstalling Lode or clearing its data.
+
+Lode is free and open source under the GNU AGPL version 3.

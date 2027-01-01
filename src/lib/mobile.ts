@@ -6,7 +6,6 @@ const platform = import.meta.env?.TAURI_ENV_PLATFORM;
 export const mobileApp = isTauri() && (platform === 'android' || platform === 'ios' ||
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
 export const androidApp = mobileApp && (platform === 'android' || /Android/.test(navigator.userAgent));
-export const mobilePrintAvailable = androidApp;
 
 export function listMobileProjects() {
   return invoke<string[]>('mobile_projects', { action: { type: 'list' } });
@@ -32,6 +31,11 @@ export function saveMobileExport(source: MobileExport) {
   return invoke<string | null>('mobile_export', { source });
 }
 
-export function printMobileDocument(name: string, html: string, slides: boolean) {
-  return invoke<void>('mobile_print_document', { name, html, slides });
+export async function printMobileDocument(name: string, html: string, slides: boolean) {
+  try {
+    await invoke<void>('mobile_print_document', { name, html, slides });
+  } catch (error) {
+    if (String(error).includes('16 MiB')) throw new Error(t('The print document exceeds 16 MiB.'));
+    throw new Error(t('Could not print the document.'));
+  }
 }

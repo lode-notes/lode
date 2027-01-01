@@ -9,15 +9,25 @@ Run **Export note as HTML** or **Export note as PDF** from the command palette t
 
 HTML, PDF, and print render [inline text styling](../notes/editing.md#style-text-and-links), including styled link labels, custom colors and highlights, and font sizes. The same formatting is used for the note and slide layouts.
 
+## Control page breaks and note order
+
+Type `/page break` on a blank line and choose **Page break**, or run **Page break** from the command palette. Lode inserts `<!-- lode:page-break -->` on its own line. The dashed line in Live Preview and Reading view starts a new page when you print or save a PDF. Remove the marker to let text flow again. Slides still use `---`.
+
+In the Files sidebar, turn on **Select files**, select Markdown notes, and choose **Export PDF**. To include a folder and its subfolders, choose **Export folder as PDF** from the folder menu.
+
+Under **Note order**, use the arrows to move notes before exporting. Clear **Start each note on a new page** to let consecutive notes share space. Use the checkbox beside an individual note to start it on a fresh page. These choices apply only to this export. Explicit page breaks inside notes still apply.
+
 ## Set up a PDF on desktop
 
 In **Print and export**, open **Page settings** to set the paper size, orientation, and each margin in millimetres. You can enter custom page dimensions, add page numbers, and toggle background colors. Page numbers reserve at least 10 mm of bottom margin. Use **Preview document** to review the formatted content before printing or saving.
 
 On Windows, **Save as PDF** uses headings as bookmarks when the option is enabled. The PDF uses the note’s `title` property as its document title when present. Links to headings and blocks within the exported notes remain clickable.
 
-In the Files sidebar, turn on **Select files**, select Markdown notes, and choose **Export PDF**. To export every note in a folder and its subfolders, use **Export folder as PDF** from the folder’s context menu. In a combined PDF, notes appear in project path order and each starts on a new page. On Windows, **One PDF per note** saves the notes in a folder you choose. If a filename already exists, Lode adds a numbered suffix.
+On Windows, **One PDF per note** saves the notes in a folder you choose. If a filename already exists, Lode adds a numbered suffix.
 
-On Android, PDF export opens the system print dialog. Select a printer or **Save as PDF**. On iPhone, use **Export note as HTML**.
+## Print on mobile
+
+Choose **Print and export → Print or save as PDF**. On Android, select a printer or **Save as PDF**. On iPhone, select an AirPrint printer, or expand the print preview and use **Share → Save to Files** to keep a PDF. The rendered mobile print document, including embedded images, can be up to 16 MiB.
 
 For a ZIP of the open project, run **Export project archive** on desktop. On mobile, use **Settings → Backups → Export project ZIP**. [Export, schedule, and restore project ZIPs](../notes/file-recovery.md#back-up-a-project-as-dated-zips)
 
