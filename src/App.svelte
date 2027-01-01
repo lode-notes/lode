@@ -236,7 +236,7 @@
   import type { AttachmentCheckInterval, FolderSort, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
-  import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
+  import { expandTemplate, folderTemplatePath, renderTemplate, slashTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
   import { journalNote, journalNoteDate, parseJournalDate, shiftDay, shiftJournalDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
@@ -1772,6 +1772,10 @@
   const templateFolder = $derived(templateFolderPath(model.entries));
   const attachmentTemplateFolder = $derived(`${templateFolder}/Attachments`);
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
+  const slashTemplates = $derived(availableTemplates.flatMap(path => {
+    const shortcut = slashTemplate(model.noteSourceSnapshot(path) ?? '')?.shortcut;
+    return shortcut ? [{ path, shortcut }] : [];
+  }));
   const creatingNote = $derived(currentModal === 'new' || currentModal === 'new-folder-note');
   const newNoteDefaultTemplate = $derived(creatingNote ? folderTemplatePath(availableTemplates, templateFolder, newNoteFolder) : undefined);
   const folderNotes = $derived(treePreferences.folderNotes ? indexFolderNotes(model.entries) : undefined);
@@ -6452,9 +6456,10 @@
     if (!currentModal && activeEditor === target.editor) target.editor.focus();
   }
 
-  async function openNamedTemplate(path: string) {
-    const target = captureNoteInsertion();
-    if (!target?.vault) return;
+  async function openNamedTemplate(path: string, slash?: SlashQuery) {
+    const insertion = captureNoteInsertion();
+    if (!insertion?.vault) return;
+    const target = { ...insertion, slash };
     const markdown = await readTemplate(path);
     if (currentModal || !canApplyNoteInsertion(target)) return;
     if (templateFields(markdown).length) {
@@ -11072,7 +11077,10 @@
                           onattach={(files, insert) => importAttachments(document, files, insert)}
                           imagePasteFolder={namePastedImages ? attachmentFolder(document.active, treePreferences.attachments) : undefined}
                           attachmentLink={(path) => noteAttachmentLink(document.active, path)}
-                          oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
+                          oncopy={copy} {slashTemplates} oninserttemplate={(slash, path) => {
+                            focusedPane = index;
+                            return path ? openNamedTemplate(path, slash) : openInsertTemplate(slash);
+                          }}
                           oninsertemoji={() => openEmojiPicker(index)}
                           oninsertfootnote={() => { focusedPane = index; return openNamedFootnote(); }}
                           onchange={(update, changes) => { ui.heading = undefined; changeEditorNote(document, update, changes); }}

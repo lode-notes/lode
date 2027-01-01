@@ -128,7 +128,7 @@
     rememberFoldedSections,
     markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, previewTablePastes = false, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, imagePasteFolder, ontoggleoverwrite,
-    oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
+    oncommanderror, oncopy, oninserttemplate, slashTemplates = [], oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
     newFootnotePlacement = 'document', showFootnotePrompt = true,
   }: MarkdownPreviewOptions & {
     value: string | Text;
@@ -184,7 +184,8 @@
     oncommanderror: (error: unknown) => void;
     onfindreplace: () => void;
     oncopy: (value: string) => Promise<void>;
-    oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
+    oninserttemplate: (slash?: SlashQuery, path?: string) => void | Promise<void>;
+    slashTemplates?: readonly { path: string; shortcut: string }[];
     oninsertemoji: () => void;
     oninsertfootnote: () => void | Promise<void>;
     analyzeFootnotes?: NoteAnalysisClient['footnotes'];
@@ -875,6 +876,15 @@
       { id: 'show-paste-options', title: 'Show paste options', detail: 'Clipboard', icon: ClipboardPaste,
         keywords: 'last paste format choose popup', run: () => { view.focus(); reopenPasteOptions(view); } },
     ];
+  }
+
+  function slashCommands(state: EditorState): EditorPaletteEntry[] {
+    const entries = editorCommands(state);
+    if (vault && entries.length) for (const { path, shortcut } of slashTemplates) {
+      entries.push({ id: `template:${path}`, title: shortcut, detail: path, icon: FileText,
+        run: slash => oninserttemplate(slash, path) });
+    }
+    return entries;
   }
 
   function editorCommands(state: EditorState): EditorPaletteEntry[] {
@@ -1842,7 +1852,7 @@
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
         display.of([]), colors.of([]), gutters.of(gutterExtensions), vim.of([]), writing.of([]), codeFolding(), typingInput, smartTypography, markdownCompletionState,
-        pasteMenu.extension, editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
+        pasteMenu.extension, editorMenu(slashCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
             shift: (view) => tableNavigation('previous')(view) || editListSubtree(view, 'outdent') },

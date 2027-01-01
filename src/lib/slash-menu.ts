@@ -135,7 +135,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
         button.tabIndex = -1;
         button.setAttribute('role', 'option');
         button.textContent = entry.title;
-        if (wiki && entry.detail) {
+        if ((wiki || entry.title.startsWith('/')) && entry.detail) {
           const detail = dom.ownerDocument.createElement('small');
           detail.textContent = entry.detail;
           button.append(detail);
@@ -160,7 +160,9 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
       current = match;
       lookup?.abort();
       if (match.kind === 'slash') {
-        showChoices(match, rankEntries(commands(view.state), match.query));
+        const exact = '/' + match.query.toLocaleLowerCase();
+        const ranked = rankEntries(commands(view.state), match.query);
+        showChoices(match, ranked.sort((a, b) => Number(b.title.toLocaleLowerCase() === exact) - Number(a.title.toLocaleLowerCase() === exact)));
         return;
       }
       const signal = (lookup = new AbortController()).signal;

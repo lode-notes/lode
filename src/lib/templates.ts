@@ -1,9 +1,23 @@
 import { importedDate, readImportedCommand } from './imported-template';
+import { frontmatter } from './frontmatter';
 import { formatLocalDate } from './local-date';
 import { fileName, isMarkdown, noteTitle, parentPath, pathInFolder, safeRelative } from './paths';
 import type { VaultEntry } from './vault';
 
 export const templatesFolder = 'Templates';
+
+export function slashTemplate(source: string) {
+  const header = frontmatter(source);
+  if (!header) return;
+  const field = /^slash:[ \t]+(["']?)(\/[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)\1[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(header.text);
+  if (!field) return;
+  const remaining = header.text.replace(field[0] + '\n', '');
+  return {
+    shortcut: field[2],
+    markdown: remaining.trim() ? source.slice(0, header.start) + remaining + source.slice(header.start + header.text.length)
+      : source.slice(header.end),
+  };
+}
 
 const sectionDirective = /(?<![^\r\n])[ \t]*{{[ \t]*(?:#if:[ \t]*(?<condition>[^{}\r\n]+?)|(?<endCondition>\/if))[ \t]*}}[ \t]*(?:\r\n|[\r\n]|$)/;
 const valueDirective = /(?<imported><%[\s\S]*?(?:%>|$))|{{[ \t]*(?:(?<key>title|path|folder|selection|cursor)|(?<clock>date(?:[+-]\d{1,6}[dw]?)?|time)(?:[ \t]*:[ \t]*(?<pattern>[^{}\r\n]*?))?|(?<action>prompt|include):[ \t]*(?<input>[^{}\r\n]*?))[ \t]*}}/;
@@ -56,6 +70,7 @@ export async function expandTemplate(path: string, read: (path: string) => Promi
     let source = sources.get(path);
     if (source === undefined) {
       source = (await read(path)).replace(/^\uFEFF/, '');
+      source = slashTemplate(source)?.markdown ?? source;
       sources.set(path, source);
     }
     if (stack.length && (remainingText -= source.length) < 0) throw new Error('The included templates are too large.');

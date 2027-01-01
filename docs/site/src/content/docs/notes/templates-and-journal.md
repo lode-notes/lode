@@ -38,6 +38,22 @@ Follow up: {{date+1w}}
 | `{{include: Shared/Next actions}}` | Reuses `Templates/Shared/Next actions.md`. Use the exact path relative to `Templates/`. Includes can contain placeholders, prompts, and other includes. |
 | `{{selection}}`, `{{cursor}}` | Reuses selected Markdown on insertion and places the caret at the first cursor marker after insertion or creation. |
 
+## Give a template a slash shortcut
+
+Save a file such as `Templates/Decision.md` with a `slash` property at the top:
+
+```markdown
+---
+slash: /decision
+---
+Decision: {{prompt: Outcome}}
+Next step: {{cursor}}
+```
+
+At the start of an empty line, type `/decision` and press **Enter**. Fill in the outcome and Lode places the cursor after **Next step:**. Templates without prompts insert immediately.
+
+Start the shortcut with `/` and a letter or number. You can also use hyphens and underscores, as in `/action-items`. The menu shows the template path so you can distinguish matching shortcuts. Remove the `slash` property to unregister it. Lode omits that property when expanding a template, including when using the picker or an include, and keeps other properties.
+
 ## Create a named note rule
 
 In the command palette, select **New note** or **New note from template · Name** and choose **Create named command**. For a monthly review, configure:

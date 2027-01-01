@@ -821,6 +821,18 @@ test('new note frontmatter fills only the local date and preserves supplied fron
   assert.equal(addNewNoteFrontmatter(template, settings, now), template);
 });
 
+test('template shortcuts stay out of expanded notes and included snippets', async () => {
+  const files = new Map([
+    ['Templates/Plan.md', '\uFEFF---\r\nstatus: draft\r\nslash: "/plan"\r\ntags: [work]\r\n---\r\n{{include: Steps}}'],
+    ['Templates/Steps.md', '---\nslash: /action-items\n---\nNext step'],
+  ]);
+  const expand = () => expandTemplate('Templates/Plan.md', async path => files.get(path), [...files.keys()], 'Templates');
+  assert.equal(await expand(), '---\r\nstatus: draft\r\ntags: [work]\r\n---\r\nNext step');
+  const literal = '---\nslash: /not a command\n---\nslash: /example';
+  files.set('Templates/Plan.md', literal);
+  assert.equal(await expand(), literal);
+});
+
 test('templates expand nested includes and preserve literal answers and editor offsets', async () => {
   const folder = 'Templates';
   const sources = new Map([

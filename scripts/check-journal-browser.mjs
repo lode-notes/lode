@@ -40,7 +40,8 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
         ]),
         [`${root}/Daily/2025-12-99.md`, '# Not a valid journal date\n\n#feed-check'],
         [`${root}/Log.md`, '\uFEFF# Log\r\n\r\n## Captures\r\n\r\nEarlier\r\n\r\n### Details\r\n\r\nChild content\r\n'],
-        [`${root}/Templates/Meetings/Brief.md`, 'Meeting brief\r\nNext item'],
+        [`${root}/Templates/Meetings/Brief.md`, '---\r\nslash: /action-items\r\n---\r\nMeeting brief\r\nNext item'],
+        [`${root}/Templates/Decision.md`, '---\nslash: "/decision"\n---\nDecision: {{prompt: Outcome}}\nNext: {{cursor}}.'],
         [`${root}/Templates/Optional follow-up.md`, '{{#if: Include follow-up?}}\n- [ ] Send meeting notes\n{{/if}}\nTopic: {{prompt: Topic}}'],
         [`${root}/Templates/Wrapper.md`, 'Before {{include: Meetings/Label}}\r\nBegin{{cursor}}End'],
         [`${root}/Templates/Meetings/Label.md`, '{{prompt: Label}} {{selection}}'],
@@ -342,6 +343,26 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await picker.getByRole('button', { name: 'Insert template', exact: true }).click();
     await noteOpen('Next item');
     assert.equal(await editor.getByText('/template', { exact: true }).count(), 0);
+    await editor.press('Control+End');
+    await editor.press('Enter');
+    await page.keyboard.insertText('/');
+    await page.keyboard.insertText('decision');
+    await slashMenu.getByRole('option', { selected: true, name: /\/decision.*Decision\.md/ }).waitFor();
+    await page.keyboard.press('Enter');
+    const decision = page.getByRole('dialog', { name: 'Insert template · Decision' });
+    await decision.getByLabel('Outcome').fill('Approved');
+    await decision.getByRole('button', { name: 'Insert template', exact: true }).click();
+    await noteOpen('Decision: Approved');
+    await page.keyboard.insertText('Publish');
+    await noteOpen('Next: Publish.');
+    assert.doesNotMatch(await editor.innerText(), /\/decision|slash:/);
+    await editor.press('Control+End');
+    await editor.press('Enter');
+    await page.keyboard.insertText('/');
+    await page.keyboard.insertText('action-items');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.cm-content')?.innerText.split('Meeting brief').length === 3);
+    assert.doesNotMatch(await editor.innerText(), /\/action-items|slash:/);
 
     await run('New note from template · Meetings/Brief');
     await newFromTemplate.getByLabel('File name').fill('Named template result');
