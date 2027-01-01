@@ -1330,6 +1330,14 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     const selected = table.locator('.cm-live-table-selected');
     const cellText = (cells) => cells.allTextContents();
 
+    await source.nth(2).click();
+    await target.nth(3).click({ modifiers: ['Shift'] });
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await cellText(source), ['Alpha | tag', '', '', '', 'Keep source']);
+    assert.deepEqual(await cellText(target), ['Old 1', 'Old 2', '', '', 'Keep target']);
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.deepEqual(await cellText(target), ['Old 1', 'Old 2', 'Old 3', 'Old 4', 'Keep target']);
+
     await source.nth(3).click();
     await source.nth(0).click({ modifiers: ['Shift'] });
     assert.equal(await selected.count(), 4);

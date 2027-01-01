@@ -274,6 +274,10 @@ class LiveTable {
     } else if (event.altKey) return;
     else if (event.key === 'Enter' || event.key === 'F2') this.edit(row, column);
     else if (event.key === 'Escape' && this.range) this.clearSelection();
+    else if (event.key === 'Delete' && !event.shiftKey && this.range) {
+      const change = clearTableCells(this.view.state, this.widget.table, this.range);
+      this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.forward' });
+    }
     else {
       const right = getComputedStyle(this.root).direction === 'rtl' ? -1 : 1;
       const moves: Record<string, CellPosition> = {
