@@ -603,10 +603,10 @@ function csv(rows: string[][]) {
   }).join(',')).join('\r\n');
 }
 
-export function runTableCommand(state: EditorState, command: TableCommand): TransactionSpec | string | undefined {
-  if (state.readOnly || state.selection.ranges.length !== 1) return;
+export function runTableCommand(state: EditorState, command: TableCommand, target?: Table): TransactionSpec | string | undefined {
+  if (state.readOnly || (!target && state.selection.ranges.length !== 1)) return;
   if (command === 'insert') return insertTable(state);
-  const table = tableAt(state);
+  const table = target ?? tableAt(state);
   if (command === 'repair') {
     const target = tableForRepair(state, table);
     return target && repairTable(state, target);

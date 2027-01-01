@@ -1,4 +1,6 @@
 {
+  "Add column": "Thêm cột",
+  "Add row": "Thêm hàng",
   "Create or refresh query snapshot": "Tạo hoặc làm mới ảnh chụp nhanh truy vấn",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Đặt con trỏ vào tìm kiếm, Base, bảng hoặc danh sách Dataview hoặc ảnh chụp nhanh truy vấn.",
   "Could not update query snapshot: {error}": "Không thể cập nhật ảnh chụp nhanh truy vấn: {error}",

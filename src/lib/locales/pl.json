@@ -1,4 +1,6 @@
 {
+  "Add column": "Dodaj kolumnę",
+  "Add row": "Dodaj wiersz",
   "Create or refresh query snapshot": "Utwórz lub odśwież migawkę zapytania",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Umieść kursor w wyszukiwarce, bazie, tabeli lub liście widoku danych albo w migawce zapytania.",
   "Could not update query snapshot: {error}": "Nie można zaktualizować migawki zapytania: {error}",

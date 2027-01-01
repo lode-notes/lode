@@ -1,4 +1,6 @@
 {
+  "Add column": "কলাম যোগ করুন",
+  "Add row": "সারি যোগ করুন",
   "Create or refresh query snapshot": "ক্যোয়ারী স্ন্যাপশট তৈরি বা রিফ্রেশ করুন",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "একটি অনুসন্ধান, বেস, ডেটাভিউ টেবিল বা তালিকা, বা ক্যোয়ারী স্ন্যাপশটে কার্সার রাখুন।",
   "Could not update query snapshot: {error}": "ক্যোয়ারী স্ন্যাপশট আপডেট করা যায়নি: {error}",

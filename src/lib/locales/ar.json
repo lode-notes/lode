@@ -1,4 +1,6 @@
 {
+  "Add column": "إضافة عمود",
+  "Add row": "إضافة صف",
   "Create or refresh query snapshot": "إنشاء أو تحديث لقطة الاستعلام",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "ضع المؤشر في بحث أو قاعدة أو جدول أو قائمة Dataview أو لقطة استعلام.",
   "Could not update query snapshot: {error}": "تعذر تحديث لقطة الاستعلام: {error}",

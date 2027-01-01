@@ -1,4 +1,6 @@
 {
+  "Add column": "Adicionar coluna",
+  "Add row": "Adicionar linha",
   "Create or refresh query snapshot": "Criar ou atualizar instantâneo de consulta",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Coloque o cursor em uma pesquisa, base, tabela ou lista do Dataview ou instantâneo de consulta.",
   "Could not update query snapshot: {error}": "Não foi possível atualizar o instantâneo da consulta: {error}",

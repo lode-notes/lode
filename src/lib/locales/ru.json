@@ -1,4 +1,6 @@
 {
+  "Add column": "Добавить столбец",
+  "Add row": "Добавить строку",
   "Create or refresh query snapshot": "Создать или обновить снимок запроса",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Поместите курсор в таблицу или список поиска, базу, представление данных или снимок запроса.",
   "Could not update query snapshot: {error}": "Не удалось обновить снимок запроса: {error}.",

@@ -1,8 +1,9 @@
 import { isolateHistory } from '@codemirror/commands';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { contextLink, tagPageGesture } from './context-menu';
-import { clearTableCells, editTableCell, leaveTable, resizeTable, tableAt } from './markdown-tables';
-import type { Table, TableCellRange, TableResize } from './markdown-tables';
+import { contextLink, tagPageGesture, textFieldContextActions } from './context-menu';
+import { clearTableCells, editTableCell, leaveTable, resizeTable, runTableCommand, tableAt } from './markdown-tables';
+import type { Table, TableCellRange, TableCommand, TableResize } from './markdown-tables';
+import { t } from './i18n.svelte';
 import { dragTag } from './note-tags';
 import { writeTableCells } from './paste';
 import type { VaultLink } from './paths';
@@ -17,6 +18,11 @@ export interface TableRendering {
 }
 
 const tables = new WeakMap<HTMLElement, LiveTable>();
+export function liveTableMenu(target: Element, modKey: string) {
+  const cell = target.closest<HTMLTableCellElement>('td, th');
+  const root = cell?.closest<HTMLElement>('.cm-live-table');
+  return root && cell ? tables.get(root)?.cellMenu(cell, modKey) : undefined;
+}
 let removalCountId = 0;
 
 export function focusLiveTableCell(view: EditorView) {
@@ -370,6 +376,50 @@ class LiveTable {
     input.setSelectionRange(input.value.length, input.value.length);
     this.syncPosition(row, column);
     return true;
+  }
+
+  cellMenu(cell: HTMLTableCellElement, modKey: string) {
+    const row = (cell.parentElement as HTMLTableRowElement).rowIndex;
+    const column = cell.cellIndex;
+    if (this.cells[row]?.[column]?.element !== cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return;
+    const { view } = this;
+    const { doc } = view.state;
+    const action = (label: string, command: TableCommand, disabled = false) => ({
+      label, disabled, run: () => {
+        if (!cell.isConnected || view.state.doc !== doc || !this.widget.rendering.canEdit()) return;
+        const change = runTableCommand(view.state, command, { ...this.widget.table, row, column });
+        if (!change || typeof change === 'string') return;
+        view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+        focusLiveTableCell(view);
+      },
+    });
+    const actions = [
+      { label: t('Add row'), actions: [
+        action(t('Insert row above'), 'add-row-above', row === 0),
+        action(t('Insert row below'), 'add-row-below'),
+      ] },
+      { label: t('Add column'), actions: [
+        action(t('Insert column to the left'), 'add-column-left'),
+        action(t('Insert column to the right'), 'add-column-right'),
+      ] },
+      action(t('Delete row'), 'delete-row', row === 0),
+      action(t('Delete column'), 'delete-column', this.cells[row].length === 1),
+    ];
+    const input = this.active?.input;
+    if (!input || !cell.contains(input)) return { cell, actions };
+    // Opening the menu blurs and removes the temporary cell editor.
+    const { selectionStart, selectionEnd } = input;
+    const restoreFocus = () => {
+      if (cell.isConnected && view.state.doc === doc && this.edit(row, column)) {
+        this.active?.input.setSelectionRange(selectionStart, selectionEnd);
+      }
+    };
+    const clipboard = textFieldContextActions(input, modKey).map((item, index) => ({
+      ...item, run: () => {
+        if (this.active) return textFieldContextActions(this.active.input, modKey)[index].run();
+      },
+    }));
+    return { cell, actions, clipboard, restoreFocus };
   }
 
   private syncPosition(row: number, column: number) {

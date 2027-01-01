@@ -1115,7 +1115,8 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Table notes');
     });
-    await page.goto(url.href);
+    await page.goto(url.href, { timeout: 60000 });
+    page.setDefaultTimeout(10000);
     const command = async (name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('button', { name: 'Commands', exact: true }).click();
@@ -1149,6 +1150,25 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     assert.equal(await second.inputValue(), '');
     await intro.click();
     await second.waitFor({ state: 'detached' });
+
+    const menuItem = (name) => page.getByRole('menuitem', { name, exact: true });
+    const middle = table.locator('tbody tr').first().locator('td').nth(1);
+    await middle.click({ button: 'right' });
+    await menuItem('Add row').click();
+    await menuItem('Insert row below').click();
+    await cellInput('Row 2, column 2').fill('Target');
+    await middle.click({ button: 'right' });
+    await menuItem('Add column').click();
+    await menuItem('Insert column to the left').click();
+    const target = table.getByText('Target', { exact: true });
+    assert.equal(await target.evaluate((node) => node.closest('td').cellIndex), 2);
+    await middle.click({ button: 'right' });
+    await menuItem('Delete column').click();
+    assert.equal(await target.evaluate((node) => node.closest('td').cellIndex), 1);
+    await target.click({ button: 'right' });
+    await menuItem('Delete row').click();
+    assert.equal(await target.count(), 0);
+    await intro.click();
 
     const options = editor.getByRole('button', { name: 'Table options' });
     await options.click();

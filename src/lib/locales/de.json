@@ -1,4 +1,6 @@
 {
+  "Add column": "Spalte hinzufügen",
+  "Add row": "Zeile hinzufügen",
   "Create or refresh query snapshot": "Abfrage-Snapshot erstellen oder aktualisieren",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Platzieren Sie den Cursor in einer Such-, Basis-, Datenansichtstabelle oder -liste oder einem Abfrage-Snapshot.",
   "Could not update query snapshot: {error}": "Der Abfrage-Snapshot konnte nicht aktualisiert werden: {error}",

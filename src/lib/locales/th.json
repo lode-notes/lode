@@ -1,4 +1,6 @@
 {
+  "Add column": "เพิ่มคอลัมน์",
+  "Add row": "เพิ่มแถว",
   "Create or refresh query snapshot": "สร้างหรือรีเฟรชสแนปชอตการค้นหา",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "วางเคอร์เซอร์ในการค้นหา ฐาน ตารางหรือรายการ Dataview หรือสแนปชอตคิวรี",
   "Could not update query snapshot: {error}": "ไม่สามารถอัปเดตสแนปชอตการค้นหา: {error}",

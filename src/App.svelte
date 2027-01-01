@@ -151,6 +151,7 @@
   import { loadPerformanceSettings, normalizePerformanceSettings, savePerformanceSetting } from './lib/performance-settings';
   import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuRequest } from './lib/context-menu';
+  import { liveTableMenu } from './lib/live-table';
   import type { ExportLayout, ExportSource } from './lib/document-export';
   import { commandLabel } from './lib/command-labels.svelte';
   import { localizePluginLabel } from './lib/plugin-labels.svelte';
@@ -4115,6 +4116,13 @@
   function editorContextMenu(event: MouseEvent, index: number) {
     if (model.busy || !(event.target instanceof Element)) return;
     const field = event.target;
+    const cellMenu = liveTableMenu(field, modKey);
+    if (cellMenu) {
+      focusedPane = index;
+      const { cell, actions, clipboard, restoreFocus } = cellMenu;
+      openContextMenu(event, [actions, clipboard ?? linkContextActions(contextLink(field))], { origin: cell, restoreFocus });
+      return;
+    }
     if (field instanceof HTMLTextAreaElement && field.closest('.cm-live-code-body')) {
       focusedPane = index;
       const text = field.value.slice(field.selectionStart, field.selectionEnd);

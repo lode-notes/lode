@@ -1,4 +1,6 @@
 {
+  "Add column": "Kolom toevoegen",
+  "Add row": "Rij toevoegen",
   "Create or refresh query snapshot": "Querymomentopname maken of vernieuwen",
   "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Plaats de cursor in een zoekopdracht, Base, Dataview-tabel of -lijst of query-snapshot.",
   "Could not update query snapshot: {error}": "Kan querymomentopname niet bijwerken: {error}",
