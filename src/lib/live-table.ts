@@ -5,7 +5,7 @@ import { selectionTransforms } from './selection-transforms';
 import { commandLabel } from './command-labels.svelte';
 import { escapeTablePipes } from './markdown-tables';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { contextLink, tagPageGesture, textFieldContextActions } from './context-menu';
+import { contextLink, tagPageGesture, textFieldContextActions, type ContextMenuItem } from './context-menu';
 import { clearTableCells, editTableAxis, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt, type AxisEdit } from './markdown-tables';
 import type { Table, TableCellRange, TableCommand, TableResize } from './markdown-tables';
 import { t } from './i18n.svelte';
@@ -41,7 +41,8 @@ export function tableTransform(id: string) {
 export function liveTableMenu(target: Element, modKey: string) {
   const cell = target.closest<HTMLTableCellElement>('td, th');
   const root = cell?.closest<HTMLElement>('.cm-live-table');
-  return root && cell ? tables.get(root)?.cellMenu(cell, modKey) : undefined;
+  const axis = target.closest('.cm-live-table-row-handle') ? 'row' : target.closest('.cm-live-table-column-handle') ? 'column' : undefined;
+  return root && cell ? tables.get(root)?.cellMenu(cell, modKey, axis) : undefined;
 }
 let removalCountId = 0;
 
@@ -231,7 +232,7 @@ class LiveTable {
     this.layout = new TableLayout(table, widget.layoutKey, !widget.readOnly, () => view.requestMeasure());
     table.addEventListener('focusout', (event) => {
       if (this.controls.contains(event.relatedTarget as Node | null)) return;
-      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.format-toolbar, .palette-input-row')) {
+      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.format-toolbar, .palette-input-row, .context-menu')) {
         doc.addEventListener('focusin', this.trackCommandFocus);
         return;
       }
@@ -337,7 +338,7 @@ class LiveTable {
   }
 
   private trackCommandFocus = (event: FocusEvent) => {
-    if (!(event.target instanceof Element) || event.target.closest('.format-toolbar, .palette-input-row, .palette-content')) return;
+    if (!(event.target instanceof Element) || event.target.closest('.format-toolbar, .palette-input-row, .palette-content, .context-menu')) return;
     if (!this.root.contains(event.target)) this.clearSelection();
   };
 
@@ -425,9 +426,9 @@ class LiveTable {
         : this.cells.every((_, j) => selected.has(j * width + i))));
   }
 
-  private applyAxis(axis: Axis, action: AxisEdit, amount = 1) {
+  private applyAxis(axis: Axis, action: AxisEdit, amount = 1, indices = this.axisIndices(axis)) {
     if (!this.widget.rendering.canEdit()) return;
-    const result = editTableAxis(this.view.state, this.widget.table, axis, action, this.axisIndices(axis), amount);
+    const result = editTableAxis(this.view.state, this.widget.table, axis, action, indices, amount);
     if (!result) return;
     this.closeOptions();
     this.view.dispatch({ ...result.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
@@ -747,67 +748,128 @@ class LiveTable {
     return true;
   }
 
-  cellMenu(cell: HTMLTableCellElement, modKey: string) {
+  cellMenu(cell: HTMLTableCellElement, modKey: string, handle?: Axis) {
     const row = (cell.parentElement as HTMLTableRowElement).rowIndex;
     const column = cell.cellIndex;
     if (this.cells[row]?.[column]?.element !== cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return;
+    const position = { row, column };
+    const width = this.cells[0].length;
+    const editing = this.active && cell.contains(this.active.input) && !handle;
+    const current = this.range;
+    const inside = current && row >= current.top && row <= current.bottom && column >= current.left && column <= current.right
+      && (!current.selected || current.selected.has(row * width + column));
+    if (!editing && !inside) {
+      if (handle) this.selectAxis(position, handle);
+      else this.selectCells(position, position);
+    }
+    const range = this.range ?? this.bounds(position, position);
+    const { top, bottom, left, right, selected } = range;
+    const indices = (start: number, end: number, project: (id: number) => number) =>
+      selected ? [...new Set(Array.from(selected, project))].sort((a, b) => a - b)
+        : Array.from({ length: end - start + 1 }, (_, i) => start + i);
+    const rows = indices(top, bottom, id => Math.floor(id / width));
+    const columns = indices(left, right, id => id % width);
+    const whole = !selected && !top && !left && bottom === this.cells.length - 1 && right === width - 1;
+    const axis = whole ? undefined : this.axis;
     const { view } = this;
     const { doc } = view.state;
+    const valid = () => cell.isConnected && view.state.doc === doc && this.widget.rendering.canEdit();
     const action = (label: string, command: TableCommand, disabled = false) => ({
       label, disabled, run: () => {
-        if (!cell.isConnected || view.state.doc !== doc || !this.widget.rendering.canEdit()) return;
-        const change = runTableCommand(view.state, command, { ...this.widget.table, row, column });
+        if (!valid()) return;
+        const change = runTableCommand(view.state, command, { ...this.widget.table, row, column }, columns);
         if (!change || typeof change === 'string') return;
         view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
         focusLiveTableCell(view);
       },
     });
-    const position = { row, column };
-    const range = this.selectedIds().has(row * this.cells[0].length + column) && this.range
-      ? this.range : this.bounds(position, position);
-    const copy = (label: string, format: CellFormat) => ({
+    const clear = () => {
+      if (!valid()) return;
+      const change = clearTableCells(view.state, this.widget.table, range);
+      view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.forward' });
+    };
+    const copy = (label: string, format?: CellFormat, cut = false) => ({
       label, run: async () => {
         if (view.state.doc !== doc) return;
         const grid = this.clipboardGrid(range);
-        const text = formatTableCells(grid, format);
-        if (!navigator.clipboard.write || typeof ClipboardItem === 'undefined') return navigator.clipboard.writeText(text);
-        await navigator.clipboard.write([new ClipboardItem({
+        const text = !format && top === bottom && left === right ? grid[0][0] ?? '' : formatTableCells(grid, format ?? 'TSV');
+        if (!navigator.clipboard.write || typeof ClipboardItem === 'undefined') await navigator.clipboard.writeText(text);
+        else await navigator.clipboard.write([new ClipboardItem({
           'text/plain': new Blob([text], { type: 'text/plain' }),
           'text/html': new Blob([formatTableCells(grid, 'HTML', true)], { type: 'text/html' }),
         })]);
+        if (cut) clear();
       },
     });
-    const paste = (label: string, mode: 'values' | 'unformatted') => ({
+    const paste = (label: string, mode?: 'values' | 'unformatted') => ({
       label, run: async () => {
         const contents = await readClipboard('table');
-        if (!cell.isConnected || view.state.doc !== doc || !this.widget.rendering.canEdit()) return;
+        if (!valid()) return;
         this.widget.rendering.pasteCells(view, contents, this.widget.table, range.top, range.left, range, mode);
       },
     });
-    const actions = [
+    const bulk = (label: string, axis: Axis, operation: AxisEdit, disabled = false) => ({
+      label, disabled, run: () => {
+        const indices = axis === 'row' ? rows : columns;
+        if (valid()) this.applyAxis(axis, operation, 1, operation === 'after' ? indices.slice(-1) : indices);
+      },
+    });
+    const fill = [
+      ...(bottom > top ? [{ label: t('Fill down'), run: () => { if (valid()) this.fill(range, '', 'down'); } }] : []),
+      ...(right > left ? [{ label: t('Fill right'), run: () => { if (valid()) this.fill(range, '', 'right'); } }] : []),
+    ];
+    const groups: ContextMenuItem[][] = [[
+      copy(t('Cut'), undefined, true), copy(t('Copy')), paste(t('Paste')),
+      { label: t('Paste special'), actions: [
+        paste(t('Paste values only'), 'values'), paste(t('Paste without Markdown formatting'), 'unformatted'),
+      ] },
+    ], [
+      { label: t('Clear contents'), run: clear },
+      { label: t('Clear formatting'), run: () => valid() && this.format('selection-strip-markdown', range) },
+      ...(fill.length ? [{ label: t('Fill'), actions: fill }] : []),
       { label: t('Formatting'), actions: [...styles, ...transforms, { id: 'trim', title: t('Trim whitespace') }].map(({ id, title }) => ({
         label: commandLabel(title), run: () => {
           if (cell.isConnected && view.state.doc === doc) this.format(id, range);
         },
       })) },
-      { label: t('Copy cells as'), actions: [
+    ], [
+      ...(axis !== 'column' ? [{ label: t('Insert rows'), actions: [
+        rows.length === 1 ? action(t('Insert row above'), 'add-row-above', !top) : bulk(t('Insert row above'), 'row', 'before', !top),
+        rows.length === 1 ? action(t('Insert row below'), 'add-row-below') : bulk(t('Insert row below'), 'row', 'after'),
+      ] }] : []),
+      ...(axis !== 'row' ? [{ label: t('Insert columns'), actions: [
+        columns.length === 1 ? action(t('Insert column to the left'), 'add-column-left') : bulk(t('Insert column to the left'), 'column', 'before'),
+        columns.length === 1 ? action(t('Insert column to the right'), 'add-column-right') : bulk(t('Insert column to the right'), 'column', 'after'),
+      ] }] : []),
+      ...(!whole && axis !== 'column' && top > 0 ? [
+        bulk(t('Duplicate selected rows'), 'row', 'duplicate'),
+        rows.length === 1 ? action(t('Delete row'), 'delete-row') : bulk(t('Delete selected rows'), 'row', 'delete'),
+      ] : []),
+      ...(!whole && axis !== 'row' ? [
+        bulk(t('Duplicate selected columns'), 'column', 'duplicate'),
+        columns.length === 1 ? action(t('Delete column'), 'delete-column', width === 1)
+          : bulk(t('Delete selected columns'), 'column', 'delete', columns.length === width),
+      ] : []),
+    ], [
+      { label: t('Alignment'), actions: [
+        action(t('Align column left'), 'align-left'), action(t('Align column center'), 'align-center'),
+        action(t('Align column right'), 'align-right'), action(t('Reset column alignment'), 'align-default'),
+      ] },
+      { label: t('Sort'), disabled: this.cells.length < 3, actions: [
+        action(t('Sort by column (ascending)'), 'sort-ascending'), action(t('Sort by column (descending)'), 'sort-descending'),
+      ] },
+    ], [
+      { label: t('Copy as'), actions: [
         copy(t('Markdown'), 'Markdown'), copy(t('CSV'), 'CSV'), copy(t('TSV'), 'TSV'), copy(t('HTML'), 'HTML'),
       ] },
-      paste(t('Paste values only'), 'values'),
-      paste(t('Paste without Markdown formatting'), 'unformatted'),
-      { label: t('Add row'), actions: [
-        action(t('Insert row above'), 'add-row-above', row === 0),
-        action(t('Insert row below'), 'add-row-below'),
+      { label: t('Table options'), actions: [
+        action(t('Format table'), 'format'), action(t('Transpose table'), 'transpose'),
+        bulk(t('Remove empty rows'), 'row', 'clean'), bulk(t('Remove empty columns'), 'column', 'clean'),
+        { label: t('Table options…'), run: () => { if (valid()) this.showOptions(); } },
       ] },
-      { label: t('Add column'), actions: [
-        action(t('Insert column to the left'), 'add-column-left'),
-        action(t('Insert column to the right'), 'add-column-right'),
-      ] },
-      action(t('Delete row'), 'delete-row', row === 0),
-      action(t('Delete column'), 'delete-column', this.cells[row].length === 1),
-    ];
+    ]];
     const input = this.active?.input;
-    if (!input || !cell.contains(input)) return { cell, actions };
+    if (!input || !editing) return { cell, groups };
     // Opening the menu blurs and removes the temporary cell editor.
     const { selectionStart, selectionEnd } = input;
     const restoreFocus = () => {
@@ -820,7 +882,8 @@ class LiveTable {
         if (this.active) return textFieldContextActions(this.active.input, modKey)[index].run();
       },
     }));
-    return { cell, actions, clipboard, restoreFocus };
+    groups[0].splice(0, 3, ...clipboard);
+    return { cell, groups, restoreFocus };
   }
 
   private syncPosition(row: number, column: number) {

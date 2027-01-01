@@ -4127,8 +4127,8 @@
     const cellMenu = liveTableMenu(field, modKey);
     if (cellMenu) {
       focusedPane = index;
-      const { cell, actions, clipboard, restoreFocus } = cellMenu;
-      openContextMenu(event, [actions, clipboard ?? linkContextActions(contextLink(field))], { origin: cell, restoreFocus });
+      const { cell, groups, restoreFocus } = cellMenu;
+      openContextMenu(event, [...groups, ...(!restoreFocus ? [linkContextActions(contextLink(field))] : [])], { origin: cell, restoreFocus });
       return;
     }
     if (field instanceof HTMLTextAreaElement && field.closest('.cm-live-code-body')) {

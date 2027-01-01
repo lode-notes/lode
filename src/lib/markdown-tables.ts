@@ -675,7 +675,7 @@ function csv(rows: string[][]) {
   }).join(',')).join('\r\n');
 }
 
-export function runTableCommand(state: EditorState, command: TableCommand, target?: Table): TransactionSpec | string | undefined {
+export function runTableCommand(state: EditorState, command: TableCommand, target?: Table, alignmentColumns?: number[]): TransactionSpec | string | undefined {
   if (state.readOnly || (!target && state.selection.ranges.length !== 1)) return;
   if (command === 'insert') return insertTable(state);
   const table = target ?? tableAt(state);
@@ -683,7 +683,7 @@ export function runTableCommand(state: EditorState, command: TableCommand, targe
     const target = tableForRepair(state, table);
     return target && repairTable(state, target);
   }
-  if (!table || !commandsForTable(table).includes(command)) return;
+  if (!table || (!commandsForTable(table).includes(command) && !(alignmentColumns && command === 'align-default'))) return;
   if (command === 'format') return formatTable(state, table);
   if (command === 'next-cell') return navigateTable(state, 'next');
   if (command === 'previous-cell') return navigateTable(state, 'previous');
@@ -736,10 +736,14 @@ export function runTableCommand(state: EditorState, command: TableCommand, targe
       column = destination;
       break;
     }
-    case 'align-left': alignments[column] = 'left'; break;
-    case 'align-center': alignments[column] = 'center'; break;
-    case 'align-right': alignments[column] = 'right'; break;
-    case 'align-default': alignments[column] = ''; break;
+    case 'align-left':
+    case 'align-center':
+    case 'align-right':
+    case 'align-default':
+      for (const index of alignmentColumns ?? [column]) {
+        alignments[index] = command === 'align-left' ? 'left' : command === 'align-center' ? 'center' : command === 'align-right' ? 'right' : '';
+      }
+      break;
     case 'column-sum':
     case 'column-average': {
       const result = summarizeTableValues(rows.slice(1, row).map((cells) => cells[column]), command === 'column-sum' ? 'sum' : 'mean');
