@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "क्वेरी स्नैपशॉट बनाएं या ताज़ा करें",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "कर्सर को खोज, आधार, डेटाव्यू तालिका या सूची, या क्वेरी स्नैपशॉट में रखें।",
+  "Could not update query snapshot: {error}": "क्वेरी स्नैपशॉट अपडेट नहीं किया जा सका: {error}",
   " and {count} more": "और {count} अधिक",
   "\"\"p": "\"\"पी",
   "#decision": "#निर्णय",

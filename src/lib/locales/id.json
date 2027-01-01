@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "Membuat atau menyegarkan snapshot kueri",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Tempatkan kursor dalam pencarian, Basis, tabel atau daftar Dataview, atau cuplikan kueri.",
+  "Could not update query snapshot: {error}": "Tidak dapat memperbarui cuplikan kueri: {error}",
   " and {count} more": "dan {count} lainnya",
   "\"\"p": "\"\"hal",
   "#decision": "#keputusan",

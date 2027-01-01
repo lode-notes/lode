@@ -6,7 +6,7 @@ import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@c
 import { isolateHistory } from '@codemirror/commands';
 import { aiReview } from './editor-ai-review';
 import { mediaKind } from './attachments';
-import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { noteFootnotes, queryMarker, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import { imageAlignmentAt } from './image-alignment';
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
@@ -875,7 +875,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (from < headerEnd) continue;
       const child = node.firstChild;
       const start = state.doc.lineAt(from).from;
-      const metadata = name === 'CommentBlock' && isTableMetadataComment(state.sliceDoc(from, to));
+      const metadata = name === 'CommentBlock' && (isTableMetadataComment(state.sliceDoc(from, to)) || queryMarker.test(state.sliceDoc(from, to).trim()));
       const lastLine = state.doc.lineAt(to);
       const comment = name === 'ObsidianBlockComment' && (to === lastLine.to || lastLine.from > start);
       if (metadata || comment) {

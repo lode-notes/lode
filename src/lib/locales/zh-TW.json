@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "建立或刷新查詢快照",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "将光标置于搜索、基本、数据视图表或列表或查询快照中。",
+  "Could not update query snapshot: {error}": "無法更新查詢快照：{error}",
   " and {count} more": "以及 {count} 個更多",
   "\"\"p": "“P”",
   "#decision": "# 決定",

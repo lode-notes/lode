@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "Crea o aggiorna lo snapshot della query",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Posiziona il cursore in una tabella o elenco di ricerca, Base, Dataview o in uno snapshot di query.",
+  "Could not update query snapshot: {error}": "Impossibile aggiornare l'istantanea della query: {error}",
   " and {count} more": "e {count} altro",
   "\"\"p": "\"\"pag",
   "#decision": "#decisione",

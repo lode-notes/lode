@@ -124,6 +124,18 @@ path:/^Meetings\// tag:#decision
 
 `tag:#decision` and `#decision` look for an inline tag on the matching block. Use `OR`, quoted phrases, or `-` to combine filters, as in `(#decision OR #action) "launch plan" -draft`. Text terms in this example must match within the same Markdown block. File, link, and property filters apply to the note containing the block.
 
+## Save query results as Markdown
+
+Place the cursor inside a standalone `query`, `query-blocks`, `base`, or `dataview` code block and run **Create or refresh query snapshot** from the command palette. For example:
+
+```query
+tag:#decision
+```
+
+The command replaces the block with a Markdown list of matching files. Block searches include excerpts. Both searches skip the current note. A Base uses its first view, and Dataview supports `TABLE` and `LIST`. For a smaller snapshot, set a limit in the Base or Dataview query.
+
+The results stay fixed until you run the same command with the cursor inside them. Refresh replaces any edits between the two hidden comments. Keep both comments to refresh later, or remove them in Source mode to keep just the Markdown. The opening comment contains the original query, so remove it before sharing if the query is private.
+
 ## Find text in images, scans, and recordings
 
 - Choose **Set up OCR** to index screenshots and scanned PDFs. See [OCR setup](../import-export/pdf-and-ocr.md#recognize-text-with-ocr).

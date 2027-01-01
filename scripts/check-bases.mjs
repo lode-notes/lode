@@ -15,6 +15,41 @@ const { dataviewFields, parseDataview } = await server.ssrLoadModule('/src/lib/b
 const { noteRevision } = await server.ssrLoadModule('/src/lib/vault-search.ts');
 const { addNoteMetadata, copyNoteProperties, noteProperties, readTagSchema, renameFrontmatterTags, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { resolveTagFields } = await server.ssrLoadModule('/src/lib/tag-schemas.ts');
+const { querySnapshot } = await server.ssrLoadModule('/src/lib/query-snapshot.ts');
+
+test('query snapshots refresh only the current result and preserve Markdown boundaries', async () => {
+  const model = { searchCorpus: [{ path: 'Lens.md', source: '---\nstatus: "A|B"\n---' }] };
+  const fence = '```dataview\nTABLE status\n```';
+  const before = `~~~~\n${fence}\n~~~~\n`;
+  const run = (note, pos) => querySnapshot(note, pos, 'Index.md', {}, { model });
+  assert.equal(await run(before, 9), undefined);
+  const first = await run(before + fence, before.length);
+  assert.equal(first.from, before.length);
+  assert.ok(first.insert.includes('| Lens | A\\|B |'));
+  const { renderMarkdownMarkup } = await server.ssrLoadModule('/src/lib/markdown.ts');
+  const html = renderMarkdownMarkup(first.insert);
+  assert.match(html, /<table\b/);
+  assert.doesNotMatch(html, /lode-query/);
+  const list = await run('```base\nviews:\n  - type: list\n    order: [file.name]\n```', 8);
+  assert.ok(list.insert.includes('\n- Lens\n'));
+  model.searchCorpus = [];
+  const second = await run(first.insert + '\nAfter', first.anchor);
+  assert.equal(second.to, first.insert.length);
+  assert.ok(!second.insert.includes('Lens'));
+  assert.equal(await run(first.insert.replace('<!-- /lode-query -->', ''), first.anchor), undefined);
+});
+
+test('search snapshots include every matching path and refresh hidden queries', async () => {
+  const search = { indexAttachments() {}, corpus() {}, excludedFolders() {}, savedSearches() {},
+    client: { run(_, options) {
+      assert.equal(options.query, 'a--b');
+      return { paths: ['One.md', 'Two notes.md'] };
+    } } };
+  const run = note => querySnapshot(note, 2, 'Folder/Index.md', search);
+  const { insert } = await run('```query\na--b\n```');
+  assert.ok(insert.includes('- [Two notes.md](../Two%20notes.md)'));
+  assert.equal((await run(insert)).insert, insert);
+});
 
 test('tag schemas resolve inherited types, choices, overrides, and conflicting tags', () => {
   const definition = (yaml) => readTagSchema(`---\nlode-tag-schema:\n${yaml}\n---\n`);

@@ -305,7 +305,7 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
         if (outline) outline.depth = depth;
       }
     },
-    html: ({ text }) => isOrderedListDirective(text) || isTableMetadataComment(text) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
+    html: ({ text }) => isOrderedListDirective(text) || isTableMetadataComment(text) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim()) || queryMarker.test(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
       const plugin = lang && pluginRendererReference(lang.trim());
@@ -923,6 +923,29 @@ export function noteBlockAnchors(source: string) {
 }
 
 export const tocMarkers = ['<!-- lode:toc -->', '<!-- /lode:toc -->'];
+export const queryMarker = /^<!-- (?:lode-query:([^\s<>]+)|\/lode-query) -->$/;
+
+export function querySection(source: string, cursor: number) {
+  const { text, offset } = noteSourceOffsets(source);
+  let position = 0;
+  let open: { from: number; encoded: string } | undefined;
+  for (const token of markdown.lexer(text)) {
+    const start = text.indexOf(token.raw, position);
+    if (start < 0) continue;
+    position = start + token.raw.length;
+    if (token.type !== 'html' && token.type !== 'code') continue;
+    const from = offset(start);
+    const raw = token.raw.trimEnd();
+    const to = offset(start + raw.length);
+    if (token.type === 'code' && from <= cursor && cursor <= to) return { from, to, raw };
+    const marker = queryMarker.exec(raw.trim());
+    if (marker?.[1]) open = { from, encoded: marker[1] };
+    else if (marker && open) {
+      if (open.from <= cursor && cursor <= to) return { from: open.from, to, raw: decodeURIComponent(open.encoded) };
+      open = undefined;
+    }
+  }
+}
 
 export function noteTocRange(source: string) {
   const { text, offset } = noteSourceOffsets(source);

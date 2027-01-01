@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "クエリのスナップショットを作成または更新する",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "検索、ベース、データビューのテーブルまたはリスト、またはクエリのスナップショットにカーソルを置きます。",
+  "Could not update query snapshot: {error}": "クエリ スナップショットを更新できませんでした: {error}",
   " and {count} more": "そしてさらに{count}",
   "\"\"p": "\"\"p",
   "#decision": "#決定",

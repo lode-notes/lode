@@ -8984,6 +8984,19 @@
     target.editor.focus();
   }
 
+  async function snapshotQuery() {
+    const target = captureNoteInsertion();
+    if (!target) return;
+    try {
+      const { querySnapshot } = await import('./lib/query-snapshot');
+      const change = await querySnapshot(target.note, target.selection.from, target.path, searchEmbeds[0], baseEmbeds[0]);
+      if (!change) return notify(t('Place the cursor in a search, Base, Dataview table or list, or query snapshot.'));
+      if (canApplyNoteInsertion(target) && target.editor.applySourceChange(change, target.note)) target.editor.focus();
+    } catch (error) {
+      notify(t('Could not update query snapshot: {error}', { error: String(error) }));
+    }
+  }
+
   function openBlockQuery() {
     insertionTarget = captureNoteInsertion();
     if (!insertionTarget) return;
@@ -9352,6 +9365,8 @@
         editorOnly: true, keywords: 'current now date time timestamp', run: () => insertLocalDate(kind) })),
       { id: 'insert-table-of-contents', title: t("Insert or refresh table of contents"), detail: t("Editor"), icon: ListTree, editorOnly: true,
         keywords: 'insert update regenerate linked toc outline headings', run: insertContents },
+      { id: 'query-snapshot', title: t('Create or refresh query snapshot'), detail: t('Editor'), icon: Search, editorOnly: true,
+        keywords: 'search base dataview markdown table list', run: snapshotQuery },
       { id: 'insert-block-query', title: t("Insert block query"), detail: t("Editor"), icon: Search, editorOnly: true,
         keywords: 'live search collect matching markdown paragraphs list items tags', run: openBlockQuery },
       { id: 'jump-between-footnotes', title: t("Jump between footnote reference and definition"), detail: t("Editor"), icon: List, editorOnly: true,

@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "Создать или обновить снимок запроса",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Поместите курсор в таблицу или список поиска, базу, представление данных или снимок запроса.",
+  "Could not update query snapshot: {error}": "Не удалось обновить снимок запроса: {error}.",
   " and {count} more": "и {count} еще",
   "\"\"p": "«П»",
   "#decision": "#Решение",

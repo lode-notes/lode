@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "쿼리 스냅샷 만들기 또는 새로 고침",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "검색, 기본, Dataview 테이블이나 목록, 쿼리 스냅샷에 커서를 놓습니다.",
+  "Could not update query snapshot: {error}": "쿼리 스냅샷을 업데이트할 수 없습니다: {error}",
   " and {count} more": "그리고 {count}개 더",
   "\"\"p": "\"\"p",
   "#decision": "#결정",

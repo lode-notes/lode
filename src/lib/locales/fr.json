@@ -1,4 +1,7 @@
 {
+  "Create or refresh query snapshot": "Créer ou actualiser un instantané de requête",
+  "Place the cursor in a search, Base, Dataview table or list, or query snapshot.": "Placez le curseur dans une recherche, une base, une table ou une liste Dataview ou un instantané de requête.",
+  "Could not update query snapshot: {error}": "Impossible de mettre à jour l'instantané de requête : {error}",
   " and {count} more": "et {count} plus",
   "\"\"p": "\"\"p",
   "#decision": "#décision",
