@@ -98,7 +98,7 @@
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
   import { defaultTableColumns, editTableCell, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
-  import type { Table, TableCellRange, TableCommand } from '../lib/markdown-tables';
+  import { fillTableCells, type Table, type TableCellRange, type TableCommand } from '../lib/markdown-tables';
   import { sanitizeMarkdown, wikiSyntax } from '../lib/markdown';
   import { displayMathAt, equationTooLong, inlineMathAt, renderEquation } from '../lib/markdown-math';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
@@ -996,6 +996,13 @@
     const contents = transferClipboard(event.clipboardData);
     const grid = clipboardTableGrid(contents) ??
       (range && readClipboardTableRow(contents.text));
+    if (range?.selected) {
+      event.preventDefault();
+      if (!grid && !contents.text) return;
+      const change = fillTableCells(view.state, table, range, grid || [[contents.text.replace(/\r\n?|\n/g, ' ')]]);
+      view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+      return;
+    }
     if (!grid) {
       if (!range || !contents.text) return;
       event.preventDefault();

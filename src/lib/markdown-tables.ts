@@ -34,6 +34,8 @@ export interface Table {
 }
 
 export interface TableCellRange {
+  /** Row-major indices when the selection has gaps. */
+  selected?: ReadonlySet<number>;
   top: number;
   bottom: number;
   left: number;
@@ -384,11 +386,20 @@ export function editTableCell(state: EditorState, table: Table, row: number, col
   };
 }
 
-export function clearTableCells(state: EditorState, table: Table, { top, bottom, left, right }: TableCellRange) {
+export function fillTableCells(state: EditorState, table: Table, { top, bottom, left, right, selected }: TableCellRange, grid = [['']]) {
   const rows = tableValues(table);
-  for (let row = top; row <= bottom; row++) rows[row].fill('', left, right + 1);
+  const single = grid.length === 1 && grid[0].length === 1;
+  for (let row = top; row <= bottom; row++) {
+    for (let column = left; column <= right; column++) {
+      if (selected && !selected.has(row * table.alignments.length + column)) continue;
+      const value = single ? grid[0][0] : grid[row - top]?.[column - left];
+      if (value !== undefined) rows[row][column] = escapeTablePipes(value.trim());
+    }
+  }
   return replaceTable(state, table, rows, table.alignments, top, left);
 }
+
+export const clearTableCells = fillTableCells;
 
 export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-column';
 

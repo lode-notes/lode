@@ -1363,6 +1363,17 @@ test('Live Preview table selections copy, paste, and cut through the system clip
     const cellText = (cells) => cells.allTextContents();
 
     const wrapped = target.nth(4);
+    await target.nth(1).click();
+    await target.nth(3).click({ modifiers: ['Shift'] });
+    assert.deepEqual(await cellText(selected), ['Old 2', 'Old 3', 'Old 4']);
+    await target.nth(2).click({ modifiers: ['ControlOrMeta'] });
+    assert.deepEqual(await cellText(selected), ['Old 2', 'Old 4']);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await cellText(target), ['Old 1', '', 'Old 3', '', 'Keep target']);
+    await page.keyboard.press('ControlOrMeta+z');
+    await target.nth(0).click();
+    await target.nth(2).click({ modifiers: ['ControlOrMeta'] });
+    assert.deepEqual(await cellText(selected), ['Old 1', 'Old 3']);
     await wrapped.click();
     const editor = wrapped.getByRole('textbox');
     const long = 'Keep target text visible across several wrapped lines while editing this cell.';

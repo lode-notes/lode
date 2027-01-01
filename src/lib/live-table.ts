@@ -112,9 +112,13 @@ class LiveTable {
           element.addEventListener('pointerdown', (event) => {
             this.endDrag();
             this.dragged = false;
-            if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey ||
+            if (event.pointerType !== 'mouse' || event.button !== 0 || event.altKey ||
                 !this.widget.rendering.canEdit() ||
                 (event.target as Element).closest('input, textarea, button, summary, a, .note-embed-content')) return;
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              return;
+            }
             const events = new AbortController();
             this.drag = { start: position, events };
             const finish = () => this.endDrag();
@@ -146,6 +150,11 @@ class LiveTable {
             const link = contextLink(target);
             if (link && (target.closest('.note-embed-title') || event.ctrlKey || event.metaKey || (link.tag && tagPageGesture(event)))) return;
             if (link) event.preventDefault();
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && this.widget.rendering.canEdit()) {
+              event.preventDefault();
+              this.toggleCell(position);
+              return;
+            }
             if (event.shiftKey && this.widget.rendering.canEdit()) {
               event.preventDefault();
               this.selectCells(this.anchor ?? this.active ?? position, position);
@@ -281,14 +290,41 @@ class LiveTable {
     }
   }
 
-  private selectCells(anchor: CellPosition, end: CellPosition) {
+  private toggleCell(position: CellPosition) {
+    const width = this.cells[0].length;
+    const index = ({ row, column }: CellPosition) => row * width + column;
+    const selected = new Set(this.range?.selected);
+    if (this.range && !this.range.selected) {
+      const { top, bottom, left, right } = this.range;
+      for (let row = top; row <= bottom; row++) {
+        for (let column = left; column <= right; column++) selected.add(row * width + column);
+      }
+    } else if (this.active) selected.add(index(this.active));
+    const key = index(position);
+    if (!selected.delete(key)) selected.add(key);
+    if (!selected.size) return this.clearSelection();
+    const endKey = selected.has(key) ? key : selected.values().next().value!;
+    const end = { row: Math.floor(endKey / width), column: endKey % width };
+    const range = this.bounds(end, end);
+    for (const id of selected) {
+      const row = Math.floor(id / width);
+      range.top = Math.min(range.top, row);
+      range.bottom = Math.max(range.bottom, row);
+      range.left = Math.min(range.left, id % width);
+      range.right = Math.max(range.right, id % width);
+    }
+    if (selected.size < (range.bottom - range.top + 1) * (range.right - range.left + 1)) range.selected = selected;
+    this.selectCells(end, end, range);
+  }
+
+  private selectCells(anchor: CellPosition, end: CellPosition, range = this.bounds(anchor, end)) {
     this.cells[end.row][end.column].element.focus();
     this.syncPosition(end.row, end.column);
     this.anchor = { row: anchor.row, column: anchor.column };
-    const range = this.range = this.bounds(anchor, end);
+    this.range = range;
     this.cells.forEach((cells, row) => cells.forEach(({ element }, column) => {
       element.classList.toggle('cm-live-table-selected', row >= range.top && row <= range.bottom &&
-        column >= range.left && column <= range.right);
+        column >= range.left && column <= range.right && (!range.selected || range.selected.has(row * cells.length + column)));
     }));
   }
 
@@ -329,7 +365,8 @@ class LiveTable {
     const range = this.range ?? this.bounds(position, position);
     const { top, bottom, left, right } = range;
     const grid = this.cells.slice(top, bottom + 1).map((cells, row) =>
-      cells.slice(left, right + 1).map((_, column) => this.value(top + row, left + column)));
+      cells.slice(left, right + 1).map((_, column) =>
+        range.selected && !range.selected.has((top + row) * cells.length + left + column) ? '' : this.value(top + row, left + column)));
     writeTableCells(event.clipboardData, grid);
     event.preventDefault();
     if (cut && grid.some((row) => row.some(Boolean))) {
