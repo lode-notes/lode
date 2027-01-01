@@ -810,11 +810,24 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-body th { background: var(--quote); }
 .live-editor .cm-live-table { max-inline-size: 100%; padding-block: .4em; white-space: normal; }
 .live-editor .cm-live-table-quote { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; }
-.cm-live-table-scroll { overflow-x: auto; }
+.live-editor .cm-live-table.wide {
+  max-inline-size: none;
+  margin-inline: min(0px, calc(50% - 50cqw + 32px));
+}
+.cm-live-table-scroll { overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 16px; }
+.cm-live-table-scroll.custom-width { grid-template-columns: max-content 24px; }
+.cm-live-table-scroll:is(.custom-width, .fit-width) table :is(th, td) { inline-size: auto; overflow-wrap: anywhere; }
+.cm-live-table-resizer {
+  position: absolute; inset-block: 0; inset-inline-end: -4px; width: 8px;
+  cursor: col-resize; touch-action: none; user-select: none; z-index: 2;
+}
+.cm-live-table-resizer:is(:hover, :active) { background: var(--accent); opacity: .6; }
 .cm-live-table-scroll:has(.cm-live-table-handle) {
-  display: grid; grid-template-columns: minmax(min-content, 1fr) 24px;
+  display: grid;
   padding-block-start: 13px; padding-inline-start: 13px;
 }
+.cm-live-table-scroll:not(.custom-width) { grid-template-columns: minmax(min-content, 1fr) 24px; }
+.cm-live-table-scroll.fit-width { grid-template-columns: minmax(0, 1fr) 24px; }
 .cm-live-table-scroll > .edge-row { grid-area: 2 / 1; }
 .cm-live-table-scroll > .edge-column { grid-area: 1 / 2; }
 .cm-live-table button.cm-live-table-edge {

@@ -364,6 +364,7 @@
     pasteLiveTable,
     (number, returning) => returning ? t('Back to text for footnote {number}', { number }) : t('Footnote {number}', { number }),
     openEquation,
+    (index) => `lode.table-layout.v1:${JSON.stringify([vault?.root ?? null, path, index])}`,
   );
   const autoFootnotes = automaticFootnotes(() => newFootnotePlacement, () => !readonly && !fileChangePending, () => showFootnotePrompt);
   const footnotePrompt = footnoteEditPrompt(() => t('Edit footnote'));

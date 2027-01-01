@@ -4,6 +4,7 @@ import { contextLink, tagPageGesture, textFieldContextActions } from './context-
 import { clearTableCells, editTableAxis, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt, type AxisEdit } from './markdown-tables';
 import type { Table, TableCellRange, TableCommand, TableResize } from './markdown-tables';
 import { t } from './i18n.svelte';
+import { TableLayout, scrollSelection } from './table-layout';
 import { dragTag } from './note-tags';
 import { writeTableCells } from './paste';
 import type { VaultLink } from './paths';
@@ -39,10 +40,11 @@ export function focusLiveTableCell(view: EditorView) {
 }
 
 export class LiveTableWidget extends WidgetType {
-  constructor(readonly table: Table, readonly source: string, readonly readOnly: boolean, readonly rendering: TableRendering) { super(); }
+  constructor(readonly table: Table, readonly source: string, readonly readOnly: boolean, readonly rendering: TableRendering,
+    readonly layoutKey: string) { super(); }
 
   eq(other: LiveTableWidget) {
-    return this.table.from === other.table.from && this.source === other.source &&
+    return this.layoutKey === other.layoutKey && this.table.from === other.table.from && this.source === other.source &&
       this.readOnly === other.readOnly && this.rendering === other.rendering;
   }
 
@@ -53,7 +55,7 @@ export class LiveTableWidget extends WidgetType {
   }
 
   updateDOM(root: HTMLElement, _view: EditorView, previous: LiveTableWidget) {
-    if (this.readOnly !== previous.readOnly || this.table.rows.length !== previous.table.rows.length ||
+    if (this.layoutKey !== previous.layoutKey || this.readOnly !== previous.readOnly || this.table.rows.length !== previous.table.rows.length ||
       this.table.alignments.length !== previous.table.alignments.length) return false;
     const table = tables.get(root);
     if (!table) return false;
@@ -80,6 +82,7 @@ const actions = [
 ] as const;
 
 class LiveTable {
+  private readonly layout: TableLayout;
   readonly root: HTMLDivElement;
   private readonly cells: LiveCell[][];
   private readonly controls: HTMLDivElement;
@@ -129,6 +132,12 @@ class LiveTable {
             const additive = event.ctrlKey || event.metaKey;
             const events = new AbortController();
             this.drag = { start: position, events, base: additive ? this.selectedIds() : undefined };
+            scrollSelection(view.scrollDOM, scroller, table, events.signal, (row, column) => {
+              const end = { row, column };
+              this.dragged = true;
+              doc.getSelection()?.removeAllRanges();
+              this.selectRange(position, end, this.bounds(position, end), this.drag?.base);
+            });
             const finish = () => this.endDrag();
             doc.addEventListener('pointerup', finish, { capture: true, signal: events.signal });
             doc.addEventListener('pointercancel', finish, { capture: true, signal: events.signal });
@@ -200,6 +209,7 @@ class LiveTable {
       });
     });
 
+    this.layout = new TableLayout(table, widget.layoutKey, !widget.readOnly, () => view.requestMeasure());
     table.addEventListener('focusout', (event) => {
       if (this.controls.contains(event.relatedTarget as Node | null)) return;
       if (!(event.relatedTarget instanceof HTMLTableCellElement) || event.relatedTarget.closest('table') !== table) this.clearSelection();
@@ -450,7 +460,7 @@ class LiveTable {
 
   private selectCells(anchor: CellPosition, end: CellPosition, range = this.bounds(anchor, end)) {
     this.axis = undefined;
-    this.cells[end.row][end.column].element.focus();
+    this.cells[end.row][end.column].element.focus({ preventScroll: Boolean(this.drag) });
     this.syncPosition(end.row, end.column);
     this.anchor = { row: anchor.row, column: anchor.column };
     this.range = range;
@@ -749,6 +759,10 @@ class LiveTable {
         else this.resize(action, 1);
       });
     }
+    this.layout.options((label, run) => {
+      const button = this.panel.appendChild(this.button(label, 'secondary'));
+      button.onclick = () => { run(); this.closeOptions(); };
+    });
     this.panel.hidden = false;
     this.toggle.setAttribute('aria-expanded', 'true');
     this.panel.querySelector('button')?.focus();

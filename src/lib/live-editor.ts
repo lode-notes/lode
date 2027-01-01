@@ -812,7 +812,8 @@ class RenderedBlock extends WidgetType {
 type FootnoteLabel = (number: number, returning?: boolean) => string;
 
 export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean,
-  pasteCells: TableRendering['pasteCells'], footnoteLabel: FootnoteLabel, editEquation: EditEquation) {
+  pasteCells: TableRendering['pasteCells'], footnoteLabel: FootnoteLabel, editEquation: EditEquation,
+  tableKey: (index: number) => string) {
   const tableRenderings = new WeakMap<PluginMarkdownRendering, TableRendering>();
   const tableRendering = (rendering: PluginMarkdownRendering) => {
     let options = tableRenderings.get(rendering);
@@ -871,7 +872,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (name === 'Table' && from >= headerEnd) {
         const table = readTable(state, node);
         if (table) {
-          const widget = new LiveTableWidget(table, state.sliceDoc(table.from, to), state.readOnly, tableRendering(rendering));
+          const widget = new LiveTableWidget(table, state.sliceDoc(table.from, to), state.readOnly, tableRendering(rendering), tableKey(tables.length));
           const range = Decoration.replace({ block: true, widget }).range(table.from, to);
           decorations.push(range);
           tables.push(range);
