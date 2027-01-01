@@ -321,6 +321,7 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     },
     html(token) {
       const marker = token.text.trim();
+      if (!token.block && /^<br\s*\/?>$/i.test(marker)) return '<br>';
       if (token.block && marker === pageBreakMarker) return '<div class="note-page-break" role="separator"></div>\n';
       return liveContents.get(token) ?? (isOrderedListDirective(token.text) || isTableMetadataComment(token.text) ||
         taskPlanningComment.test(marker) || tocMarkers.includes(marker) || queryMarker.test(marker) ? '' : escape(token.text));

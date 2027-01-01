@@ -1,4 +1,6 @@
-import { isolateHistory } from '@codemirror/commands';
+import { invertedEffects, isolateHistory } from '@codemirror/commands';
+import { StateEffect, type TransactionSpec } from '@codemirror/state';
+import { tableNavigation } from './table-navigation';
 import { syntaxTree } from '@codemirror/language';
 import { inlineDelimiter, inlineStyleRange, markdownActions } from './editor-commands';
 import { selectionTransforms } from './selection-transforms';
@@ -32,6 +34,11 @@ const transforms = selectionTransforms.filter(action => ['selection-uppercase', 
 
 export function selectedTable(view: EditorView | undefined) {
   return view && selections.get(view);
+}
+
+export function findInLiveTable(target: Element) {
+  const root = target.closest<HTMLElement>('.cm-live-table');
+  return root && tables.get(root)?.showFind();
 }
 
 export function tableTransform(id: string) {
@@ -94,6 +101,35 @@ interface LiveCell {
 
 interface CellPosition { row: number; column: number }
 type Axis = keyof CellPosition;
+interface TableSelection {
+  from: number;
+  width: number;
+  range: TableCellRange;
+  anchor: CellPosition;
+  end: CellPosition;
+  axis?: Axis;
+}
+
+// CodeMirror stores the source caret, but not the widget's rectangular or sparse selection.
+const tableSelection = StateEffect.define<TableSelection>({
+  map: (value, changes) => ({ ...value, from: changes.mapPos(value.from) }),
+});
+export const tableSelectionHistory = [
+  invertedEffects.of(tr => tr.effects.filter(effect => effect.is(tableSelection))),
+  EditorView.updateListener.of(update => {
+    for (const tr of update.transactions) {
+      if (!tr.isUserEvent('undo') && !tr.isUserEvent('redo')) continue;
+      const saved = tr.effects.find(effect => effect.is(tableSelection))?.value;
+      if (!saved) continue;
+      const { view, state } = update;
+      queueMicrotask(() => {
+        if (view.state.doc !== state.doc || !view.dom.isConnected) return;
+        const root = view.contentDOM.querySelector<HTMLElement>(`[data-table-from="${saved.from}"]`);
+        if (root) tables.get(root)?.restore(saved);
+      });
+    }
+  }),
+];
 let tableId = 0;
 
 const actions = [
@@ -111,6 +147,7 @@ class LiveTable {
   private active?: { row: number; column: number; input: HTMLTextAreaElement };
   private writing = false;
   private anchor?: CellPosition;
+  private end?: CellPosition;
   private range?: TableCellRange;
   private axis?: Axis;
   private drag?: { start: CellPosition; events: AbortController; base?: Set<number> };
@@ -136,6 +173,12 @@ class LiveTable {
         if (!widget.readOnly) {
           element.tabIndex = row || column ? -1 : 0;
           const position = { row, column };
+          element.addEventListener('focusin', () => {
+            for (const cells of this.cells) cells[column].element.classList.add('cm-table-column');
+          });
+          element.addEventListener('focusout', () => {
+            for (const cells of this.cells) cells[column].element.classList.remove('cm-table-column');
+          });
           if (!row || !column) {
             // Handle labels belong to the buttons, not the cell's accessible name.
             content.id = `live-table-value-${id}-${row}-${column}`;
@@ -305,7 +348,7 @@ class LiveTable {
         if (!this.writing) {
           const source = this.value(row, column);
           if (source !== (previous.table.rows[row].cells[column]?.value ?? '')) {
-            active.input.value = source;
+            active.input.value = source.replace(/<br\s*\/?>/gi, '\n');
             fitCell(active.input);
           }
         }
@@ -347,7 +390,7 @@ class LiveTable {
     if (selections.get(this.view) === this) selections.delete(this.view);
     this.axis = undefined;
     const range = this.range;
-    this.range = this.anchor = undefined;
+    this.range = this.anchor = this.end = undefined;
     if (!range) return;
     for (let row = range.top; row <= range.bottom; row++) {
       for (let column = range.left; column <= range.right; column++) {
@@ -431,7 +474,7 @@ class LiveTable {
     const result = editTableAxis(this.view.state, this.widget.table, axis, action, indices, amount);
     if (!result) return;
     this.closeOptions();
-    this.view.dispatch({ ...result.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    this.commit(result.change);
     if (action === 'move' || action === 'up' || action === 'down') {
       const indices = new Set(result.positions);
       const selected = new Set<number>();
@@ -495,12 +538,35 @@ class LiveTable {
     this.cells[end.row][end.column].element.focus({ preventScroll: Boolean(this.drag) });
     this.syncPosition(end.row, end.column);
     this.anchor = { row: anchor.row, column: anchor.column };
+    this.end = { row: end.row, column: end.column };
     this.range = range;
     selections.set(this.view, this);
     this.cells.forEach((cells, row) => cells.forEach(({ element }, column) => {
       element.classList.toggle('cm-live-table-selected', row >= range.top && row <= range.bottom &&
         column >= range.left && column <= range.right && (!range.selected || range.selected.has(row * cells.length + column)));
     }));
+  }
+
+  selectionEffect() {
+    const { range, anchor, end, axis } = this;
+    if (!range || !anchor || !end) return;
+    return tableSelection.of({ from: this.widget.table.rows[0].from, width: this.cells[0].length, range, anchor, end, axis });
+  }
+
+  restore({ range, width, anchor, end, axis }: TableSelection) {
+    if (!this.cells[range.bottom]?.[range.right] || !this.widget.rendering.canEdit()) return;
+    if (range.selected && width !== this.cells[0].length) {
+      const selected = new Set(Array.from(range.selected, id => Math.floor(id / width) * this.cells[0].length + id % width));
+      range = { ...range, selected };
+    }
+    this.selectCells(anchor, end, range);
+    this.axis = axis;
+  }
+
+  private commit(change: TransactionSpec, userEvent = 'input.table', join = false) {
+    // A typed range fill finishes the same edit, even after a pause before Ctrl+Enter.
+    this.view.dispatch({ ...change, effects: this.selectionEffect(), annotations: isolateHistory.of(join ? 'after' : 'full'),
+      userEvent: join ? 'input.type.compose' : userEvent });
   }
 
   format(id: string, range = this.range) {
@@ -562,11 +628,11 @@ class LiveTable {
       }
       return insert === state.sliceDoc(from, to) ? [] : [{ from, to, insert }];
     });
-    if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    if (changes.length) this.commit({ changes }, 'input.format');
     return true;
   }
 
-  private fill(range: TableCellRange, value: string, direction?: 'down' | 'right') {
+  private fill(range: TableCellRange, value: string, direction?: 'down' | 'right', join = false) {
     const { top, bottom, left, right, selected } = range;
     const grid: string[][] = [];
     if (!direction) grid.push([value]);
@@ -585,7 +651,7 @@ class LiveTable {
       }
     }
     const change = fillTableCells(this.view.state, this.widget.table, range, grid);
-    this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    this.commit(change, 'input.table', join);
   }
 
   private cellKeydown(event: KeyboardEvent, position: CellPosition) {
@@ -609,16 +675,17 @@ class LiveTable {
     } else if (mod && !event.shiftKey && this.range && ['d', 'r', 'enter'].includes(key)) {
       this.fill(this.range, this.value(row, column), key === 'd' ? 'down' : key === 'r' ? 'right' : undefined);
     } else if (mod && !event.key.startsWith('Arrow')) return;
-    else if (this.range && event.key.length === 1 && key !== ' ') {
+    else if (this.range && event.key.length === 1) {
       this.edit(row, column);
       this.active?.input.select();
       return;
     }
+    else if (event.key === 'Tab') this.navigate(position, 'Tab', event.shiftKey, false);
     else if (event.key === 'Enter' || event.key === 'F2') this.edit(row, column);
     else if (event.key === 'Escape' && this.range) this.clearSelection();
     else if ((event.key === 'Delete' || event.key === 'Backspace') && !event.shiftKey && this.range) {
       const change = clearTableCells(this.view.state, this.widget.table, this.range);
-      this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.forward' });
+      this.commit(change, 'delete.forward');
     }
     else {
       const right = getComputedStyle(this.root).direction === 'rtl' ? -1 : 1;
@@ -660,7 +727,7 @@ class LiveTable {
     event.preventDefault();
     if (cut && grid.some((row) => row.some(Boolean))) {
       const change = clearTableCells(this.view.state, this.widget.table, range);
-      this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.cut' });
+      this.commit(change, 'delete.cut');
     }
   }
 
@@ -671,6 +738,31 @@ class LiveTable {
     cell.source = value;
     cell.content.innerHTML = renderCell(value.replace(/\\\|/g, '|'));
     if (cell.content.firstElementChild) queueMicrotask(() => { if (cell.content.isConnected) hydrate(cell.content); });
+  }
+
+  private navigate(position: CellPosition, key: 'Enter' | 'Tab', reverse: boolean, editing: boolean) {
+    const settings = tableNavigation();
+    const move = settings[key];
+    if (move === 'leave') return this.leave();
+    if (move === 'stay') return this.selectCells(position, position);
+    const width = this.cells[0].length;
+    const next = position.row * width + position.column + (reverse ? -1 : 1) * (move === 'down' ? width : 1);
+    if (next < 0) return this.leave();
+    const end = { row: Math.floor(next / width), column: next % width };
+    let target: LiveTable = this;
+    if (end.row >= this.cells.length) {
+      if (!settings.append) return this.leave();
+      const change = resizeTable(this.view.state, this.widget.table, 'add-row', 1);
+      if (!change) return;
+      const from = this.root.dataset.tableFrom;
+      this.commit(change);
+      const root = this.view.contentDOM.querySelector<HTMLElement>(`[data-table-from="${from}"]`);
+      const updated = root && tables.get(root);
+      if (!updated) return;
+      target = updated;
+    }
+    if (editing) target.edit(end.row, end.column);
+    else target.selectCells(end, end);
   }
 
   edit(row: number, column: number, offset?: number) {
@@ -685,27 +777,26 @@ class LiveTable {
     input.rows = 1;
     input.className = 'cm-live-table-input';
     input.setAttribute('aria-label', `${row ? `Row ${row}` : 'Header'}, column ${column + 1}`);
-    input.value = this.value(row, column);
+    input.value = this.value(row, column).replace(/<br\s*\/?>/gi, '\n');
     this.active = { row, column, input };
     let firstChange = true;
+    let lastEdit: typeof this.view.state.doc | undefined;
+    const source = () => input.value.replace(/\n/g, '<br>');
     const save = () => {
       if (!this.widget.rendering.canEdit()) return;
-      const change = editTableCell(this.view.state, this.widget.table, row, column, input.value);
+      const change = editTableCell(this.view.state, this.widget.table, row, column, source());
       if (!change) return;
       this.writing = true;
       try {
-        this.view.dispatch({ ...change, annotations: firstChange ? isolateHistory.of('before') : undefined, userEvent: 'input.type.table' });
+        const continuing = bulk && lastEdit === this.view.state.doc;
+        this.view.dispatch({ ...change, annotations: firstChange ? isolateHistory.of('before') : undefined,
+          userEvent: continuing ? 'input.type.compose' : 'input.type.table' });
+        lastEdit = this.view.state.doc;
         firstChange = false;
       }
       finally { this.writing = false; }
     };
     input.addEventListener('input', (event) => {
-      // Physical line breaks would split a Markdown table row.
-      if (input.value.includes('\n')) {
-        const caret = input.selectionStart;
-        input.value = input.value.replace(/\n/g, ' ');
-        input.setSelectionRange(caret, caret);
-      }
       fitCell(input);
       if (!(event as InputEvent).isComposing) save();
     });
@@ -719,23 +810,26 @@ class LiveTable {
     }, { once: true });
     input.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
-      if (bulk && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && this.widget.rendering.canEdit()) {
+      if (event.key === 'Enter' && event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+        fitCell(input);
+        save();
+      } else if (bulk && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && this.widget.rendering.canEdit()) {
         event.preventDefault();
         event.stopPropagation();
         const position = { row, column };
         this.selectCells(position, position, bulk);
-        this.fill(bulk, input.value);
+        this.fill(bulk, source(), undefined, lastEdit === this.view.state.doc);
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        cell.element.focus();
+        this.selectCells({ row, column }, { row, column });
       } else if (event.key === 'Enter' || event.key === 'Tab') {
-        const width = this.cells[row].length;
-        const next = row * width + column + (event.key === 'Enter' ? width : event.shiftKey ? -1 : 1);
-        if (next < 0) return;
         event.preventDefault();
-        if ((event.key === 'Enter' && event.shiftKey) || next >= this.cells.length * width) this.leave();
-        else this.edit(Math.floor(next / width), next % width);
+        event.stopPropagation();
+        this.navigate({ row, column }, event.key, event.shiftKey, true);
       }
     });
     cell.element.append(input);
@@ -779,14 +873,14 @@ class LiveTable {
         if (!valid()) return;
         const change = runTableCommand(view.state, command, { ...this.widget.table, row, column }, columns);
         if (!change || typeof change === 'string') return;
-        view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+        this.commit(change);
         focusLiveTableCell(view);
       },
     });
     const clear = () => {
       if (!valid()) return;
       const change = clearTableCells(view.state, this.widget.table, range);
-      view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.forward' });
+      this.commit(change, 'delete.forward');
     };
     const copy = (label: string, format?: CellFormat, cut = false) => ({
       label, run: async () => {
@@ -863,6 +957,7 @@ class LiveTable {
         copy(t('Markdown'), 'Markdown'), copy(t('CSV'), 'CSV'), copy(t('TSV'), 'TSV'), copy(t('HTML'), 'HTML'),
       ] },
       { label: t('Table options'), actions: [
+        { label: t('Find and replace in table'), run: () => valid() && this.showFind() },
         action(t('Format table'), 'format'), action(t('Transpose table'), 'transpose'),
         bulk(t('Remove empty rows'), 'row', 'clean'), bulk(t('Remove empty columns'), 'column', 'clean'),
         { label: t('Table options…'), run: () => { if (valid()) this.showOptions(); } },
@@ -910,14 +1005,98 @@ class LiveTable {
 
   private closeOptions() {
     if (this.panel.hidden) return;
+    this.root.querySelectorAll('.cm-table-match').forEach(cell => cell.classList.remove('cm-table-match'));
     this.panel.hidden = true;
     this.toggle.setAttribute('aria-expanded', 'false');
     this.view.requestMeasure();
   }
 
+  showFind() {
+    if (this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
+    this.toggle.focus();
+    this.closeOptions();
+    const doc = this.root.ownerDocument;
+    const field = (label: string) => {
+      const input = doc.createElement('input');
+      input.className = 'cm-table-find-field';
+      input.placeholder = label;
+      input.setAttribute('aria-label', label);
+      return input;
+    };
+    const query = field(t('Find in table'));
+    const replacement = field(t('Replace with'));
+    const status = doc.createElement('output');
+    const button = (label: string, run: () => void) => {
+      const control = this.button(label, 'secondary');
+      control.onclick = run;
+      return control;
+    };
+    let matches: (CellPosition & { index: number })[] = [];
+    let searched = this.view.state.doc;
+    let current = 0;
+    let marked: HTMLElement | undefined;
+    const show = (index: number) => {
+      marked?.classList.remove('cm-table-match');
+      current = matches.length ? (index + matches.length) % matches.length : 0;
+      const match = matches[current];
+      for (const control of [previous, next, replace, all]) control.disabled = !match;
+      status.textContent = query.value ? `${match ? current + 1 : 0} / ${matches.length}` : '';
+      if (match) {
+        marked = this.cells[match.row][match.column].element;
+        marked.classList.add('cm-table-match');
+        marked.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    const search = (index = 0) => {
+      searched = this.view.state.doc;
+      matches = [];
+      if (query.value) {
+        const literal = new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+        this.cells.forEach((cells, row) => cells.forEach((_, column) => {
+          for (const match of this.value(row, column).matchAll(literal)) matches.push({ row, column, index: match.index });
+        }));
+      }
+      show(index);
+    };
+    const apply = (every: boolean) => {
+      if (!matches.length || !this.widget.rendering.canEdit()) return;
+      if (this.view.state.doc !== searched) return search();
+      const grid = this.cells.map((cells, row) => cells.map((_, column) => this.value(row, column)));
+      for (const { row, column, index } of (every ? matches.slice().reverse() : [matches[current]])) {
+        const value = grid[row][column];
+        grid[row][column] = value.slice(0, index) + replacement.value + value.slice(index + query.value.length);
+      }
+      const range = { top: 0, left: 0, bottom: grid.length - 1, right: grid[0].length - 1 };
+      this.commit(fillTableCells(this.view.state, this.widget.table, range, grid));
+      search(every ? 0 : current);
+    };
+    const previous = button(t('Previous match'), () => show(current - 1));
+    const next = button(t('Next match'), () => show(current + 1));
+    const replace = button(t('Replace'), () => apply(false));
+    const all = button(t('Replace all'), () => apply(true));
+    query.oninput = () => search();
+    query.onkeydown = replacement.onkeydown = event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.target === replacement) apply(false);
+      else show(current + (event.shiftKey ? -1 : 1));
+    };
+    this.panel.replaceChildren(query, status, previous, next, replacement, replace, all,
+      button(t('Close'), () => { this.toggle.focus(); this.closeOptions(); }));
+    this.panel.hidden = false;
+    this.toggle.setAttribute('aria-expanded', 'true');
+    search();
+    query.focus();
+    this.view.requestMeasure();
+    return true;
+  }
+
   private showOptions() {
     this.toggle.focus();
     this.panel.replaceChildren();
+    const find = this.panel.appendChild(this.button(t('Find and replace in table'), 'secondary'));
+    find.onclick = () => this.showFind();
     const add = (axis: Axis, action: AxisEdit, label: string, count?: HTMLInputElement) => {
       const button = this.panel.appendChild(this.button(label, 'secondary'));
       button.addEventListener('click', () => {
@@ -1017,7 +1196,7 @@ class LiveTable {
     const change = resizeTable(this.view.state, this.widget.table, action, count);
     if (!change) return;
     this.closeOptions();
-    this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    this.commit(change);
     if (action.startsWith('add') && focusLiveTableCell(this.view)) return;
     const root = this.view.contentDOM.querySelector<HTMLElement>(`[data-table-from="${this.root.dataset.tableFrom}"]`);
     tables.get(root ?? this.root)?.toggle.focus();

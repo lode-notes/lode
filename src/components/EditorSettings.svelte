@@ -1,5 +1,8 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte';
+  import { saveTableNavigation, tableMoves, tableNavigation } from '../lib/table-navigation';
+  let navigation = $state(tableNavigation());
+  const navigationKeys = ['Enter', 'Tab'] as const;
   import { newFootnotePlacements, normalizeNewFootnotePlacement, type NewFootnotePlacement } from '../lib/footnote-placement';
   import type { OrderedListSettings as OrderedListPreferences } from '../lib/ordered-list-style';
   import OrderedListSettings from './OrderedListSettings.svelte';
@@ -56,6 +59,25 @@
     id: 'preview-table-pastes', label: t('Preview table pastes'), checked: previewTablePastes,
     description: t('Review changes before pasting a grid into a Markdown table.'),
     onchange: onpreviewtablepastes,
+  })}
+  {#each navigationKeys as key}
+    <div class="settings-row">
+      <label for={'table-' + key}>{key === 'Enter' ? t('Enter in table cells') : t('Tab in table cells')}</label>
+      <select id={'table-' + key} value={navigation[key]} onchange={event => {
+        navigation[key] = tableMoves[event.currentTarget.selectedIndex];
+        saveTableNavigation(navigation);
+      }}>
+        <option value="down">{t('Move down')}</option>
+        <option value="right">{t('Move right')}</option>
+        <option value="stay">{t('Select current cell')}</option>
+        <option value="leave">{t('Leave table')}</option>
+      </select>
+    </div>
+  {/each}
+  {@render settingsSwitch({
+    id: 'table-append', label: t('Add a row when moving past the end of a table'), checked: navigation.append,
+    description: t('Use Alt+Enter to insert a line break inside a cell.'),
+    onchange: enabled => { navigation.append = enabled; saveTableNavigation(navigation); },
   })}
   {@render settingsSwitch({
     id: 'name-pasted-images', label: t('Name pasted images before saving'), checked: namePastedImages,

@@ -14,7 +14,7 @@
   import { t } from '../lib/i18n.svelte';
   import { flushSync, mount, onMount, unmount, untrack, type Snippet } from 'svelte';
   import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
-  import type { Text } from '@codemirror/state';
+  import type { Text, TransactionSpec } from '@codemirror/state';
   import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import type { ViewUpdate } from '@codemirror/view';
   import { markdownSnapshot } from '../lib/editor-text';
@@ -93,7 +93,7 @@
   import { automaticFootnotes, editorFootnoteNotes, editorFootnotes, footnoteEditPrompt, liveFoldArrows, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import type { FootnotePlacement } from '../lib/footnote-placement';
   import type { NoteAnalysisClient } from '../lib/note-analysis-client';
-  import { focusLiveTableCell, selectedTable, tableTransform } from '../lib/live-table';
+  import { findInLiveTable, focusLiveTableCell, selectedTable, tableTransform, tableSelectionHistory } from '../lib/live-table';
   import { inlineDelimiter } from '../lib/editor-commands';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
@@ -232,7 +232,7 @@
     }
   });
   let tablePasteDialog: HTMLDialogElement;
-  let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste> }>();
+  let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste>; effects: TransactionSpec['effects'] }>();
   let tablePasteLimit = $state(40);
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
@@ -686,6 +686,7 @@
   export function runShortcut(id: EditorShortcutId, target: Element, repeat: boolean) {
     const view = editor;
     if (!view || view.compositionStarted || !shortcutTarget(id, target)) return false;
+    if (id === 'find' && findInLiveTable(target)) return true;
     switch (id) {
       case 'overwrite':
         if (!repeat && !readonly && !fileChangePending) ontoggleoverwrite();
@@ -997,7 +998,7 @@
   function previewTablePaste(view: EditorView, plan: ReturnType<typeof planTablePaste>) {
     if (tablePasteDialog.open) return;
     flushSync(() => {
-      tablePaste = { view, doc: view.state.doc, path, plan };
+      tablePaste = { view, doc: view.state.doc, path, plan, effects: selectedTable(view)?.selectionEffect() };
       tablePasteLimit = 40;
     });
     tablePasteDialog.showModal();
@@ -1025,7 +1026,7 @@
     const fitsSelection = range && row + grid.length - 1 <= range.bottom && column + grid[0].length - 1 <= range.right &&
       !plan.addedRows && !plan.addedColumns;
     if (!plan.overwritten && (!previewTablePastes || fitsSelection)) {
-      view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+      view.dispatch({ ...plan.change, effects: selectedTable(view)?.selectionEffect(), annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
     } else previewTablePaste(view, plan);
   }
 
@@ -1066,7 +1067,7 @@
       oncommanderror(new Error(t('The note changed. Paste again into the current table.')));
       return;
     }
-    view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    view.dispatch({ ...plan.change, effects: target.effects, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
     tablePasteDialog.close();
     if (!view.dom.contains(document.activeElement)) view.focus();
   }
@@ -1869,7 +1870,7 @@
         EditorView.perLineTextDirection.of(true), noteLineDirection,
          documentTitle.of([]),
          completion.of([]), pluginAnalysis.of([]), pluginKeys.of([]), trustedExtensions.of([]),
-        EditorView.lineWrapping, pluginLanguage.of(markdownExtensions), warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
+        EditorView.lineWrapping, pluginLanguage.of(markdownExtensions), warnings, drawSelection({ cursorBlinkRate: 1000 }), history(), tableSelectionHistory,
         analyzeFootnotes ? editorFootnotes(analyzeFootnotes) : [],
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
