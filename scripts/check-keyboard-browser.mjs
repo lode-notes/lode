@@ -1102,6 +1102,61 @@ test('Live Preview code panels write Markdown and share note undo history', { ti
   }
 });
 
+test('Touch table selection, RTL handles and keyboard viewport navigation', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Touch\n\n| اسم | عدد |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    page.setDefaultTimeout(10000);
+    const root = page.locator('.cm-live-table').first();
+    await root.locator('.cm-table-expand').tap();
+    assert.equal(await root.locator('table').evaluate(el => getComputedStyle(el).direction), 'rtl');
+    const cells = root.locator('td');
+    const touch = await page.context().newCDPSession(page);
+    const send = async (type, target) => {
+      const rect = await target?.boundingBox();
+      await touch.send('Input.dispatchTouchEvent', { type, touchPoints: rect ?
+        [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }] : [] });
+    };
+    await send('touchStart', cells.first());
+    await root.locator('.cm-table-grip.end').waitFor();
+    await send('touchEnd');
+    await send('touchStart', root.locator('.cm-table-grip.end'));
+    await send('touchMove', cells.last());
+    await send('touchEnd');
+    assert.equal(await root.locator('.cm-live-table-selected').count(), 4);
+    assert.equal(await root.getByRole('status').textContent(), '4 selected. Row 2, column 2');
+    const bar = root.locator('.cm-table-actions');
+    await bar.getByText('Column', { exact: true }).tap();
+    await bar.getByText('Insert column to the right').waitFor();
+    await bar.getByText('Done').tap();
+    await cells.first().tap();
+    await page.setViewportSize({ width: 390, height: 380 });
+    await bar.getByText('Next').tap();
+    await cells.nth(1).locator('textarea:focus').waitFor();
+    assert.ok((await bar.boundingBox()).y < 340);
+    await bar.getByText('Done').tap();
+    await bar.getByText('Toggle fullscreen').tap();
+    assert.equal(await root.evaluate(el => el.matches(':popover-open')), false);
+    await send('touchStart', cells.first());
+    await root.locator('.cm-table-grip.start').waitFor();
+    await send('touchEnd');
+    await bar.getByText('Row', { exact: true }).tap();
+    await bar.getByText('Insert row below').tap();
+    await root.locator('tbody tr').nth(2).waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('Live Preview tables stay rendered while editing, resizing, and leaving the table', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

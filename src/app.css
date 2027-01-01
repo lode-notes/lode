@@ -865,6 +865,36 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   background: transparent; font: inherit; text-align: inherit; overflow-wrap: anywhere;
 }
 .cm-live-table-controls { margin-block-start: 6px; }
+.cm-table-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.cm-table-grip, .cm-live-table button.cm-table-expand, .cm-table-actions:empty { display: none; }
+.cm-table-actions {
+  position: fixed; z-index: 20; inset-inline: 6px; margin-inline: auto;
+  top: calc(var(--table-top, 0px) + var(--table-height, 100dvh) - env(safe-area-inset-bottom, 0px) - 60px);
+  display: flex; width: max-content; max-width: calc(100% - 12px); overflow-x: auto;
+  padding: 4px; gap: 4px; background: var(--paper); border: 1px solid var(--line); touch-action: pan-x;
+  border-radius: 12px; box-shadow: 0 3px 15px #0003; scrollbar-width: none;
+}
+.cm-live-table button.cm-table-action { flex: none; min-height: 44px; padding-inline: 12px; white-space: nowrap; }
+.live-editor .cm-live-table:popover-open {
+  position: fixed; inset: var(--table-top, 0px) 0 auto; margin: 0; width: 100%;
+  height: var(--table-height, 100dvh); max-height: none; box-sizing: border-box;
+  background: var(--paper); color: inherit; border: none; padding: env(safe-area-inset-top, 0px) 6px calc(64px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; overscroll-behavior: contain;
+}
+.cm-live-table:popover-open .cm-live-table-scroll { overflow: auto; overscroll-behavior: contain; }
+@media (any-pointer: coarse), (max-width: 760px) {
+  .cm-live-table button.cm-table-expand, .cm-live-table button.cm-live-table-plus { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; }
+  .cm-live-table-value { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .cm-live-table table :is(th, td) { height: 48px; }
+  .cm-live-table .cm-live-table-input { font-size: max(16px, 1em); }
+  .cm-table-grip {
+    display: grid; place-items: center; position: absolute; z-index: 4;
+    width: 40px; height: 40px; touch-action: none; user-select: none;
+  }
+  .cm-table-grip::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--paper); }
+  .cm-table-grip.start { inset-block-start: -13px; inset-inline-start: -13px; }
+  .cm-table-grip.end { inset-block-end: -13px; inset-inline-end: -13px; }
+}
 .cm-live-table-plus {
   display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
   border: 1px solid var(--line); border-radius: 50%; background: var(--quote); color: var(--accent);
