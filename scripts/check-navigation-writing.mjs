@@ -1151,12 +1151,17 @@ test('table conversion handles labeled children, CSV quoting, TSV blanks and emb
   assert.deepEqual(convert('1. Ada\n   - City: Rome\n2. Ben\n   - Age: 34'),
     [['Item', 'City', 'Age'], ['Ada', 'Rome', ''], ['Ben', '', '34']]);
   assert.deepEqual(convert('A;B\n1;2'), [['A', 'B'], ['1', '2']]);
+  assert.deepEqual(convert('\uFEFF"A","B"\r\n"x","y\r\nz"'), [['A', 'B'], ['x', 'y<br>z']]);
   for (const text of ['A, B\r\n"x,y","one\ntwo"', 'A\tB\nx,y\t"one\ntwo"']) {
     assert.deepEqual(clipboardTableGrid({ text, html: '' }), [['A', 'B'], ['x,y', 'one<br>two']]);
   }
   assert.deepEqual(convert('A\tB\n1\t'), [['A', 'B'], ['1', '']]);
   assert.deepEqual(clipboardTableGrid({ text: 'a,b,c', html: '' }), [['a', 'b', 'c']]);
   assert.equal(clipboardTableGrid({ text: 'Hello, world', html: '' }), undefined);
+  for (const text of ['Hello, world\r\n', 'Say "hello", please', '| x,y | z |']) {
+    assert.equal(clipboardTableGrid({ text, html: '' }), undefined);
+  }
+  assert.deepEqual(clipboardTableGrid({ text: '"Hello, world",42', html: '' }), [['Hello, world', '42']]);
 });
 
 test('Insert table leaves YAML frontmatter intact', () => {
@@ -1320,6 +1325,7 @@ test('table edits update ranges and flag deleted cells and noncontiguous ranges'
     '<!-- TBLFM: @>$3=sum(@I$2..@-1$2) :: @2$3=@3$2 -->',
   ].join('\n');
   const state = tableEditor(doc, doc.indexOf('| A') + 2);
+  assert.equal(runTableCommand(state, 'outline'), undefined);
   const inserted = state.update(runTableCommand(state, 'add-row-below')).state;
   assert.equal(tableAt(inserted).formulas[0].source, '@>$3=sum(@I$2..@-1$2) :: @2$3=@4$2');
   const selected = tableEditor(doc, doc.indexOf('| C') + 2);

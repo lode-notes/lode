@@ -1185,7 +1185,7 @@ class LiveTable {
       { label: t('Table options'), actions: [
         { label: t('Find and replace in table'), run: () => valid() && this.showFind() },
         action(t('Format table'), 'format'), action(t('Transpose table'), 'transpose'),
-        action(t('Copy entire table'), 'copy'), action(t('Convert table to list'), 'outline'),
+        action(t('Copy entire table'), 'copy'), action(t('Convert table to list'), 'outline', !!this.widget.table.formulas.length),
         action(t('Split table at row'), 'split', row <= 1 || !!this.widget.table.formulas.length),
         action(t('Delete entire table'), 'delete'),
         bulk(t('Remove empty rows'), 'row', 'clean'), bulk(t('Remove empty columns'), 'column', 'clean'),

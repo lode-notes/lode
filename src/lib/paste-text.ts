@@ -89,6 +89,7 @@ function tableWidth(rows: string[][] | undefined) {
 }
 
 export function selectionTable(text: string, itemLabel: string, detailLabel: string) {
+  text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const lines = text.trimEnd().split('\n').filter(line => line.trim());
   const items = lines.map(line => /^(\s*)(?:[-+*]|\d+[.)])\s+(.+)$/.exec(line));
   if (items.length && items.every(item => item !== null)) {
@@ -110,7 +111,7 @@ export function selectionTable(text: string, itemLabel: string, detailLabel: str
   }
   for (const delimiter of ['\t', ',', ';', '|']) {
     if (!text.includes(delimiter)) continue;
-    const rows = delimitedRows(text.replace(/^\uFEFF/, '').replace(/\n+$/, ''), delimiter);
+    const rows = delimitedRows(text.replace(/\n+$/, ''), delimiter);
     if (rows && tableWidth(rows) > 1) {
       return { list: false, markdown: markdownTableFromCells(rows.map(row => row.map(delimitedTableCell))) };
     }

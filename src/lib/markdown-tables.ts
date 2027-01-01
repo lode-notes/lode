@@ -633,7 +633,8 @@ function commandsForTable(table: Table): TableCommand[] {
       commands.push('column-sum', 'column-average');
     }
   }
-  commands.push('transpose', 'csv', 'copy', 'delete', 'outline');
+  commands.push('transpose', 'csv', 'copy', 'delete');
+  if (!table.formulas.length) commands.push('outline');
   if (row > 1 && !table.formulas.length) commands.push('split');
   if (table.formulas.length) commands.push('calculate-formulas');
   commands.push('next-cell', 'next-row', 'leave-table');
