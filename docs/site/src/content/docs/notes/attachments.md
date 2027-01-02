@@ -92,11 +92,15 @@ Use the desktop [Audio Transcription plugin](../workflows/audio-transcription.md
 
 ## Read EPUB books
 
-On desktop, use the [Ebook Reader official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-ebook-reader) to open DRM-free EPUB files from the project tree. Filter chapter titles in **Contents** or select text and choose **Copy passage link** to cite it in a note. The reader remembers your place on this device. On compatible Lode builds, [Project Search](search.md) opens and highlights matches in book text.
+Use [Lode Reader](https://github.com/lode-notes/official-plugins/tree/main/lode-ebook-reader) to open DRM-free EPUB files from the project tree on compatible desktop and mobile builds. Filter chapter titles in **Contents** or select text and choose **Copy passage link** to cite it in a note. The reader remembers your place on this device. On compatible Lode builds, [Project Search](search.md) opens and highlights matches in book text.
 
-On a compatible desktop build, run **Ebook Reader: Calibre Library**, choose **Connect Calibre library**, and select the folder containing `metadata.db`. Filter by title, author, series, or tag, then choose **Import and read** to copy a DRM-free EPUB to `Books/Calibre`. Lode reads the Calibre library without modifying it. Any saved reading position or passage link refers to the project copy.
+Lode Reader also includes Markdown auto-scroll. Open a rendered note and start auto-scroll, then adjust the reading speed or mirror the text for a teleprompter. You can start paused or pause when you scroll manually. See [how to upgrade from standalone Auto-scroll Reading](../settings/plugins.md#upgrade-merged-plugins).
+
+On a compatible desktop build, run **Lode Reader: Calibre Library**, choose **Connect Calibre library**, and select the folder containing `metadata.db`. Filter by title, author, series, or tag, then choose **Import and read** to copy a DRM-free EPUB to `Books/Calibre`. Lode reads the Calibre library without modifying it. Any saved reading position or passage link refers to the project copy.
 
 ## Choose where attachments are saved
+
+When moving a note, choose **Move attachments used only by this note and update links** in the move prompt to move its exclusive attachments along with it. Attachments shared with other notes stay where they are.
 
 In **Settings → Project files → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.
 

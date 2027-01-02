@@ -26,6 +26,10 @@ Drag a card above or below another card, or use the up and down buttons. Lane or
 
 In the calendar, drag a task's **Due**, **Scheduled**, or **Starts** label to another day to change that date on the original checkbox. Drag the full card when it has only one date. In **Planner settings**, set the initial date filters, whether completed tasks are shown, and how many days Agenda displays.
 
+## Run checklists, review notes, and capture meetings
+
+Tasks and Planning 0.6.0 and later includes the former Runbooks and Meeting Notes tools alongside the planner. Use reusable Markdown checklists for recurring procedures, [track note review dates](../settings/plugins.md#track-note-reviews-with-runbooks), or [create meeting notes from a desktop calendar export](../settings/plugins.md#create-notes-from-calendar-exports). On compatible builds, the planner also offers an object explorer and task pages; see the [Tasks and Planning guide](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning).
+
 ## Create an inline Kanban board
 
 With Tasks and Planning 0.5.0 or later, open a note in Live Preview and run **Insert Kanban board**. Add columns and cards, move cards by dragging on desktop or using the card’s **Actions** menu, and archive completed cards. Use **Filter cards** to match card text, tags, or dates. Reading view and embeds show the board without edit controls.

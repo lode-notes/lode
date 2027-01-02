@@ -1,6 +1,6 @@
 ---
 title: Official and community plugins
-description: Configure built-in tools, browse plugin catalogs, or install a plugin from a file.
+description: Find Lode’s Markdown plugins for tables, EPUB reading, task planning, offline maps, browser editing, and more. Check compatibility and upgrade merged plugins.
 sidebar:
   label: Official and community plugins
 ---
@@ -29,32 +29,60 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | Plugin | Where to use it | Package requirements |
 | --- | --- | --- |
 | [Linked Glossaries](#link-glossary-terms-automatically) | Open definitions from linked Markdown notes or automatically link glossary terms in Reading view. | Desktop |
-| [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | Desktop |
-| [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite. Compatible development builds also support [local MCP sharing](#connect-external-mcp-tools). | Desktop |
+| [Advanced Tables](#advanced-tables) | Filter Markdown tables and save layouts, summaries, and styles. | Compatible desktop and mobile builds |
+| [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review proposed edits. | Compatible desktop and mobile builds; model imports and [MCP](#connect-external-mcp-tools) require desktop |
 | [Code Block Navigation](keyboard-shortcuts.md#enable-vim-style-editing) | Navigate functions, syntax blocks, and Markdown sections offline with Vim motions, an outline, and breadcrumbs. | Compatible desktop development build and plugin package |
-| [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Edit existing Markdown Kanban boards. | Desktop and mobile |
+| [Tasks and Planning](../workflows/tasks.md) | Use the planner, calendar, agenda, Kanban, runbooks, note reviews, and meeting notes. | Desktop and mobile; calendar integration requires desktop |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | Desktop and mobile |
 | [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSV or TSV files. | Desktop and mobile |
 | [Audio Transcription](../workflows/audio-transcription.md) | Transcribe recordings locally with Whisper, save searchable WebVTT files, and follow cues during playback. | Desktop; one-time Whisper download after installation. Check the guide for package availability. |
 | [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and schedule free backups of commits to your Git remote. | Desktop with Git installed and [Lode's Project Git integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git) |
-| [Visual Workspace](../workflows/visual-workspace.md) | Open graphs, group notes by property, and create, edit, and embed JSON Canvas files. | Desktop or mobile with [Lode's Visual Workspace integration](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace) |
+| [Visual Workspace](../workflows/visual-workspace.md) | Explore graphs, group notes by property, edit JSON Canvas boards, and plot Bases on an offline map. | Compatible desktop and mobile builds |
 | [Project Publish](../import-export/publish.md) | Export a searchable website, save reusable export profiles, and preview changes live in a desktop browser on supported builds. | Desktop or mobile with [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish) |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | Desktop with Pandoc installed and [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export) |
-| [Import & Capture](../workflows/import-inbox.md) | Watch a folder for Markdown conversion, preview note exports before importing, or browse and copy external files on desktop. | Desktop and mobile |
-| [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | Desktop and mobile |
+| [Import & Capture](../workflows/import-inbox.md) | Scan documents and business cards, watch files, import note exports, and [sync KOReader highlights](../workflows/reading-highlights.md). | Desktop and mobile; external folder browsing requires desktop |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | Set **Zotero library path** to insert citations or export a bibliography. Turn off **Suggest citations while typing** to request them only with Ctrl+Space. | Desktop |
 | [IronCalc Spreadsheets](../notes/attachments.md#preview-a-spreadsheet) | Edit `.xlsx`, `.csv`, and `.tsv` offline. | Desktop |
-| [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids) | Create and reorder Markdown image grids. Crop, rotate, resize, redact, convert, and compress image attachments offline. | Desktop with Plugin API 15 |
+| [Lode Images](https://github.com/lode-notes/official-plugins/tree/main/lode-image-grids) | Create image grids, edit images, mark up attachments, and organize PDF pages offline. | Desktop with Plugin API 15 |
 | [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Edit `.excalidraw.md` in place, set an autosave delay, or export PNGs with editable drawing data. | Desktop; in-place note saving requires 0.3.0 and note-edit access |
 | [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Scale Markdown recipes. Choose how many servings each click adds and how quantities round. | Desktop |
 | [Lode Writing Tools](#use-lode-writing-tools) | Check spelling, complete project terms, expand Markdown snippets, or review pronunciation. | Desktop |
-| [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll or mirror a rendered note. Set whether sessions start paused and whether manual scrolling pauses them. | Desktop and mobile |
-| [Runbooks](#track-note-reviews-with-runbooks) | Run reusable Markdown checklists and see which notes need review. | Desktop |
-| [Project Review](#review-a-project-offline) | Find broken links, overdue tasks, and suggestions for new note links. | Compatible desktop build |
-| [Meeting Notes](#create-notes-from-calendar-exports) | Create or reopen notes for events in a local `.ics` file. | Desktop |
-| [Ebook Reader](../notes/attachments.md#read-epub-books) | Read EPUBs and import project copies from Calibre. | Compatible desktop build for Calibre and passage search |
+| [Lode Reader](../notes/attachments.md#read-epub-books) | Read DRM-free EPUBs, link to passages, and auto-scroll rendered Markdown with optional teleprompter mirroring. | Compatible desktop and mobile builds; Calibre requires desktop |
+| [Project Review](#review-a-project-offline) | See an edit heatmap, open task and attachment totals, broken links, overdue tasks, and suggested links. | Compatible desktop and mobile builds |
+| [Encrypted Text](#encrypted-text) | Protect a selected passage offline and reveal it in a temporary dialog. | Compatible desktop and mobile builds |
+| [Browser Editor](#browser-editor) | Edit a self-hosted Lode project in an installable browser app with offline Markdown access. | Separate server; optional desktop setup panel |
+| [Note Remote](#note-remote) | Link one Markdown note to a GitHub file and review changes before syncing. | Compatible desktop builds and GitHub access |
 | [Document Preview](../notes/search.md#search-inside-word-excel-and-powerpoint) | Preview formatted RTF attachments and search text inside Word, Excel, and PowerPoint offline. | Desktop. Office search requires Document Preview 0.2.0 and a compatible app build. |
 | [Project Terminal](#project-terminal) | Open a shell in the project or in a folder. | Compatible desktop build |
+
+## Upgrade merged plugins
+
+Check the [published catalog](../plugins.mdx) before switching. If the replacement is unavailable for your build, keep using the compatible package. Once you enable the replacement, disable standalone copies to avoid duplicate commands.
+
+| Former packages | Replacement |
+| --- | --- |
+| Ebook Reader and Auto-scroll Reading | Update Ebook Reader to **Lode Reader** 0.2.0 or later. Recheck language and playback preferences. |
+| Bases Map | Update **Visual Workspace** to 0.7.0 or later for the Map layout. |
+| Runbooks, Meeting Notes, and Kanban Boards | Use **Tasks and Planning** 0.6.0 or later for all three. Reapply settings and reconnect any calendars. |
+| Import Inbox, Project Importer, Loose Files, and Reading Highlight Sync | Use **Import & Capture** 0.6.0 or later for all four. Reapprove external folders and background project writes. |
+| Spell Check and Writing Completions | Update Spell Check to **Lode Writing Tools** and copy any custom completion settings. |
+| Image Grids and Image Optimizer | Use **Lode Images**. Existing grid blocks continue to render. |
+
+## Advanced Tables
+
+On a compatible build, enable and trust **Advanced Tables** for the project. Open an ordinary Markdown table in Live Preview or Reading view and expand **Table** above it. Filter rows, pin rows or columns, and save a view with styles and summaries. Filters hide rows from the view without deleting them from the Markdown. See the [Advanced Tables guide](https://github.com/lode-notes/official-plugins/tree/main/lode-advanced-tables).
+
+## Encrypted Text
+
+Select a complete passage in Source or Live Preview and run **Encrypt or reveal selected text**. To reveal or edit it, put the cursor on the lock marker and run the same command. Keep the whole Markdown file, including HTML comments; moving the marker alone or stripping comments can prevent recovery. See the [Encrypted Text guide](https://github.com/lode-notes/official-plugins/tree/main/lode-encrypted-text).
+
+## Browser Editor
+
+Run the [Browser Editor server](https://github.com/lode-notes/official-plugins/tree/main/lode-browser-editor) separately from Lode and point it at an existing project. The browser app can be installed and can open and edit cached Markdown offline after setup. The optional desktop plugin provides setup directions and a server address; it does not host the project.
+
+## Note Remote
+
+Open a note and use [Note Remote](https://github.com/lode-notes/official-plugins/tree/main/lode-note-remote) to associate it with an existing file in a GitHub repository. Review incoming or outgoing changes before applying them. This works one note at a time; use [Project Git](../workflows/git.md) for repository-wide history and backups.
 
 ## Use Lode AI
 
@@ -112,7 +140,7 @@ With Linked Glossaries 0.2.0 or later, add `glossary: true` to the frontmatter o
 
 ## Track note reviews with Runbooks
 
-Add `review-interval: 30` and, if already reviewed, a `last-reviewed` date to a note’s YAML frontmatter. Choose **Mark reviewed** to record today’s date without changing the checklist. Copy the plugin’s [overdue-reviews.base](https://github.com/lode-notes/official-plugins/blob/main/lode-runbooks/overdue-reviews.base) into the project to list overdue and unreviewed notes. The Base needs Runbooks enabled.
+With **Tasks and Planning** enabled, add `review-interval: 30` and, if already reviewed, a `last-reviewed` date to a note’s YAML frontmatter. Choose **Mark reviewed** to record today’s date without changing the checklist. Copy [overdue-reviews.base](https://github.com/lode-notes/official-plugins/blob/main/lode-tasks-planning/overdue-reviews.base) into the project to list overdue and unreviewed notes.
 
 ## Review a project offline
 
@@ -120,7 +148,7 @@ On compatible desktop builds, run **Open project review**. Open a finding’s so
 
 ## Create notes from calendar exports
 
-Run **Open calendar for meeting notes**, select a local `.ics` file, and choose **Create or open meeting note** for an event. Choose a folder and which details to include in Meeting Notes settings. Re-export the calendar to see changes. Keep `calendar-event-key` in the note to reopen it after a move, rename, or rescheduled meeting.
+On desktop with **Tasks and Planning** enabled, run **Open calendar for meeting notes**, select a local `.ics` file, and choose **Create or open meeting note** for an event. Choose a folder and which details to include in the plugin’s meeting settings. Re-export the calendar to see changes. Keep `calendar-event-key` in the note to reopen it after a move, rename, or rescheduled meeting.
 
 ## Project Terminal
 
@@ -146,7 +174,7 @@ On builds with terminal display support, set font size, scrollback, and cursor b
 | [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
 | [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
 | [Import & Capture](../workflows/import-inbox.md) | Official download. Supports external folder browsing and watching. | Official download. Watches a folder inside the local project while Lode is active. |
-| [Reading Highlight Sync](../workflows/reading-highlights.md) | Official download | Official download. Reads exports inside the local project while Lode is active. |
+| [KOReader highlight sync](../workflows/reading-highlights.md) | Import & Capture | Import & Capture reads exports inside the local project while Lode is active. |
 | [Project Publish](../import-export/publish.md) | Official download. Exports a folder. | Official download. Exports a ZIP. |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Official download. Requires Pandoc. | Unavailable |
 | [Project Git](../workflows/git.md) | Official download. Requires Git on `PATH`. | Not available |

@@ -1,13 +1,13 @@
 ---
 title: Import & Capture
-description: Watch files for Markdown conversion, migrate note exports, and browse external folders.
+description: Scan documents and business cards, watch files for Markdown conversion, import note exports, and sync KOReader highlights with Lode.
 sidebar:
   label: Import & Capture
 ---
 
-Install and enable **Import & Capture** for your project from [Official plugins](../settings/plugins.md#downloadable-official-plugins). It combines Import Inbox, Project Importer, and Loose Files.
+Install and enable **Import & Capture** for your project from [Official plugins](../settings/plugins.md#downloadable-official-plugins). It combines Import Inbox, Project Importer, and Loose Files. Version 0.6.0 and later also includes [KOReader highlight sync](reading-highlights.md).
 
-If you installed Import Inbox before, update it to keep your rules and import history. If you installed either standalone plugin, disable or uninstall it to avoid duplicate commands. Choose external folders again to grant access to the updated release.
+If you installed Import Inbox before, update it to keep your rules and import history. Once the replacement is available for your build, disable duplicate standalone plugins. Choose external folders again to grant access to the updated release.
 
 ## Scan documents and business cards
 

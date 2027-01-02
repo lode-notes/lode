@@ -55,6 +55,12 @@ With Project Git 0.3.0 and a compatible desktop build, choose **Resolve** next t
 
 After staging all resolutions in a merge, review the staged list and choose **Commit merge**. Continue a rebase, cherry-pick, or revert in Git.
 
+## Commit saved notes after editing pauses
+
+On a compatible desktop build, enable **Commit saved notes after editing pauses** in Project Git. With project write access, the plugin groups tracked Markdown notes saved in Lode into a local commit after 30 seconds without a save. Commit new notes manually the first time. Attachments, deletions, and external edits remain available for manual review.
+
+The setting applies to the current project and branch on this device. It pauses during another Git operation or when changes are staged. To push those commits to a remote, configure a separate backup schedule below.
+
 ## Schedule free Git backups
 
 **Automatic sync** runs on your desktop while the project is open, even with the Project Git panel closed. It uses your local Git installation and the remote you configure. The plugin is free and requires no Lode account.

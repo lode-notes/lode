@@ -42,6 +42,12 @@ On desktop, select your notes and choose **Review export → Open live preview i
 
 The preview stays on your computer until you switch projects, close the project window, or run **Stop Publish live preview**. Use **Reopen Publish live preview in browser** to open it again from the command palette.
 
+## Keep a read-only site updated
+
+On a compatible desktop build, review an export and choose **Start live publishing**. Choose an output folder. Project Publish writes a snapshot of the selected notes and updates it as you save changes. To share it, configure a separate web server using the snapshot path shown in Lode; see the [Project Publish setup guide](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish).
+
+Stopping live publishing or closing the project stops updates. The web server can still serve the last snapshot. Stop the server or remove its public route to take the site offline.
+
 ## Export the site
 
 1. Run **Publish project as website** in an open project.

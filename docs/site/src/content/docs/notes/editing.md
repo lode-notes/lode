@@ -166,6 +166,15 @@ To move the selection, run **Move selection to another note** from the command p
 - Run **Repair table** from the command palette to fill missing cells, keep extra cells, or rebuild a missing or mismatched divider in a pipe-led table. Undo restores the original Markdown.
 - Write `<!-- TBLFM: @2$3=@2$1*@2$2 -->` below a table and run **Recalculate table formulas** from a cell. This multiplies columns 1 and 2 in the first data row and writes to column 3. `@1` is the header, `@I` the first data row, and `@>` the last row. Use arithmetic or `sum`, `mean`, `min`, `max`, and `count` over a range. For example, `sum(@I..@-1)` sums the data above the destination in its column. Separate assignments with `::`.
 
+### Work with larger tables
+
+- **Select cells:** Drag across a range or use **Ctrl+click** (**Cmd+click** on Mac) to select separate cells. On touchscreens, use the selection handles. Press **Delete** on a selection to clear values while keeping the rows and columns.
+- **Edit a selection:** Open **Table actions** to fill or format cells together, or copy them as Markdown, CSV, or TSV. Copying a selection with gaps preserves the gaps. Use Undo to reverse a bulk edit together.
+- **Arrange the table:** Drag column boundaries to resize them, or use the row and column handles to reorder the table. Open the fullscreen table editor for more room on a small display. Table sizing does not change the Markdown cell values.
+- **Navigate and find:** Use the Editor settings to customize table navigation. Search within the table to find a cell without searching the rest of the note.
+
+For saved filters, pinned rows and columns, and custom styling, see the optional [Advanced Tables plugin](../settings/plugins.md#advanced-tables).
+
 ## Edit fenced code
 
 In **Live Preview**, type inside a fenced code block or change its **Code language**. Both changes update the Markdown in the note. Choose **Copy code** to copy the code without its fences. Reading view also highlights supported languages and offers **Copy code**.

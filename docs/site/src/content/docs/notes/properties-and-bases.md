@@ -116,7 +116,7 @@ In **Column summaries**, assign calculations such as **Sum**, **Average**, **Med
 
 ### Plot places on a map
 
-The optional **Bases Map** plugin adds a desktop **Map** layout. [Check package availability](../settings/plugins.md#downloadable-official-plugins) before installing. Add a **Map** view and select a column under **Marker coordinates property**. The view accepts comma-separated latitude and longitude text or a two-item list. **Marker title property** and **Marker color property** can use other columns. Select a marker to see its properties, drag to pan, or use the arrow keys and **+** or **−** while the map is focused. The included world map works offline.
+**Visual Workspace** 0.7.0 and later includes the **Map** layout for saved and embedded Bases. [Check package availability](../settings/plugins.md#downloadable-official-plugins) before switching from standalone Bases Map. Add a **Map** view and select a column under **Marker coordinates property**. The view accepts comma-separated latitude and longitude text or a two-item list. **Marker title property** and **Marker color property** can use other columns. Select a marker to see its properties, drag to pan, or use the arrow keys and **+** or **−** while the map is focused. The included world map works offline.
 
 Set **Initial center** and **Initial zoom** to open the map at a fixed location and scale. A zoom of `0` fits the results. Use **Fit places** to frame them again, or open **Places** to choose a note when several share a marker.
 

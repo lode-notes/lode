@@ -51,6 +51,10 @@ With Visual Workspace 0.6.0 or later on a supported Lode build, choose **Open se
 
 Select a note to preview the path to it, then choose **Reopen branch** to open those notes in order. Lode uses the usual tab limit. The map is kept in memory for the current project session and is cleared when you close or switch projects, close the window, or disable the plugin.
 
+## Plot notes on an offline map
+
+Visual Workspace 0.7.0 and later includes the former Bases Map plugin. In a saved or embedded Base, add a **Map** view and select the property with latitude and longitude. You can use other properties for marker labels and colors. See [configure map markers](../notes/properties-and-bases.md#plot-places-on-a-map).
+
 ## Group notes by a property
 
 Run **Open note property board** and choose a [YAML property](../notes/properties-and-bases.md), such as `status`. A note with `status: In progress` appears in **In progress**. Use **Edit note properties** on the card to change its column.

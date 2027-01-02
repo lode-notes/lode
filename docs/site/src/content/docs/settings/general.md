@@ -29,6 +29,10 @@ Lode starts in **Offline mode** by default. Turn it off in **Settings → Genera
 
 Turn on **Allow remote media** to load supported HTTPS images, audio, and video embedded in your notes while online. This option is off by default. Lode fetches media without cookies or a referrer. The host must allow the request, serve a matching media type, and return no more than 32 MiB. Offline mode pauses these embeds even when remote media is allowed.
 
+## Crash reports
+
+After a supported crash, Lode may ask on the next launch whether to send a diagnostic report. The prompt shows the report before you decide. It excludes notes, file paths, project names, credentials, and raw error messages. Choose **Do not send** to delete it. **Send report** allows delivery of that individual report, including in Lode’s Offline mode. If the device has no network connection, the report stays local until delivery can be retried.
+
 ## Editor and menus
 
 Open **Settings → Editor** for writing and caret preferences.
