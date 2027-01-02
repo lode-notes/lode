@@ -156,7 +156,7 @@
   const cancellation = $derived(formatDate(subscription?.cancellation_at, dates));
   const exportDeadline = $derived(formatDate(account?.usage?.retain_until, dateTimes));
   const portalLabel = $derived(subscription?.state === 'active' || subscription?.state === 'payment_due'
-    ? 'Manage or cancel subscription' : 'Manage subscription');
+    ? t('Manage or cancel subscription') : t('Manage subscription'));
 
   function accessSummary(usage: Usage) {
     const paid = Date.parse(usage.paid_until ?? '') || 0;
@@ -164,11 +164,11 @@
     const retain = Date.parse(usage.retain_until ?? '') || 0;
     const now = Date.now();
     if (usage.can_write) {
-      if (paid > now && paid >= trial) return `Paid access through ${dates.format(paid)}.`;
-      if (trial > now) return `Trial access through ${dates.format(trial)}.`;
-      return 'Sync access is active.';
+      if (paid > now && paid >= trial) return t('Paid access through {date}.', { date: dates.format(paid) });
+      if (trial > now) return t('Trial access through {date}.', { date: dates.format(trial) });
+      return t('Sync access is active.');
     }
-    return retain > now ? 'Cloud copies are read-only.' : 'No active Sync access.';
+    return retain > now ? t('Cloud copies are read-only.') : t('No active Sync access.');
   }
   function size(bytes: number) {
     if (bytes === 250_000_000) return '250 MB';
@@ -205,7 +205,7 @@
   async function refresh(includeBilling = true) {
     try {
       account = await request({ type: 'refresh' });
-      if (!account.signedIn) notice = 'Session ended. Sign in again.';
+      if (!account.signedIn) notice = t('Session ended. Sign in again.');
     } finally {
       if (account?.signedIn && (includeBilling || account.usage?.can_write)) await refreshBilling();
     }
@@ -261,12 +261,12 @@
       const result = await request({ type: 'billing_status' });
       if (!result.signedIn) {
         account = result;
-        notice = 'Session ended. Sign in again.';
+        notice = t('Session ended. Sign in again.');
       }
       subscription = result.billing ?? null;
       if (subscription?.access_rechecked && !account?.usage?.can_write) {
         account = await request({ type: 'refresh' });
-        if (!account.signedIn) notice = 'Session ended. Sign in again.';
+        if (!account.signedIn) notice = t('Session ended. Sign in again.');
       }
     } catch (failure) {
       supportErrors.add(syncErrorCategory(typeof failure === 'string' ? failure : '', 'Billing status'));
@@ -300,7 +300,7 @@
       sentTo = address;
       editingEmail = false;
       code = '';
-      notice = 'Check your inbox and spam folder for an email from Lode.';
+      notice = t('Check your inbox and spam folder for an email from Lode.');
     }, 'send');
     if (!error) { await tick(); codeInput?.focus(); }
   }
@@ -329,7 +329,7 @@
       error = notice = '';
     } else {
       notice = '';
-      error = 'Copy just the six-digit code from your latest Lode email and paste it again.';
+      error = t('Copy just the six-digit code from your latest Lode email and paste it again.');
     }
   }
 
@@ -358,7 +358,7 @@
       }
       if (!account.signedIn) {
         clearBillingReturn();
-        notice = 'Session ended. Sign in again.';
+        notice = t('Session ended. Sign in again.');
       }
     }, 'billing');
   }
@@ -474,10 +474,10 @@
 
 <div class="modal-form sync-home" aria-busy={busy}>
   {#if !account?.signedIn && !signOutReview}
-    <SyncStatusCard label={signInRequired ? syncSignInLabel : 'Saved on this device'} project={vault?.name}
-      detail={account ? (issue && !signInRequired ? issue : showCode ? undefined : 'Sign in or create an account') : busy ? 'Checking this device…' : undefined}>
+    <SyncStatusCard label={signInRequired ? syncSignInLabel : t('Saved on this device')} project={vault?.name}
+      detail={account ? (issue && !signInRequired ? issue : showCode ? undefined : t('Sign in or create an account')) : busy ? t('Checking this device…') : undefined}>
       {#if account && !showCode}
-        <button class="primary" disabled={busy} onclick={() => emailInput?.focus()}>{signInRequired ? 'Sign in again' : 'Sign in'}</button>
+        <button class="primary" disabled={busy} onclick={() => emailInput?.focus()}>{signInRequired ? t('Sign in again') : t('Sign in')}</button>
       {:else if !account && error}
         <button class="primary" onclick={openAccount}>{t("Retry")}</button>
       {/if}
@@ -487,7 +487,7 @@
   {#if signOutReview}
     <h3 bind:this={signOutHeading} tabindex="-1">{t("Before you sign out")}</h3>
     {#if localChanges !== undefined}
-      <p><strong>{localChanges} {localChanges === 1 ? 'change exists' : 'changes exist'} {t("only on this phone.")}</strong></p>
+      <p><strong>{localChanges === 1 ? t('1 change exists only on this phone.') : t('{count} changes exist only on this phone.', { count: localChanges })}</strong></p>
     {:else}
       <p role="alert">{t("Lode couldn’t count the changes only on this phone.")} {signOutReview.issue}</p>
     {/if}
@@ -498,8 +498,8 @@
         {#each signOutReview.projects as project (project.id)}
           {@const name = mobileSyncProjectName(project.id, project.name)}
           <li>
-            <span>{name} · {project.changes} {project.changes === 1 ? 'local change' : 'local changes'}</span>
-            <button class="secondary" disabled={busy} aria-label={`Export local ZIP for ${name}`} onclick={() => exportBeforeSignOut(project)}>{t("Export local ZIP")}</button>
+            <span>{name} · {project.changes === 1 ? t('1 local change') : t('{count} local changes', { count: project.changes })}</span>
+            <button class="secondary" disabled={busy} aria-label={t('Export local ZIP for {name}', { name })} onclick={() => exportBeforeSignOut(project)}>{t("Export local ZIP")}</button>
           </li>
         {/each}
       </ul>
@@ -555,12 +555,12 @@
     {#if mobile}
       {@render children?.()}
       <p class="muted">{t('Set up synced projects and manage your subscription on desktop.')}</p>
-      <p class="muted">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+      <p class="muted">{account.email ? t('Signed in as {email}', { email: account.email }) : t('Account saved on this device.')}</p>
       <div class="sync-actions">
         <button class="secondary" disabled={busy || editing} onclick={reviewSignOut}>{t("Sign out on this device")}</button>
       </div>
     {:else}
-      <p class="sync-email">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+      <p class="sync-email">{account.email ? t('Signed in as {email}', { email: account.email }) : t('Account saved on this device.')}</p>
       {#if nextCharge || cancellation || exportDeadline}
         <dl class="sync-dates">
           {#if nextCharge}<dt>{t("Next charge")}</dt><dd><time datetime={subscription?.next_charge_at}>{nextCharge}</time></dd>{/if}
@@ -593,7 +593,7 @@
       <summary>{t('Account and subscription')}</summary>
       {#if subscription?.state === 'payment_due'}<p>{t("Payment needs attention.")}</p>{/if}
       {#if account.usage || subscription?.state === 'canceled' || subscription?.state === 'canceling'}
-        <p>{subscription?.state === 'canceling' ? 'Cancellation scheduled. ' : subscription?.state === 'canceled' ? 'Canceled. ' : ''}{account.usage ? accessSummary(account.usage) : ''}</p>
+        <p>{subscription?.state === 'canceling' ? t('Cancellation scheduled. ') : subscription?.state === 'canceled' ? t('Canceled. ') : ''}{account.usage ? accessSummary(account.usage) : ''}</p>
       {/if}
       {#if subscription === null}<p class="muted">{t("Billing status is unavailable. Refresh subscription status to try again.")}</p>{/if}
       {#if subscription?.checkout === null && (subscription.state === 'none' || subscription.state === 'canceled')}
@@ -640,7 +640,7 @@
       </label>
       <div class="sync-actions">
         <button type="submit" class="primary" disabled={busy}>{t("Verify and continue")}</button>
-        <button type="button" class="secondary" disabled={busy || resendSeconds > 0} onclick={sendCode}>{resendSeconds ? `Resend in ${resendSeconds}s` : 'Resend code'}</button>
+        <button type="button" class="secondary" disabled={busy || resendSeconds > 0} onclick={sendCode}>{resendSeconds ? t('Resend in {seconds}s', { seconds: resendSeconds }) : t('Resend code')}</button>
         <SettingsBackButton label={t("Use another email")} disabled={busy} onclick={changeEmail} />
       </div>
     </form>
@@ -651,7 +651,7 @@
         <input bind:this={emailInput} bind:value={email} type="email" autocomplete="email" maxlength="254" required disabled={busy} />
       </label>
       <div class="sync-actions">
-        <button type="submit" class="primary" disabled={busy || resendSeconds > 0}>{resendSeconds ? `Send again in ${resendSeconds}s` : 'Email me a code'}</button>
+        <button type="submit" class="primary" disabled={busy || resendSeconds > 0}>{resendSeconds ? t('Send again in {seconds}s', { seconds: resendSeconds }) : t('Email me a code')}</button>
         {#if sentTo}<button type="button" class="secondary" disabled={busy} onclick={backToCode}>{t("Back to code")}</button>{/if}
       </div>
     </form>

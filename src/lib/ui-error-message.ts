@@ -5,6 +5,15 @@ import { t } from './i18n.svelte';
 export function uiErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   switch (message) {
+    // Project paths and native plugin installation.
+    case 'Only Meeting Notes and Tasks and Planning can provide a calendar helper.': return t('Only Meeting Notes and Tasks and Planning can provide a calendar helper.');
+    case 'Install this calendar plugin from the official Lode catalog.': return t('Install this calendar plugin from the official Lode catalog.');
+    case 'Choose a portable file name or folder name with at most 255 UTF-8 bytes per path segment, including the extension.': return t('Choose a portable file name or folder name with at most 255 UTF-8 bytes per path segment, including the extension.');
+    case 'Enter a valid attachment file name.': return t('Enter a valid attachment file name.');
+    case 'Enter a valid file name and keep its file type.': return t('Enter a valid file name and keep its file type.');
+    case 'Enter a project-relative folder.': return t('Enter a project-relative folder.');
+    case 'Choose a regular project folder outside Lode Trash.': return t('Choose a regular project folder outside Lode Trash.');
+
     // AI model preferences.
     case 'This model does not support the selected thinking level.': return t('This model does not support the selected thinking level.');
     case 'This model does not support the selected response speed.': return t('This model does not support the selected response speed.');

@@ -115,10 +115,10 @@
     needsReview: !!(noteConflicts.length || notesToRename.length || upload?.renamePath),
     uploads: queuedNotes.length + Number(!!upload), more: currentProgress?.more, lastSync,
   }));
-  let uploadStatus = $derived(upload?.renamePath ? 'Shorten the path to continue uploading.'
-    : status.kind === 'offline' ? 'Waiting for internet.'
-    : status.kind === 'subscription' ? 'Waiting for an active subscription.'
-    : currentProgress?.attachmentIssue || 'Waiting to upload.');
+  let uploadStatus = $derived(upload?.renamePath ? t('Shorten the path to continue uploading.')
+    : status.kind === 'offline' ? t('Waiting for internet.')
+    : status.kind === 'subscription' ? t('Waiting for an active subscription.')
+    : currentProgress?.attachmentIssue || t('Waiting to upload.'));
 
   $effect(() => {
     const selected = project;
@@ -185,7 +185,7 @@
   $effect(() => {
     const count = recovered;
     if (shownRecovery !== undefined && count > shownRecovery) {
-      notice = 'Both versions were saved. Look for the recovered copy in your notes.';
+      notice = t('Both versions were saved. Look for the recovered copy in your notes.');
     }
     shownRecovery = count;
   });
@@ -212,7 +212,7 @@
       if (stale || edit !== undefined || openNote !== note) return;
       if (!latest) {
         openNote = undefined;
-        notice = 'This note was removed from the synced project.';
+        notice = t('This note was removed from the synced project.');
       } else if (latest.operation !== note.operation) {
         openNote = { ...latest, item: note.item, conflict: false };
       }
@@ -330,7 +330,7 @@
       draft = '';
       captureOpen = false;
       localGeneration += 1;
-      notice = 'Saved to Inbox on this device.';
+      notice = t('Saved to Inbox on this device.');
       onsync();
     });
   }
@@ -386,7 +386,7 @@
       localGeneration += 1;
       const latest = await mobileSync<NoteContent | null>({ type: 'read', project, item: note.item, conflict: false });
       openNote = latest ? { ...latest, item: note.item, conflict: false } : undefined;
-      notice = 'Note text restored on this device. Lode will sync it automatically.';
+      notice = t('Note text restored on this device. Lode will sync it automatically.');
       onsync();
     });
   }
@@ -457,7 +457,7 @@
       deleting = false;
       openNote = undefined;
       localGeneration += 1;
-      notice = 'Deleted on this device. The deletion will sync.';
+      notice = t('Deleted on this device. The deletion will sync.');
       onsync();
     });
   }
@@ -467,7 +467,7 @@
       await mobileSync({ type: 'recover', project, item: note.item, operation: note.operation });
       openNote = undefined;
       localGeneration += 1;
-      notice = 'Saved a new Inbox note on this device.';
+      notice = t('Saved a new Inbox note on this device.');
       onsync();
     });
   }
@@ -522,7 +522,7 @@
       await mobileSync({ type: 'edit_attachment', project, item, revision, path });
       attachmentAction = undefined;
       await refreshAttachments();
-      notice = 'Attachment change queued for sync.';
+      notice = t('Attachment change queued for sync.');
       onsync();
     });
   }
@@ -567,7 +567,7 @@
       await setMobileAttachmentOffline(project, attachment, keep);
       onofflinechange(project);
       await refreshAttachments();
-      notice = keep ? `${fileName(attachment.path)} is available offline.` : 'Offline copy removed from this phone.';
+      notice = keep ? t('{name} is available offline.', { name: fileName(attachment.path) }) : t('Offline copy removed from this phone.');
     });
   }
 
@@ -655,7 +655,7 @@
         {@render noteLimit(captureTooLarge)}
         <div class="sync-actions">
           <button class="primary" type="submit" disabled={busy || !draft.trim() || captureTooLarge}>{t("Save to Inbox")}</button>
-          <SettingsBackButton label={draft ? 'Discard draft and go back' : 'Back to synced notes'} disabled={busy}
+          <SettingsBackButton label={draft ? t('Discard draft and go back') : t('Back to synced notes')} disabled={busy}
             onclick={() => { draft = ''; captureOpen = false; }} />
         </div>
       </form>
@@ -678,7 +678,7 @@
           {@render noteLimit(editTooLarge)}
           <div class="sync-actions">
             <button class="primary" type="submit" disabled={busy || editTooLarge || edit === normalizeLineEndings(note.text)}>{t("Save note")}</button>
-            <SettingsBackButton label={edit === normalizeLineEndings(note.text) ? 'Back to note' : 'Discard changes and go back'}
+            <SettingsBackButton label={edit === normalizeLineEndings(note.text) ? t('Back to note') : t('Discard changes and go back')}
               disabled={busy} onclick={finishEdit} />
           </div>
         </form>
@@ -716,14 +716,14 @@
         {#if history.versions.length > 1}
           <label>{t("Compare with")} <select bind:value={compareWith} disabled={busy} onchange={() => { comparison = undefined; restoreOpen = false; }}>
             {#each history.versions as version, index (version.revision)}
-              <option value={version.revision}>{index === 0 ? 'Current cloud version' : new Date(version.recordedAt).toLocaleString()}</option>
+              <option value={version.revision}>{index === 0 ? t('Current cloud version') : new Date(version.recordedAt).toLocaleString()}</option>
             {/each}
           </select></label>
           <ul class="sync-notes">
             {#each history.versions as version, index (version.revision)}
               <li>
                 <button class="backlink" disabled={busy || version.revision === compareWith} onclick={() => compareHistory(note, version.revision)}>
-                  {index === 0 ? 'Current cloud version' : new Date(version.recordedAt).toLocaleString()}{version.deleted ? ' · Deleted' : ''}{version.path && version.path !== note.path ? ` · ${version.path}` : ''}
+                  {index === 0 ? t('Current cloud version') : new Date(version.recordedAt).toLocaleString()}{version.deleted ? ' · ' + t('Deleted') : ''}{version.path && version.path !== note.path ? ` · ${version.path}` : ''}
                 </button>
               </li>
             {/each}
@@ -734,7 +734,7 @@
         {/if}
         {#if comparison}
           {#key comparison}
-            <SyncNoteDiff before={comparison.before} after={comparison.after} beforeLabel="Earlier version" afterLabel={comparison.newer === history.versions[0]?.revision ? 'Current cloud version' : 'Later version'} />
+            <SyncNoteDiff before={comparison.before} after={comparison.after} beforeLabel={t('Earlier version')} afterLabel={comparison.newer === history.versions[0]?.revision ? t('Current cloud version') : t('Later version')} />
           {/key}
           {#if comparison.before !== null}
             {#if restoreOpen}
@@ -806,8 +806,8 @@
       {/if}
     {:else}
       <SyncStatusCard label={status.label} project={mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)} {lastSync}
-        detail={status.kind === 'offline' ? 'Sync will try again when you’re connected.'
-          : status.kind === 'subscription' ? 'Uploads need an active subscription. Manage it in Lode on desktop.'
+        detail={status.kind === 'offline' ? t('Sync will try again when you’re connected.')
+          : status.kind === 'subscription' ? t('Uploads need an active subscription. Manage it in Lode on desktop.')
            : status.kind === 'attention' ? projectIssue || listError || attachmentError : undefined}>
         {#if status.kind === 'review'}
           <button class="primary" disabled={busy} onclick={() => {
@@ -816,8 +816,8 @@
             activityDetails.querySelector('summary')?.focus();
           }}>{t("Review changes")}</button>
         {:else}
-          <button class="secondary" disabled={busy} onclick={onsync}>{status.kind === 'subscription' ? 'Check for downloads'
-            : status.kind === 'attention' || status.kind === 'offline' ? 'Try again' : 'Sync now'}</button>
+          <button class="secondary" disabled={busy} onclick={onsync}>{status.kind === 'subscription' ? t('Check for downloads')
+            : status.kind === 'attention' || status.kind === 'offline' ? t('Try again') : t('Sync now')}</button>
         {/if}
         <button class="secondary" disabled={busy || status.kind === 'offline'} onclick={verifySync}>
           {verifying ? t('Verifying Sync…') : t('Verify Sync')}
@@ -832,7 +832,7 @@
           <details bind:this={activityDetails} open={!!upload}>
             <summary>{t('Sync activity')}</summary>
             {#if queuedNotes.length}
-              <p>{status.kind === 'subscription' ? 'Notes saved on this device' : 'Notes waiting to upload'}</p>
+              <p>{status.kind === 'subscription' ? t('Notes saved on this device') : t('Notes waiting to upload')}</p>
               <ul class="sync-notes">{#each queuedNotes as note (note.item)}<li>{note.path}</li>{/each}</ul>
             {/if}
             {#if upload}
@@ -866,7 +866,7 @@
         })}>{t("Open in workspace")}</button>
         <button class="secondary" disabled={busy} onclick={beginNewNote}>{t("New note")}</button>
         <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>{t("Quick capture to Inbox")}</button>
-        <button class="secondary" disabled={busy} onclick={listAttachments}>{showAttachments ? 'Refresh attachments' : 'Attachments'}</button>
+        <button class="secondary" disabled={busy} onclick={listAttachments}>{showAttachments ? t('Refresh attachments') : t('Attachments')}</button>
       </div>
       {#key project}
         <LodeSyncProjectBackups mobile projectId={project}
@@ -915,9 +915,9 @@
               <li>
                 <button class="backlink" disabled={busy} onclick={() => openAttachment(attachment)}>{attachment.path}{attachment.pending ? ' · Queued' : ''}</button>
                 <div class="sync-actions attachment-availability">
-                  <span class="muted">{attachment.availableOffline ? 'Available offline' : 'Needs internet'}</span>
+                  <span class="muted">{attachment.availableOffline ? t('Available offline') : t('Needs internet')}</span>
                   <button class="secondary" disabled={busy} onclick={() => changeOfflineAvailability(attachment)}>
-                    {attachment.availableOffline ? 'Remove offline copy' : 'Keep offline'}
+                    {attachment.availableOffline ? t('Remove offline copy') : t('Keep offline')}
                   </button>
                 </div>
                 {#if !attachment.pending}
@@ -938,7 +938,7 @@
         {:else}<p class="muted">{t("No attachments available.")}</p>{/if}
         {#if attachmentAction}
           {@const action = attachmentAction}
-          <div class="modal-form" role="group" aria-label={`Change ${fileName(action.file.path)}`}>
+          <div class="modal-form" role="group" aria-label={t('Change {name}', { name: fileName(action.file.path) })}>
             {#if action.kind === 'rename'}
               <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void changeAttachment(); }}>
                 <label>{t("New attachment path")} <input bind:value={attachmentDestination} required disabled={busy} /></label>
@@ -981,9 +981,9 @@
       </details>
     {/if}
   {:else}
-    <SyncStatusCard label={localProjects.length ? 'Saved on this device' : 'Choose a project to sync'}
-      detail={localProjects.length ? 'Open an offline project or find a project from another device.' : undefined}>
-      <button class="primary" disabled={busy} onclick={listCloud}>{cloudProjects ? 'Refresh cloud projects' : 'Find cloud projects'}</button>
+    <SyncStatusCard label={localProjects.length ? t('Saved on this device') : t('Choose a project to sync')}
+      detail={localProjects.length ? t('Open an offline project or find a project from another device.') : undefined}>
+      <button class="primary" disabled={busy} onclick={listCloud}>{cloudProjects ? t('Refresh cloud projects') : t('Find cloud projects')}</button>
     </SyncStatusCard>
     {#if localProjects.length}
       <h3>{t('Available offline')}</h3>
@@ -1015,7 +1015,9 @@
           </label>
           <div class="sync-actions">
             <button type="button" class="secondary" disabled={busy} onclick={() => { showUnlockSecret = !showUnlockSecret; }}>
-              {showUnlockSecret ? 'Hide' : 'Show'} {recovery && !useAsPassphrase ? 'recovery key' : 'passphrase'}
+              {recovery && !useAsPassphrase
+                ? (showUnlockSecret ? t('Hide recovery key') : t('Show recovery key'))
+                : (showUnlockSecret ? t('Hide passphrase') : t('Show passphrase'))}
             </button>
           </div>
           {#if recovery}<label class="sync-check"><input type="checkbox" bind:checked={useAsPassphrase} disabled={busy} /> {t("Treat this as a passphrase")}</label>{/if}

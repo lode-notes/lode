@@ -84,7 +84,7 @@
 <div class="modal-form">
   {#if showExport}<LodeSyncCloudExport {projectId} {name} {mobile} disabled={disabled || !!working} {onbusy} {queuedEdits} />{/if}
   <div class="actions">
-    <button class="secondary" disabled={disabled || !!working} onclick={refresh}>{backups ? 'Refresh backup dates' : recoverProjectFromDate}</button>
+    <button class="secondary" disabled={disabled || !!working} onclick={refresh}>{backups ? t('Refresh backup dates') : recoverProjectFromDate}</button>
   </div>
   {#if backups && backup}
     <form class="modal-form" aria-label={recoverProjectFromDate} onsubmit={(event) => { event.preventDefault(); void open(); }}>
@@ -96,12 +96,12 @@
         </select>
       </label>
       <p>{t("The copy contains")} {count(backup.notes, 'note')}, {count(backup.attachments, 'attachment')}, {count(backup.folders, 'folder')} {t("as saved to Sync on this date. Queued local edits stay in the original project and aren’t included.")}</p>
-      <label>{mobile ? 'Recovered project name' : 'Recovered folder name'} <input bind:value={folder} required disabled={disabled || !!working} /></label>
+      <label>{mobile ? t('Recovered project name') : t('Recovered folder name')} <input bind:value={folder} required disabled={disabled || !!working} /></label>
       {#if mobile}
         <p class="muted">{t('A separate local project will appear in')} <strong>{t('Projects')}</strong> {t('on this device.')}</p>
       {:else}
         <p class="muted">{#if parent}{t("Lode will create")} <strong>{folder.trim()}</strong> {t("in")} <strong>{parent}</strong>.{:else}{t("Choose where to create the separate local project folder.")}{/if}</p>
-        <button class="secondary" type="button" disabled={disabled || !!working} onclick={chooseLocation}>{parent ? 'Change destination folder' : 'Choose destination folder'}</button>
+        <button class="secondary" type="button" disabled={disabled || !!working} onclick={chooseLocation}>{parent ? t('Change destination folder') : t('Choose destination folder')}</button>
       {/if}
       <SyncQueuedEdits load={queuedEdits}>
         {#snippet children(checking)}

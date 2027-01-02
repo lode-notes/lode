@@ -1,4 +1,5 @@
 import type { DesktopVault } from './vault';
+import { t } from './i18n.svelte';
 
 const formats = [
   { mimeType: 'audio/webm;codecs=opus', extension: 'webm' },
@@ -13,12 +14,12 @@ function microphoneError(error: unknown) {
     switch (error.name) {
       case 'NotAllowedError':
       case 'SecurityError':
-        return new Error('Microphone access was denied. Allow microphone access for Lode and check your system’s microphone privacy settings.');
+        return new Error(t('Microphone access was denied. Allow microphone access for Lode and check your system’s microphone privacy settings.'));
       case 'NotFoundError':
-        return new Error('No microphone was found. Connect a microphone and try again.');
+        return new Error(t('No microphone was found. Connect a microphone and try again.'));
       case 'NotReadableError':
       case 'AbortError':
-        return new Error('Could not use the microphone. Check that it is available and try again.');
+        return new Error(t('Could not use the microphone. Check that it is available and try again.'));
     }
   }
   return error;
@@ -30,12 +31,12 @@ export interface AudioRecording {
 }
 
 export async function recordAudio(vault: DesktopVault, folder: string, onStopping: () => void): Promise<AudioRecording> {
-  if (!vault.storageCapabilities.recordAudio) throw new Error('Recording audio requires a local project folder.');
+  if (!vault.storageCapabilities.recordAudio) throw new Error(t('Recording audio requires a local project folder.'));
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    throw new Error('Microphone recording is unavailable in this WebView.');
+    throw new Error(t('Microphone recording is unavailable in this WebView.'));
   }
   const format = formats.find(({ mimeType }) => MediaRecorder.isTypeSupported(mimeType));
-  if (!format) throw new Error('This WebView does not support a compatible audio recording format.');
+  if (!format) throw new Error(t('This WebView does not support a compatible audio recording format.'));
 
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error) => { throw microphoneError(error); });
   const release = () => stream.getTracks().forEach((track) => track.stop());
@@ -59,7 +60,7 @@ export async function recordAudio(vault: DesktopVault, folder: string, onStoppin
       recorder.addEventListener('dataavailable', ({ data }) => {
         if (!data.size || error) return;
         if (queuedBytes + data.size > maxPendingBytes) {
-          error = 'The recording stopped because audio chunks exceeded the write buffer.';
+          error = t('The recording stopped because audio chunks exceeded the write buffer.');
           stop();
           return;
         }
@@ -68,11 +69,11 @@ export async function recordAudio(vault: DesktopVault, folder: string, onStoppin
           if (!writeFailed) await file.write(data);
         }).catch((failure: unknown) => {
           writeFailed = true;
-          error = `Could not write the recording. ${String(failure)}`;
+          error = t('Could not write the recording. {reason}', { reason: String(failure) });
           stop();
         }).finally(() => { queuedBytes -= data.size; });
       });
-      recorder.addEventListener('error', () => { error ||= 'The WebView stopped recording because of a microphone error.'; });
+      recorder.addEventListener('error', () => { error ||= t('The WebView stopped recording because of a microphone error.'); });
       recorder.addEventListener('stop', () => {
         if (!stopping) onStopping();
         release();

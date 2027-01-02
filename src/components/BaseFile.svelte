@@ -11,7 +11,7 @@
   import BaseResults from './BaseResults.svelte';
   import BaseViewSettings from './BaseViewSettings.svelte';
   import type { BaseFunctions } from '../lib/bases/expression';
-  import type { LiveBaseView } from '../lib/plugin-bases';
+  import { findBaseView, type LiveBaseView } from '../lib/plugin-bases';
   import type { PluginBaseViewOption } from '@lode/plugin-sdk';
 
   let { model, path, viewRequest, pluginPanel, pluginViews, liveViews, functions, onopen, oncopy }: {
@@ -51,7 +51,7 @@
       void vault.readBase(file).then((text) => {
         if (!stale) {
           if (untrack(() => (editing || configuring) && source !== text)) {
-            error = 'This base changed on disk. Cancel the current edit and reload it.';
+            error = t('This base changed on disk. Cancel the current edit and reload it.');
           } else { source = text; error = ''; }
         }
       }).catch((failure) => { if (!stale) error = failure instanceof Error ? failure.message : String(failure); });
@@ -100,7 +100,7 @@
     try {
       const yaml = editBase(source, (doc) => {
         const sequence = doc.get('views', true);
-        if (!isSeq(sequence)) throw new Error('The base has no views.');
+        if (!isSeq(sequence)) throw new Error(t('The base has no views.'));
         if (action === 'duplicate') {
           next = view!.name + ' copy';
           for (let suffix = 2; views.some(({ name }) => name === next); suffix++) next = view!.name + ' copy ' + suffix;
@@ -172,7 +172,7 @@
   {:else if parsed?.error}
     <p class="modal-error" role="alert">{parsed.error}</p>
   {:else if parsed?.base && view}
-    {@const pluginView = liveViews?.find(({ type }) => type === view.type)}
+    {@const pluginView = findBaseView(liveViews, view.type)}
     {@const panel = !pluginView && pluginPanel?.(view.type, path, view.name)}
     {#if panel}
       {#key panel}<CommunityPanel run={panel.run} />{/key}

@@ -13,14 +13,14 @@
     onopen: (path: string) => void;
   } = $props();
 
-  const names = new Map([
-    ['up', 'Parents'], ['down', 'Children'], ['prev', 'Previous'], ['next', 'Next'], ['same', 'Peers'],
-  ]);
+  const names = $derived(new Map([
+    ['up', t('Parents')], ['down', t('Children')], ['prev', t('Previous')], ['next', t('Next')], ['same', t('Peers')],
+  ]));
   const expanded = new SvelteSet<string>();
   const ancestors = $derived(sidebar ? [] : graph.ancestors(path));
   const sequence = $derived(sidebar ? [] : [
-    { label: 'Previous', targets: graph.links(path, 'prev') },
-    { label: 'Next', targets: graph.links(path, 'next') },
+    { label: t('Previous'), targets: graph.links(path, 'prev') },
+    { label: t('Next'), targets: graph.links(path, 'next') },
   ].filter(({ targets }) => targets.size));
   const groups = $derived(graph.groups(path));
   const unresolved = $derived(graph.unresolved(path));
@@ -28,7 +28,7 @@
   function groupName(field: string) {
     const incoming = field.startsWith('incoming:');
     const name = field.slice(incoming ? 'incoming:relationship.'.length : 'relationship.'.length);
-    return names.get(field) ?? (incoming ? `Incoming · ${name}` : name);
+    return names.get(field) ?? (incoming ? t('Incoming · {name}', { name }) : name);
   }
 
   function toggle(branch: string) {

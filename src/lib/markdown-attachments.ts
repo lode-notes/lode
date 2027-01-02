@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { mediaKind } from './attachments';
 import { mediaTimeDestination, seekMedia } from './media-time';
 import { mediaTimeCopy } from './media-time-copy';
@@ -65,7 +66,7 @@ export class MarkdownAttachments {
           const unavailable = () => {
             const detail = document.createElement('span');
             detail.className = 'muted';
-            detail.textContent = 'Playback unavailable';
+            detail.textContent = t('Playback unavailable');
             container.replaceChildren(detail);
             onLoaded?.();
           };

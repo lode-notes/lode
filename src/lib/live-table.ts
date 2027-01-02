@@ -5,7 +5,9 @@ import { syntaxTree } from '@codemirror/language';
 import { inlineDelimiter, inlineStyleRange, markdownActions } from './editor-commands';
 import { selectionTransforms } from './selection-transforms';
 import { commandLabel } from './command-labels.svelte';
-import { escapeTablePipes } from './markdown-tables';
+import { replaceTableGrid, editTableCells, editVisibleRows, escapeTablePipes, formulaChange, tableValues } from './markdown-tables';
+import { formulaNames, summarizeTableValues } from './markdown-table-formulas';
+import { TableExtensions } from './plugin-tables';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { contextLink, tagPageGesture, textFieldContextActions, type ContextMenuItem } from './context-menu';
 import { clearTableCells, editTableAxis, editTableCell, fillTableCells, leaveTable, resizeTable, runTableCommand, tableAt, type AxisEdit } from './markdown-tables';
@@ -13,7 +15,7 @@ import type { Table, TableCellRange, TableCommand, TableResize } from './markdow
 import { t } from './i18n.svelte';
 import { TableLayout, scrollSelection } from './table-layout';
 import { dragTag } from './note-tags';
-import { formatTableCells, readClipboard, writeTableCells, type CellFormat, type ClipboardContent } from './paste';
+import { clipboardTableGrid, formatTableCells, readClipboard, writeTableCells, type CellFormat, type ClipboardContent } from './paste';
 import type { VaultLink } from './paths';
 
 export interface TableRendering {
@@ -132,13 +134,30 @@ export const tableSelectionHistory = [
 ];
 let tableId = 0;
 
-const actions = [
-  ['add-row', 'Add row'], ['add-column', 'Add column'],
-  ['remove-row', 'Remove row'], ['remove-column', 'Remove column'],
+const actions = () => [
+  ['add-row', t('Add row')], ['add-column', t('Add column')],
+  ['remove-row', t('Remove row')], ['remove-column', t('Remove column')],
 ] as const;
 
 class LiveTable {
   private readonly layout: TableLayout;
+  private readonly extensions: TableExtensions;
+  private hidden = new Set<number>();
+
+  private filterRows(rows: Set<number>) {
+    if (rows.size === this.hidden.size && [...rows].every(i => this.hidden.has(i))) return;
+    const previous = this.hidden;
+    this.hidden = rows;
+    if (rows.size) this.closeOptions();
+    this.toggle.disabled = !!rows.size;
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>('.cm-live-table-edge')) button.disabled = !!rows.size;
+    if (this.range) this.clearSelection();
+    this.extensions.changed();
+    for (const i of new Set([...previous, ...rows])) {
+      this.cells[i][0].element.parentElement!.hidden = rows.has(i) && this.active?.row !== i;
+    }
+    this.view.requestMeasure();
+  }
   readonly root: HTMLDivElement;
   private readonly cells: LiveCell[][];
   private readonly controls: HTMLDivElement;
@@ -200,6 +219,11 @@ class LiveTable {
           element.addEventListener('pointerdown', (event) => {
             this.endDrag();
             this.dragged = false;
+            if (event.button === 0 && [...this.extensions.pickers].some(pick => pick({row,column}))) {
+              this.dragged = true;
+              event.preventDefault();
+              return;
+            }
             if (event.pointerType === 'touch' && this.widget.rendering.canEdit() &&
                 !(event.target as Element).closest('input, textarea, button, summary, a, .note-embed-content')) {
               this.hold(event, position);
@@ -280,6 +304,7 @@ class LiveTable {
           });
           element.addEventListener('paste', (event) => {
             if (event.target !== element) return;
+            if (this.hidden.size) { event.preventDefault(); return; }
             const range = this.range ?? this.bounds(position, position);
             this.widget.rendering.pasteCells(this.view, event, this.widget.table, range.top, range.left, range);
           });
@@ -366,6 +391,41 @@ class LiveTable {
       const link = contextLink(event.target);
       if (link?.tag) dragTag(event, link.target);
     });
+    const editable = () => this.root.isConnected && !this.widget.readOnly && !view.state.readOnly && this.widget.rendering.canEdit();
+    this.extensions = new TableExtensions(table, widget.layoutKey, {
+      formulas: () => ({lines:this.widget.table.formulas.map(f => f.source), functions:formulaNames()}),
+      calculate: (_,lines,notes) => {
+        if (!editable()) return false;
+        const change = formulaChange(view.state,this.widget.table,lines,notes);
+        if (change) this.commit(change);
+        return true;
+      },
+      read: () => ({
+        revision: this.extensions.revision, rows: tableValues(this.widget.table), editable: editable(),
+        totals: this.cells[0].map((_, col) => {
+          const values = this.widget.table.rows.flatMap(({ cells }, row) =>
+            row && !this.hidden.has(row) ? [cells[col]?.value ?? ''] : []);
+          const sum = summarizeTableValues(values, 'sum');
+          return sum === undefined ? null : Number(sum);
+        }),
+        selection: Array.from(this.selectedIds(), id => ({ row: Math.floor(id / this.cells[0].length), column: id % this.cells[0].length })),
+      }),
+      parseGrid: text => clipboardTableGrid({text, html: '', files: []}, true)?.map(row => row.map(value => value ?? '')),
+      replaceGrid: (_, rows) => {
+        if (!editable() || this.hidden.size) return false;
+        const change = replaceTableGrid(view.state, this.widget.table, rows);
+        if (!change) return false;
+        this.commit(change);
+        return true;
+      },
+      edit: (_, edits) => {
+        if (!editable() || edits.some(edit => this.hidden.has(edit.row))) return false;
+        const change = editTableCells(view.state, this.widget.table, edits);
+        if (!change) return false;
+        this.commit(change);
+        return true;
+      },
+    }, rows => this.filterRows(rows));
     this.update(widget);
   }
 
@@ -373,6 +433,7 @@ class LiveTable {
     const previous = this.widget;
     const renderingChanged = previous.rendering !== widget.rendering;
     this.widget = widget;
+    if (previous.source !== widget.source) this.extensions.changed(true);
     this.root.dataset.tableFrom = String(widget.table.rows[0].from);
     this.root.classList.toggle('cm-live-table-quote', widget.table.headerPrefix.includes('>'));
     this.cells.forEach((cells, row) => cells.forEach((cell, column) => {
@@ -395,6 +456,7 @@ class LiveTable {
   }
 
   destroy() {
+    this.extensions.destroy();
     this.press?.abort();
     this.viewportEvents?.abort();
     this.clearSelection();
@@ -500,7 +562,8 @@ class LiveTable {
       const width = this.cells[0].length;
       const index = active.row * width + active.column;
       for (const step of [-1, 1]) {
-        const next = index + step;
+        let next = index + step;
+        while (this.hidden.has(Math.floor(next / width))) next += step;
         add(step < 0 ? t('Previous') : t('Next'), () => this.edit(Math.floor(next / width), next % width))
           .disabled = next < 0 || next >= this.cells.length * width;
       }
@@ -579,6 +642,7 @@ class LiveTable {
     const range = this.range;
     this.range = this.anchor = this.end = undefined;
     if (!range) return;
+    this.extensions.changed();
     this.status.textContent = '';
     this.grips.forEach(grip => grip.remove());
     this.refreshBar();
@@ -660,6 +724,7 @@ class LiveTable {
   }
 
   private applyAxis(axis: Axis, action: AxisEdit, amount = 1, indices = this.axisIndices(axis)) {
+    if (this.hidden.size) return;
     if (!this.widget.rendering.canEdit()) return;
     const result = editTableAxis(this.view.state, this.widget.table, axis, action, indices, amount);
     if (!result) return;
@@ -724,6 +789,22 @@ class LiveTable {
   }
 
   private selectCells(anchor: CellPosition, end: CellPosition, range = this.bounds(anchor, end)) {
+    if (this.hidden.size) {
+      const selected = new Set<number>();
+      for (let row = range.top; row <= range.bottom; row++) {
+        if (this.hidden.has(row)) continue;
+        for (let col = range.left; col <= range.right; col++) {
+          const id = row * this.cells[0].length + col;
+          if (!range.selected || range.selected.has(id)) selected.add(id);
+        }
+      }
+      if (!selected.size) return;
+      range = { ...range, selected };
+      while (this.hidden.has(range.bottom)) range.bottom--;
+      while (this.hidden.has(range.top)) range.top++;
+      if (this.hidden.has(end.row)) end = { ...end, row: range.bottom };
+    }
+    this.extensions.changed();
     this.axis = undefined;
     this.cells[end.row][end.column].element.focus({ preventScroll: Boolean(this.drag || this.movingGrip) });
     this.syncPosition(end.row, end.column);
@@ -783,6 +864,7 @@ class LiveTable {
     const { rows, alignments } = this.widget.table;
     const entries = [];
     for (let row = range.top; row <= range.bottom; row++) {
+      if (this.hidden.has(row)) continue;
       const line = rows[row];
       for (let col = range.left; col <= range.right; col++) {
         if (range.selected && !range.selected.has(row * alignments.length + col)) continue;
@@ -837,6 +919,11 @@ class LiveTable {
   }
 
   private fill(range: TableCellRange, value: string, direction?: 'down' | 'right', join = false) {
+    if (this.hidden.size && !range.selected) return;
+    if (range.selected && this.hidden.size) {
+      const width = this.cells[0].length;
+      range = { ...range, selected: new Set([...range.selected].filter(id => !this.hidden.has(Math.floor(id / width)))) };
+    }
     const { top, bottom, left, right, selected } = range;
     const grid: string[][] = [];
     if (!direction) grid.push([value]);
@@ -847,10 +934,12 @@ class LiveTable {
         grid.push(line);
         for (let column = left; column <= right; column++) {
           const down = direction === 'down';
-          const previous = row * width + column - (down ? width : 1);
+          let prior = row - 1;
+          while (this.hidden.has(prior)) prior--;
+          const previous = down ? prior * width + column : row * width + column - 1;
           // Restart at each gap so separate rectangles have independent sources.
           const start = (down ? row === top : column === left) || (selected && !selected.has(previous));
-          line.push(start ? this.value(row, column) : down ? grid[row - top - 1][column - left] : line[column - left - 1]);
+          line.push(start ? this.value(row, column) : down ? grid[prior - top][column - left] : line[column - left - 1]);
         }
       }
     }
@@ -909,7 +998,8 @@ class LiveTable {
           end.column += dc;
         }
       }
-      this.selectCells(event.shiftKey ? this.anchor ?? position : end, end);
+      if (next.row !== row) while (this.hidden.has(end.row)) end.row += Math.sign(next.row - row);
+      if (this.cells[end.row]) this.selectCells(event.shiftKey ? this.anchor ?? position : end, end);
     }
     event.preventDefault();
     event.stopPropagation();
@@ -918,19 +1008,24 @@ class LiveTable {
   private clipboardGrid({ top, bottom, left, right, selected }: TableCellRange) {
     return this.cells.slice(top, bottom + 1).map((cells, row) =>
       cells.slice(left, right + 1).map((_, column) =>
-        selected && !selected.has((top + row) * cells.length + left + column) ? null : this.value(top + row, left + column)));
+        selected && !selected.has((top + row) * cells.length + left + column) ? null : this.value(top + row, left + column)))
+      .filter((_, row) => !this.hidden.has(top + row));
   }
 
   private copyCells(event: ClipboardEvent, position: CellPosition, cut = false) {
     if (!event.clipboardData || event.defaultPrevented) return;
     const selection = this.root.ownerDocument.getSelection();
     if (!this.range && selection && !selection.isCollapsed && this.root.contains(selection.anchorNode)) return;
+    if (this.hidden.has(position.row)) return;
     const range = this.range ?? this.bounds(position, position);
     const grid = this.clipboardGrid(range);
     writeTableCells(event.clipboardData, grid);
     event.preventDefault();
     if (cut && grid.some((row) => row.some(Boolean))) {
-      const change = clearTableCells(this.view.state, this.widget.table, range);
+      const change = this.hidden.size && !range.selected
+        ? editTableCells(this.view.state, this.widget.table, [{ ...position, value: '' }])
+        : clearTableCells(this.view.state, this.widget.table, range);
+      if (!change) return;
       this.commit(change, 'delete.cut');
     }
   }
@@ -953,9 +1048,10 @@ class LiveTable {
     const next = position.row * width + position.column + (reverse ? -1 : 1) * (move === 'down' ? width : 1);
     if (next < 0) return this.leave();
     const end = { row: Math.floor(next / width), column: next % width };
+    while (this.hidden.has(end.row)) end.row += reverse ? -1 : 1;
     let target: LiveTable = this;
     if (end.row >= this.cells.length) {
-      if (!settings.append) return this.leave();
+      if (!settings.append || this.hidden.size) return this.leave();
       const change = resizeTable(this.view.state, this.widget.table, 'add-row', 1);
       if (!change) return;
       const from = this.root.dataset.tableFrom;
@@ -976,8 +1072,9 @@ class LiveTable {
 
   edit(row: number, column: number, offset?: number) {
     const cell = this.cells[row]?.[column];
-    if (!cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
+    if (!cell || this.hidden.has(row) || this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
     if (this.active?.row === row && this.active.column === column) return true;
+    for (const editor of this.extensions.editors) if (editor({ row, column })) return true;
     const bulk = this.range;
     this.active?.input.blur();
     this.clearSelection();
@@ -989,6 +1086,7 @@ class LiveTable {
     input.setAttribute('aria-label', this.cellLabel(row, column));
     input.value = this.value(row, column).replace(/<br\s*\/?>/gi, '\n');
     this.active = { row, column, input };
+    this.extensions.changed();
     let firstChange = true;
     let lastEdit: typeof this.view.state.doc | undefined;
     const source = () => input.value.replace(/\n/g, '<br>');
@@ -1011,9 +1109,17 @@ class LiveTable {
       if (!(event as InputEvent).isComposing) save();
     });
     input.addEventListener('compositionend', save);
-    input.addEventListener('paste', (event) => this.widget.rendering.pasteCells(this.view, event, this.widget.table, row, column));
+    input.addEventListener('paste', (event) => {
+      if (this.hidden.size) { event.stopPropagation(); return; }
+      this.widget.rendering.pasteCells(this.view, event, this.widget.table, row, column);
+    });
     input.addEventListener('blur', () => {
       this.active = undefined;
+      this.extensions.changed();
+      if (this.hidden.has(row)) {
+        cell.element.parentElement!.hidden = true;
+        this.clearSelection();
+      }
       this.refreshBar();
       input.remove();
       this.render(cell, this.value(row, column), true);
@@ -1079,10 +1185,19 @@ class LiveTable {
     const axis = whole ? undefined : this.axis;
     const { view } = this;
     const { doc } = view.state;
-    const valid = () => cell.isConnected && view.state.doc === doc && this.widget.rendering.canEdit();
+    const hidden = this.hidden;
+    const valid = () => cell.isConnected && view.state.doc === doc && hidden === this.hidden && !hidden.has(row) && this.widget.rendering.canEdit();
+    const filtered = (command: TableCommand) => {
+      const change = editVisibleRows(view.state, this.widget.table, hidden, command, rows, column);
+      if (!change) return;
+      this.clearSelection();
+      this.commit(change);
+      if (command.startsWith('add-row')) focusLiveTableCell(view);
+    };
     const action = (label: string, command: TableCommand, disabled = false) => ({
-      label, disabled, run: () => {
+      label, disabled: disabled || (!!hidden.size && !['add-row-above', 'add-row-below', 'delete-row', 'sort-ascending', 'sort-descending'].includes(command)), run: () => {
         if (!valid()) return;
+        if (hidden.size) return filtered(command);
         const change = runTableCommand(view.state, command, { ...this.widget.table, row, column }, columns);
         if (typeof change === 'string') return navigator.clipboard.writeText(change);
         if (!change) return;
@@ -1097,12 +1212,15 @@ class LiveTable {
     });
     const clear = () => {
       if (!valid()) return;
-      const change = clearTableCells(view.state, this.widget.table, range);
+      const change = hidden.size && !selected
+        ? editTableCells(view.state, this.widget.table, [{ ...position, value: '' }])
+        : clearTableCells(view.state, this.widget.table, range);
+      if (!change) return;
       this.commit(change, 'delete.forward');
     };
     const copy = (label: string, format?: CellFormat, cut = false) => ({
       label, run: async () => {
-        if (view.state.doc !== doc) return;
+        if (!valid()) return;
         const grid = this.clipboardGrid(range);
         const text = !format && top === bottom && left === right ? grid[0][0] ?? '' : formatTableCells(grid, format ?? 'TSV');
         if (!navigator.clipboard.write || typeof ClipboardItem === 'undefined') await navigator.clipboard.writeText(text);
@@ -1114,14 +1232,20 @@ class LiveTable {
       },
     });
     const paste = (label: string, mode?: 'values' | 'unformatted') => ({
-      label, run: async () => {
+      label, disabled: !!this.hidden.size, run: async () => {
         const contents = await readClipboard('table');
-        if (!valid()) return;
+        if (!valid() || this.hidden.size) return;
         this.widget.rendering.pasteCells(view, contents, this.widget.table, range.top, range.left, range, mode);
       },
     });
     const bulk = (label: string, axis: Axis, operation: AxisEdit, disabled = false) => ({
-      label, disabled, run: () => {
+      label, disabled: disabled || (!!hidden.size && (axis !== 'row' || !['before', 'after', 'delete'].includes(operation))), run: () => {
+        if (hidden.size) {
+          if (valid() && axis === 'row' && operation === 'delete') filtered('delete-row');
+          if (valid() && axis === 'row' && operation === 'before') filtered('add-row-above');
+          if (valid() && axis === 'row' && operation === 'after') filtered('add-row-below');
+          return;
+        }
         const indices = axis === 'row' ? rows : columns;
         if (valid()) this.applyAxis(axis, operation, 1, operation === 'after' ? indices.slice(-1) : indices);
       },
@@ -1183,15 +1307,18 @@ class LiveTable {
         copy(t('Markdown'), 'Markdown'), copy(t('CSV'), 'CSV'), copy(t('TSV'), 'TSV'), copy(t('HTML'), 'HTML'),
       ] },
       { label: t('Table options'), actions: [
-        { label: t('Find and replace in table'), run: () => valid() && this.showFind() },
+        { label: t('Find and replace in table'), disabled: !!this.hidden.size, run: () => valid() && this.showFind() },
         action(t('Format table'), 'format'), action(t('Transpose table'), 'transpose'),
         action(t('Copy entire table'), 'copy'), action(t('Convert table to list'), 'outline', !!this.widget.table.formulas.length),
         action(t('Split table at row'), 'split', row <= 1 || !!this.widget.table.formulas.length),
         action(t('Delete entire table'), 'delete'),
         bulk(t('Remove empty rows'), 'row', 'clean'), bulk(t('Remove empty columns'), 'column', 'clean'),
-        { label: t('Table options…'), run: () => { if (valid()) this.showOptions(); } },
+        { label: t('Table options…'), disabled: !!this.hidden.size, run: () => { if (valid() && !this.hidden.size) this.showOptions(); } },
       ] },
     ]];
+    if (this.extensions.actions.size) groups.push(Array.from(this.extensions.actions, action => ({
+      label: action.label, run: () => { if (valid()) action.run({ row, column }); },
+    })));
     const input = this.active?.input;
     if (!input || !editing) return { cell, groups, rowItems, columnItems };
     // Opening the menu blurs and removes the temporary cell editor.
@@ -1241,6 +1368,7 @@ class LiveTable {
   }
 
   showFind() {
+    if (this.hidden.size) return false;
     if (this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
     this.toggle.focus();
     this.closeOptions();
@@ -1351,7 +1479,7 @@ class LiveTable {
     }
     add('row', 'clean', t('Remove empty rows'));
     add('column', 'clean', t('Remove empty columns'));
-    for (const [action, label] of actions) {
+    for (const [action, label] of actions()) {
       const button = this.panel.appendChild(this.button(label, 'secondary'));
       const count = action === 'remove-row' ? this.cells.length - 1 : this.cells[0].length - 1;
       button.disabled = action.startsWith('remove') && count === 0;
@@ -1376,11 +1504,11 @@ class LiveTable {
     const form = doc.createElement('form');
     form.className = 'cm-live-table-removal';
     const label = form.appendChild(doc.createElement('label'));
-    label.textContent = rows ? 'Rows to remove from the bottom' : 'Columns to remove from the right';
+    label.textContent = rows ? t('Rows to remove from the bottom') : t('Columns to remove from the right');
     const stepper = form.appendChild(doc.createElement('div'));
     stepper.className = 'cm-live-table-stepper';
     const decrease = stepper.appendChild(this.button('−', 'secondary'));
-    decrease.setAttribute('aria-label', 'Decrease count');
+    decrease.setAttribute('aria-label', t('Decrease count'));
     const input = stepper.appendChild(doc.createElement('input'));
     input.id = `table-removal-count-${++removalCountId}`;
     label.htmlFor = input.id;
@@ -1390,7 +1518,7 @@ class LiveTable {
     input.value = '1';
     input.required = true;
     const increase = stepper.appendChild(this.button('+', 'secondary'));
-    increase.setAttribute('aria-label', 'Increase count');
+    increase.setAttribute('aria-label', t('Increase count'));
     const updateSteps = () => {
       decrease.disabled = input.valueAsNumber === 1;
       increase.disabled = input.valueAsNumber === max;
@@ -1405,9 +1533,9 @@ class LiveTable {
     increase.addEventListener('click', () => step(1));
     input.addEventListener('input', updateSteps);
     updateSteps();
-    const remove = form.appendChild(this.button('Remove', 'primary'));
+    const remove = form.appendChild(this.button(t('Remove'), 'primary'));
     remove.type = 'submit';
-    const back = form.appendChild(this.button('Back', 'secondary'));
+    const back = form.appendChild(this.button(t('Back'), 'secondary'));
     back.addEventListener('click', () => this.showOptions());
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -1421,6 +1549,7 @@ class LiveTable {
   }
 
   private resize(action: TableResize, count: number) {
+    if (this.hidden.size) return;
     if (!this.widget.rendering.canEdit()) return;
     const change = resizeTable(this.view.state, this.widget.table, action, count);
     if (!change) return;

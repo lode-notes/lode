@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte';
+
 export type SaveBlockEmbed = (path: string, id: string, expected: string, markdown: string) => Promise<void>;
 
 export function addBlockEmbedEditor(title: HTMLAnchorElement, content: HTMLElement, source: string,
@@ -16,7 +18,7 @@ export function addBlockEmbedEditor(title: HTMLAnchorElement, content: HTMLEleme
     const form = document.createElement('form');
     form.className = 'note-embed-editor';
     const input = document.createElement('textarea');
-    input.setAttribute('aria-label', 'Embedded block Markdown');
+    input.setAttribute('aria-label', t('Embedded block Markdown'));
     input.rows = 6;
     input.value = source;
     const submit = button('Save block', 'primary');

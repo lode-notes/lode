@@ -79,7 +79,7 @@
       const [{ default: decode }] = await Promise.all([import('qr/decode.js'), video.play()]);
       if (signal.aborted) return;
       const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      if (!context) throw new Error('Could not read camera frames.');
+      if (!context) throw new Error(t('Could not read camera frames.'));
       frames = setInterval(() => {
         if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
         let code: string;
@@ -113,7 +113,7 @@
       try {
         if (!mounted || disabled) return;
         const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-        if (!context) throw new Error('Could not read the image.');
+        if (!context) throw new Error(t('Could not read the image.'));
         const code = readPixels(context, image, image.width, image.height, 2048, decode);
         onscan(code);
       } finally {

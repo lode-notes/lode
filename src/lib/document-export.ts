@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { parseDocument } from 'yaml';
@@ -62,7 +63,7 @@ export function exportFileName(title: string) {
 }
 
 export function pickPdfFolder() {
-  return open({ title: 'Choose a folder for exported PDFs', directory: true });
+  return open({ title: t('Choose a folder for exported PDFs'), directory: true });
 }
 
 async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean, addTitle = true, collection?: ExportCollection) {
@@ -257,7 +258,7 @@ ${title.outerHTML}<style>${stylesheet}\n${mathStylesheet}</style></head><body cl
 
 export async function saveStandaloneHtml(source: ExportSource, layout: ExportLayout, desktop: boolean) {
   const name = `${exportFileName(source.title)}.html`;
-  const destination = desktop && !mobileApp ? await save({ title: 'Export HTML', defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] }) : null;
+  const destination = desktop && !mobileApp ? await save({ title: t('Export HTML'), defaultPath: name, filters: [{ name: t('HTML'), extensions: ['html'] }] }) : null;
   if (desktop && !mobileApp && !destination) return false;
   const html = await standaloneHtml(source, layout);
   if (mobileApp) return saveMobileExport({ type: 'text', name, text: html });

@@ -148,7 +148,7 @@
             <button class="query-result" title={path} onclick={() => context.open(path, match)}>
               <strong>{fileName(path)}</strong>
               {#if tab && path !== fileName(path)}<small>{path}</small>{/if}
-              {#if match}<small>{#if match.location}<strong>{searchMatchLabel(match)}</strong> {/if}{match.before}<mark>{match.text}</mark>{match.after}</small>{/if}
+              {#if match}<small>{#if match.location}<strong>{searchMatchLabel(match, t)}</strong> {/if}{match.before}<mark>{match.text}</mark>{match.after}</small>{/if}
             </button>
           </li>
         {/each}

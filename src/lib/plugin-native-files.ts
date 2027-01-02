@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { join } from '@tauri-apps/api/path';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readDir, readFile, watchImmediate } from '@tauri-apps/plugin-fs';
@@ -41,7 +42,7 @@ export async function watchPluginFiles(root: string, listener: (event: PluginNat
 
 export async function pickPluginMount(active: () => boolean, dispose: (cleanup: PluginCleanup) => PluginCleanup): Promise<PluginExternalMount | null> {
   if (!active()) throw new Error('File access is no longer active.');
-  const root = await open({ directory: true, recursive: true, title: 'Choose an external folder for this plugin' });
+  const root = await open({ directory: true, recursive: true, title: t('Choose an external folder for this plugin') });
   if (typeof root !== 'string' || !active()) return null;
   const mount = new DesktopVault(root);
   const watchers = new Set<PluginCleanup>();

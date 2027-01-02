@@ -273,9 +273,9 @@
   $effect(() => {
     const path = symbolPath;
     symbols = [];
-    symbolStatus = scope === 'symbols' && !path ? 'Open a note to search its symbols.' : '';
+    symbolStatus = scope === 'symbols' && !path ? t('Open a note to search its symbols.') : '';
     if (!path) return;
-    symbolStatus = 'Reading note symbols…';
+    symbolStatus = t('Reading note symbols…');
     const request = new AbortController();
     void symbolsFor(path, request.signal).then((entries) => {
       if (request.signal.aborted) return;

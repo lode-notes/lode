@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { invoke } from '@tauri-apps/api/core';
 import type { PluginCleanup, PluginPermission } from '@lode/plugin-sdk';
 import { confirm } from './confirm-dialog';
@@ -79,7 +80,7 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
     .every((grant) => grants.includes(grant));
   const check = (operation?: AbortSignal) => {
     operation?.throwIfAborted();
-    if (!active()) throw new Error('The Project Git session has ended.');
+    if (!active()) throw new Error(t('The Project Git session has ended.'));
   };
 
   let scheduler: ReturnType<typeof projectGitSchedule> | undefined;
@@ -108,9 +109,9 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
     },
     async request(action: GitRequest, send: NativeGit, operation: AbortSignal) {
       check(operation);
-      if (action.kind === 'scheduledSync' || action.kind === 'scheduleTarget') throw new Error('Use the Project Git schedule controls.');
+      if (action.kind === 'scheduledSync' || action.kind === 'scheduleTarget') throw new Error(t('Use the Project Git schedule controls.'));
       if (!['init', 'stage', 'unstage', 'commit', 'resolveConflict', 'commitMerge', 'sync', 'connectUpstream', 'publishPreview', 'publish', 'firstPublishPreview', 'firstPublish', 'mergeReviewed'].includes(action.kind)) return send(action);
-      if (!writable) throw new Error('Allow project changes before using Git write operations.');
+      if (!writable) throw new Error(t('Allow project changes before using Git write operations.'));
       const sync = action.kind === 'sync';
       const resolve = action.kind === 'resolveConflict';
       const changesFiles = sync || resolve || action.kind === 'mergeReviewed';
@@ -118,8 +119,8 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
         const target = await send({ kind: 'syncTarget' }) as { upstream: string; url: string };
         check(operation);
         if (!await confirm(
-          `Sync with ${target.upstream} at ${target.url}? Git will fetch the branch and either pull upstream changes or push your local commits.`,
-          { title: 'Sync Git branch', kind: 'info', okLabel: 'Sync' },
+          t('Sync with {upstream} at {url}? Git will fetch the branch and either pull upstream changes or push your local commits.', target),
+          { title: t('Sync Git branch'), kind: 'info', okLabel: t('Sync') },
         )) return null;
         check(operation);
         action = { kind: 'sync', target };
@@ -130,7 +131,7 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
           if (resolve) {
             const conflict = await send({ kind: 'conflict', path: action.path }) as { path: string; key: string; working: string | null };
             check(operation);
-            if (conflict.key !== action.key) throw new Error('This conflict changed on disk or in Git. Reopen it to review the current versions.');
+            if (conflict.key !== action.key) throw new Error(t('This conflict changed on disk or in Git. Reopen it to review the current versions.'));
             const resolution = action.resolution as { kind: string; markdown?: string } | undefined;
             if (conflict.working !== null && (resolution?.kind === 'delete' ||
               (resolution?.kind === 'text' && resolution.markdown !== conflict.working))) {

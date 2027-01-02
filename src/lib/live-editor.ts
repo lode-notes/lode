@@ -109,7 +109,7 @@ class HeadingFold extends WidgetType {
     return button;
   }
   updateDOM(button: HTMLButtonElement, view: EditorView) {
-    const label = this.list ? (this.folded ? t('Expand') : t('Collapse')) : this.folded ? 'Expand section' : 'Collapse section';
+    const label = this.list ? (this.folded ? t('Expand') : t('Collapse')) : this.folded ? t('Expand section') : t('Collapse section');
     button.className = `fold-marker ${this.list ? 'cm-list-fold' : 'cm-heading-fold'}${this.folded ? ' is-folded' : ''}`;
     button.title = label;
     button.setAttribute('aria-label', label);
@@ -153,7 +153,7 @@ class TaskCheckbox extends WidgetType {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.className = 'cm-live-task';
-    input.setAttribute('aria-label', 'Task complete');
+    input.setAttribute('aria-label', t('Task complete'));
     input.dataset.taskOffset = String(this.offset);
     input.checked = input.defaultChecked = this.checked;
     input.disabled = view.state.readOnly;
@@ -421,7 +421,7 @@ class FootnoteJump extends WidgetType {
 
 function linkMark(target: string, wiki = false, style?: TextAttributes) {
   const attributes = {
-    'data-target': target, 'data-kind': wiki ? 'wiki' : 'link', title: 'Ctrl/⌘ + click to open link',
+    'data-target': target, 'data-kind': wiki ? 'wiki' : 'link', title: t('Ctrl/⌘ + click to open link'),
   };
   return style ? textAttributeMark(style, attributes) : Decoration.mark({ class: 'cm-live-link', attributes });
 }
@@ -554,7 +554,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       return false;
     } else if (name === 'NoteTag') {
       add(Decoration.mark({ class: 'note-tag', attributes: {
-        'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: 'Ctrl/⌘ + click to browse. Alt + click to open a tag page.',
+        'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: t('Ctrl/⌘ + click to browse. Alt + click to open a tag page.'),
       } }), from, to);
     } else if (name === 'DateMention') {
       if (!focused || !selectionTouches(state, from, to)) {
@@ -762,7 +762,7 @@ class RenderedBlock extends WidgetType {
     if (!view.state.readOnly) {
       if (this.editEquation) equationButton(view, container, this.markdown, true, this.editEquation);
       container.tabIndex = 0;
-      container.setAttribute('aria-label', 'Formatted block. Press Enter to edit Markdown.');
+      container.setAttribute('aria-label', t('Formatted block. Press Enter to edit Markdown.'));
       const edit = (target?: EventTarget | null) => {
         const cell = renderedTablePosition(view, target ?? null);
         view.dispatch({ selection: { anchor: cell ?? view.posAtDOM(container) } });
@@ -872,7 +872,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (name === 'Table' && from >= headerEnd) {
         const table = readTable(state, node);
         if (table) {
-          const widget = new LiveTableWidget(table, state.sliceDoc(table.from, to), state.readOnly, tableRendering(rendering), tableKey(tables.length));
+          const widget = new LiveTableWidget(table, state.sliceDoc(table.from, table.end), state.readOnly, tableRendering(rendering), tableKey(tables.length));
           const range = Decoration.replace({ block: true, widget }).range(table.from, to);
           decorations.push(range);
           tables.push(range);

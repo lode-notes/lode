@@ -139,11 +139,11 @@
       {@const target = 'external' in entry ? entry : undefined}
       {@const title = target ? target.link.target : noteTitle(entry.path)}
       <div class="link-result" data-context-target={contextRow === JSON.stringify([entry.path, entry.from]) ? '' : undefined}>
-        <button class="backlink link-occurrence" {disabled} title={`Jump to occurrence in ${entry.path}`} onclick={() => onjump(entry)}
+        <button class="backlink link-occurrence" {disabled} title={t('Jump to occurrence in {path}', { path: entry.path })} onclick={() => onjump(entry)}
           oncontextmenu={(event) => openContextMenu(event, entry)}>
           <span>
             <strong>{title}</strong>
-            {#if !target}<small>{parentPath(entry.path) || 'Project root'}</small>
+            {#if !target}<small>{parentPath(entry.path) || t('Project root')}</small>
             {:else if target.external}<small>{t("External link")}</small>
             {:else if target.project}<small>{t("Project ·")} {target.project}</small>
             {:else if target.destination}<small>{target.destination}</small>{/if}
@@ -151,10 +151,10 @@
           </span>
         </button>
         {#if group === 'mentions'}
-          <button class="icon-button small" disabled={disabled || converting || searching} aria-label={`Link mention in ${entry.path}`}
+          <button class="icon-button small" disabled={disabled || converting || searching} aria-label={t('Link mention in {path}', { path: entry.path })}
             title={t('Link mention')} onclick={() => convert(entry)}><Link size={15} /></button>
         {:else if target && (target.destination || target.external || target.project)}
-          <button class="icon-button small" {disabled} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
+          <button class="icon-button small" {disabled} aria-label={t('Open {title}', { title: target.destination ? fileName(target.destination) : title })}
             title={t('Open link target')} onclick={() => onnavigate({ ...target.link, from: entry.path })}
             oncontextmenu={(event) => openContextMenu(event, entry)}><ArrowRight size={15} /></button>
         {/if}
@@ -185,7 +185,7 @@
   {#if mentionResult.skipped}<p class="panel-empty">{t("Some project items could not be searched.")}</p>{/if}
 {/if}
 {#if loading}
-  <p class="panel-empty" role="status">{model.indexing ? 'Indexing project…' : 'Loading links…'}</p>
+  <p class="panel-empty" role="status">{model.indexing ? t('Indexing project…') : t('Loading links…')}</p>
 {:else if error}
   <p class="panel-empty" role="alert">{error}</p>
 {:else if mode === 'backlinks'}

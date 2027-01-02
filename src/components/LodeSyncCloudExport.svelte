@@ -82,7 +82,7 @@
     onbusy(true);
     try {
       const saved = await request<string | null>('export_cloud_project');
-      if (saved) notice = mobile ? saved : 'Project ZIP saved.';
+      if (saved) notice = mobile ? saved : t('Project ZIP saved.');
     } catch (failure) {
       error = message(failure, 'Lode Sync could not download this project.');
     } finally {
@@ -101,7 +101,7 @@
     pausing = true;
     try {
       if (await request<boolean>('cancel_cloud_export')) {
-        notice = 'Download paused. Resume to continue from the saved files.';
+        notice = t('Download paused. Resume to continue from the saved files.');
       }
     } catch (failure) {
       error = message(failure, 'Lode Sync could not pause this download.');
@@ -116,7 +116,7 @@
   <div class="actions">
     {#if !reviewing}
       <button class="secondary" disabled={disabled || busy || progress?.running} onclick={() => { reviewing = true; notice = error = ''; }}>
-        {progress?.resumable && !progress.running ? 'Resume ZIP download' : downloadCloudCopy}
+        {progress?.resumable && !progress.running ? t('Resume ZIP download') : downloadCloudCopy}
       </button>
     {/if}
     {#if progress?.cancellable}
@@ -125,14 +125,14 @@
   </div>
   {#if reviewing}
     <section class="modal-form" aria-label={downloadCloudCopy}>
-      <p><strong>{name}</strong> · {progress?.resumable ? 'Resume the saved cloud snapshot.' : 'Download the latest files saved to Sync.'}</p>
+      <p><strong>{name}</strong> · {progress?.resumable ? t('Resume the saved cloud snapshot.') : t('Download the latest files saved to Sync.')}</p>
       <p>{t('The ZIP contains synced notes, folders, and attachments, including files not stored on this device. Queued local edits stay in the original project and aren’t included.')}</p>
-      <p class="muted">{t("Requires an internet connection.")} {mobile ? 'Choose where to save the ZIP when the download is ready.' : 'Choose the ZIP name and location in the save dialog.'}</p>
+      <p class="muted">{t("Requires an internet connection.")} {mobile ? t('Choose where to save the ZIP when the download is ready.') : t('Choose the ZIP name and location in the save dialog.')}</p>
       <SyncQueuedEdits load={queuedEdits}>
         {#snippet children(checking)}
           <div class="actions">
             <button class="primary" disabled={disabled || busy || checking || progress?.running} onclick={save}>
-              {mobile ? progress?.resumable ? 'Resume download' : 'Download ZIP' : 'Choose where to save the ZIP'}
+              {mobile ? progress?.resumable ? t('Resume download') : t('Download ZIP') : t('Choose where to save the ZIP')}
             </button>
             <SettingsBackButton label={t("Cancel download review")} onclick={() => { reviewing = false; }} />
           </div>
@@ -147,8 +147,8 @@
     <p class="muted">{progress.files} {t("of")} {progress.totalFiles} {t("files ·")} {size(progress.bytes)} {t("downloaded")}</p>
   {/if}
   {#if busy || progress?.running || notice}
-    <p role="status">{notice || (progress?.saving ? 'Saving the project ZIP…'
-      : progress?.resumable ? 'Downloading the project ZIP…' : 'Preparing the project ZIP…')}</p>
+    <p role="status">{notice || (progress?.saving ? t('Saving the project ZIP…')
+      : progress?.resumable ? t('Downloading the project ZIP…') : t('Preparing the project ZIP…'))}</p>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </div>

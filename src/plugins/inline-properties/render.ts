@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n.svelte';
 import type { PluginFrontmatter, PluginFrontmatterValue, PluginMarkdownRenderContext } from '@lode/plugin-sdk';
 import { frontmatter, readStructuredFrontmatter } from '../../lib/frontmatter';
 import { compatible, fieldValue, parseField, validPropertyNumber } from './fields';
@@ -100,7 +101,7 @@ function mountField(element: HTMLElement, field: Field, path: string, host: Inli
     }, options);
     control.addEventListener('change', () => {
       if (control.validity.badInput || (control.value && input.type === 'number' && !validPropertyNumber(control.valueAsNumber))) {
-        status.textContent = 'Enter a finite number within the supported range.';
+        status.textContent = t('Enter a finite number within the supported range.');
         return;
       }
       status.textContent = '';
@@ -123,9 +124,9 @@ function mountField(element: HTMLElement, field: Field, path: string, host: Inli
   function update({ source, disabled: unavailable }: Snapshot) {
     let detail = '';
     try {
-      if (source === undefined) throw new Error('The target note is unavailable.');
+      if (source === undefined) throw new Error(t('The target note is unavailable.'));
       current = fieldValue(properties(source), field.target.keys);
-      if (!compatible(field, current)) throw new Error(`The ${label} property has a different type.`);
+      if (!compatible(field, current)) throw new Error(t('The {label} property has a different type.', { label }));
     } catch (failure) { detail = errorText(failure); }
     disabled = unavailable || Boolean(detail);
     status.textContent = detail || error;
@@ -140,7 +141,7 @@ function mountField(element: HTMLElement, field: Field, path: string, host: Inli
     if (control instanceof HTMLSelectElement && input?.type === 'select' && placeholder) {
       const value = typeof current === 'string' ? current : '';
       const outsideOptions = value && !input.options.includes(value);
-      placeholder.textContent = outsideOptions ? value : 'Choose…';
+      placeholder.textContent = outsideOptions ? value : t('Choose…');
       control.value = outsideOptions ? '' : value;
     }
     if (progress && kind === 'progress') {
@@ -191,7 +192,7 @@ export function mountInlineProperties(root: HTMLElement, context: PluginMarkdown
     try {
       const field = parseField(kind, definition);
       const path = host.resolve(context.path, field.target);
-      if (!path) throw new Error('The target note could not be resolved.');
+      if (!path) throw new Error(t('The target note could not be resolved.'));
       if (context.surface === 'export') {
         const source = host.snapshot(path).source;
         const value = source === undefined ? null : fieldValue(properties(source), field.target.keys);

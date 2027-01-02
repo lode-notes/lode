@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { headingLinkFragments } from './markdown';
 import { fileName, folderWikiLink, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
 import type { LinkResolver, WikiPathStyle } from './paths';
@@ -78,7 +79,7 @@ function wikiCreationPath(from: string, target: string, resolver: LinkResolver, 
   }
   try {
     const folder = pieces.reduce((parent, part) => {
-      if (part.trim() !== part) throw new Error('Invalid folder name');
+      if (part.trim() !== part) throw new Error(t('Invalid folder name'));
       return newFolderPath(part, parent);
     }, base);
     return newNotePath(name, folder);
@@ -147,7 +148,7 @@ export async function wikiSuggestions(query: string, { from, notes, entries, res
       if (noteMatches && noteMatches.length < suggestionLimit) {
         target = resolver.wikiTarget(from, path, pathStyle);
         if (!target) continue;
-        folder = parentPath(path) || 'Project root';
+        folder = parentPath(path) || t('Project root');
         noteMatches.push({ title, detail: folder, target: target + (alias || (target.includes('/') ? `|${title}` : '')) });
       }
       const names = term ? aliases.get(path) : undefined;
@@ -159,7 +160,7 @@ export async function wikiSuggestions(query: string, { from, notes, entries, res
         if (!aliasMatches || aliasMatches.length >= suggestionLimit) continue;
         target ??= resolver.wikiTarget(from, path, pathStyle);
         if (!target) break;
-        folder ??= parentPath(path) || 'Project root';
+        folder ??= parentPath(path) || t('Project root');
         const name = names[j];
         const display = /[\]\r\n]/.test(name) ? '' : `|${name}`;
         aliasMatches.push({ title: name, detail: `${title} · ${folder}`, target: target + (alias || display) });
@@ -173,6 +174,6 @@ export async function wikiSuggestions(query: string, { from, notes, entries, res
   }
   const choices = matches.flat().slice(0, suggestionLimit);
   const create = canCreate && !matches[0].length && wikiCreationPath(from, raw, resolver, () => hasNoteNamed);
-  if (create) choices.push({ title: `Create ${noteTitle(create)}`, detail: create, target: raw + alias, create });
+  if (create) choices.push({ title: t('Create {title}', { title: noteTitle(create) }), detail: create, target: raw + alias, create });
   return choices;
 }

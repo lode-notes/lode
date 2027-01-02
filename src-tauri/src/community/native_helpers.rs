@@ -26,7 +26,7 @@ pub(super) fn official_session(
     let state = app.state::<Community>();
     let _guard = state.store.lock().map_err(error)?;
     let (identity, _) = mounts::session(app, &state, window.label(), token)?;
-    if identity.id != id || mounts::scoped_project(app, &identity.project)? != identity.project {
+    if (identity.id != id && !(id == MEETINGS && identity.id == PLANNER)) || mounts::scoped_project(app, &identity.project)? != identity.project {
         return Err("This session cannot use the official plugin helper.".into());
     }
     let folder = plugin_folder(&root(app)?, &identity.id)?;
@@ -47,7 +47,7 @@ pub(super) fn run(
         stage_native_helper(app, &identity.id, helper.executable, &identity.sha256)?;
     let input = stage.path().join("request.json");
     // Calendar requests contain credentials. Pass them through an anonymous handle.
-    let stdin = if identity.id == MEETINGS {
+    let stdin = if matches!(identity.id.as_str(), MEETINGS | PLANNER) {
         let mut data = tempfile::tempfile().map_err(error)?;
         serde_json::to_writer(&mut data, request).map_err(error)?;
         data.rewind().map_err(error)?;

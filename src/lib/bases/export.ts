@@ -1,3 +1,4 @@
+import { t } from '../i18n.svelte';
 import { isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
@@ -25,7 +26,7 @@ export async function downloadBaseCsv(viewName: string, text: string) {
   const content = '\uFEFF' + text;
   if (mobileApp) { await saveMobileExport({ type: 'text', name, text: content }); return; }
   if (isTauri()) {
-    const target = await save({ title: 'Export Base results', defaultPath: name, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    const target = await save({ title: t('Export Base results'), defaultPath: name, filters: [{ name: t('CSV'), extensions: ['csv'] }] });
     if (target) await writeTextFile(target, content);
     return;
   }

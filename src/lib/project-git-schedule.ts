@@ -90,7 +90,7 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
       if (value) localStorage.setItem(key, JSON.stringify(value));
       else localStorage.removeItem(key);
       read();
-    } catch { throw new Error('Could not save the Git sync schedule on this device.'); }
+    } catch { throw new Error(t('Could not save the Git sync schedule on this device.')); }
   }
 
   function observation(evidence: Evidence, target: Target): Observation {
@@ -163,7 +163,7 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
   function checkWritable(operation?: AbortSignal) {
     signal.throwIfAborted();
     check(operation);
-    if (!writable) throw new Error('Allow project changes before scheduling Git sync.');
+    if (!writable) throw new Error(t('Allow project changes before scheduling Git sync.'));
   }
 
   async function run() {
@@ -249,16 +249,19 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
     },
     async enable(direction: Direction, minutes: Interval, operation: AbortSignal) {
       checkWritable(operation);
-      if (!Object.hasOwn(directions, direction) || !intervals.includes(minutes)) throw new Error('Choose a Git sync direction and interval.');
+      if (!Object.hasOwn(directions, direction) || !intervals.includes(minutes)) throw new Error(t('Choose a Git sync direction and interval.'));
       const target = await send({ kind: 'scheduleTarget' }) as Target;
       checkWritable(operation);
-      if (!validTarget(target)) throw new Error('Could not read the Git sync destination.');
+      if (!validTarget(target)) throw new Error(t('Could not read the Git sync destination.'));
       if (!await confirm(
-        `Run ${directions[direction].toLowerCase()} Git sync every ${minutes} minutes while this project is open? ${target.branch} will use ${target.upstream} at ${target.url}.`,
-        { title: 'Schedule Git sync', kind: 'info', okLabel: 'Enable schedule' },
+        t('Run {direction} Git sync every {minutes} minutes while this project is open? {branch} will use {upstream} at {url}.', {
+          direction: direction === 'pullOnly' ? t('pull only') : direction === 'pushOnly' ? t('push only') : t('two-way'),
+          minutes, branch: target.branch, upstream: target.upstream, url: target.url,
+        }),
+        { title: t('Schedule Git sync'), kind: 'info', okLabel: t('Enable schedule') },
       )) return;
       checkWritable(operation);
-      if (running) throw new Error('Wait for the current Git sync to finish.');
+      if (running) throw new Error(t('Wait for the current Git sync to finish.'));
       const sameTarget = schedule && (Object.keys(target) as (keyof Target)[])
         .every((field) => schedule?.target[field] === target[field]);
       if (sameTarget && schedule?.last?.ahead && schedule.last.behind) {
@@ -276,7 +279,7 @@ export function projectGitSchedule(root: string, writable: boolean, signal: Abor
     },
     disable() {
       check();
-      if (running) throw new Error('Wait for the current Git sync to finish.');
+      if (running) throw new Error(t('Wait for the current Git sync to finish.'));
       backup = readBackup();
       persistBackup();
       save();

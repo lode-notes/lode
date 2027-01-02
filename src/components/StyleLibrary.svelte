@@ -103,11 +103,11 @@
     {@const active = selected === theme.id && theme.modes.includes(mode) && !manager.suspended && !manager.watch && !manager.safe}
     <div class="style-entry">
       <strong>{theme.name} <small class="muted">{theme.version} · {theme.author}</small></strong>
-      <p class="muted">{theme.description} · {theme.modes.join(' / ')}{item.current.origin ? item.current.origin.tier === 'sanitized' ? ' · Sanitized' : ' · Advanced' : ''}</p>
+      <p class="muted">{theme.description === 'Imported from a CSS file.' ? t('Imported from a CSS file.') : theme.description} · {theme.modes.map((mode) => mode === 'dark' ? t('Dark') : t('Light')).join(' / ')}{#if item.current.origin} · {item.current.origin.tier === 'sanitized' ? t('Sanitized') : t('Advanced')}{/if}</p>
       {#if theme.image}<img class="style-screenshot" src={theme.image} alt={`${theme.name} screenshot`} loading="lazy" />{/if}
       <div class="style-actions">
         <button class="secondary" disabled={manager.safe || manager.busy || active}
-          onclick={() => onselect(theme)}>{active ? 'Selected' : 'Use theme'}</button>
+          onclick={() => onselect(theme)}>{active ? t('Selected') : t('Use theme')}</button>
         {#if item.previous}
           <button class="secondary" disabled={manager.busy} onclick={() => manager.action(() => rollback(item))}>{t("Restore")} {item.previous.theme.version}</button>
         {/if}

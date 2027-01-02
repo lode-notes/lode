@@ -129,7 +129,7 @@
   function groupValue(value: BaseValue): PropertyValue | undefined {
     if (value === null) return;
     if (Array.isArray(value)) {
-      if (value.some((entry) => typeof entry !== 'string' || !entry || /[\r\n]/u.test(entry))) throw new Error('This group value needs a source edit.');
+      if (value.some((entry) => typeof entry !== 'string' || !entry || /[\r\n]/u.test(entry))) throw new Error(t('This group value needs a source edit.'));
       return { type: 'list', input: value.join('\n') };
     }
     return { type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'checkbox' : 'text', input: String(value) };
@@ -189,7 +189,7 @@
       if (csv) await downloadBaseCsv(view.name, text);
       else {
         await navigator.clipboard.writeText(text);
-        notice = 'Results copied';
+        notice = t('Results copied');
       }
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
@@ -210,7 +210,7 @@
       {baseText(value) || '—'}
     </button>
   {:else}
-    <span class="muted">{baseText(value) || (field && !field.value ? 'In source' : '—')}</span>
+    <span class="muted">{baseText(value) || (field && !field.value ? t('In source') : '—')}</span>
   {/if}
 {/snippet}
 
@@ -308,7 +308,7 @@
                   <label>
                     <input type="checkbox" checked={item.task.completed} disabled={saving || model.busy}
                       onchange={(event) => void toggleTask(item, event.currentTarget)} />
-                    <span>{item.task.text || 'Untitled task'}</span>
+                    <span>{item.task.text || t('Untitled task')}</span>
                   </label>
                   <button type="button" class="task-source" title={item.row.path} onclick={() => onopen(item.row.path)}>{item.row.name}</button>
                 </li>
@@ -352,7 +352,7 @@
                   <select class="card-move" aria-label={t('Move {note}', { note: item.row.name })} value={key} disabled={saving || model.busy}
                     onchange={(event) => { const target = result?.value?.groups.find(({ value }) => JSON.stringify(value) === event.currentTarget.value); event.currentTarget.value = key; if (target) void moveCard(item.row, target.value); }}>
                     {#each result.value.groups as target (JSON.stringify(target.value))}
-                      <option value={JSON.stringify(target.value)}>{target === group ? 'Move card…' : baseText(target.value) || 'No value'}</option>
+                      <option value={JSON.stringify(target.value)}>{target === group ? t('Move card…') : baseText(target.value) || t('No value')}</option>
                     {/each}
                   </select>
                 {/if}

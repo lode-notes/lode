@@ -75,7 +75,7 @@ Each command, paste transform, and panel receives a read-only `settings` snapsho
 
 ### Localize your plugin interface
 
-The starter includes a **Plugin language** setting because API v15 does not pass Lode’s selected interface language into plugin hooks. Wrap fixed labels, notices, errors, tooltips and accessibility text with the plugin-local `t(...)`. Use complete English literals:
+The starter includes a **Plugin language** setting because API v15 does not pass Lode's selected interface language into plugin hooks. Wrap all plugin-authored UI text with the plugin-local `t(...)`, including labels, menus, tooltips, placeholders, accessibility labels, notices, errors, and empty states. Use complete English literals and named placeholders for dynamic values, such as `t('Open {note}', { note })`:
 
 ```ts
 import { translator } from './i18n';
@@ -84,7 +84,7 @@ const t = translator(settings?.language);
 await notice(t('Reading list'));
 ```
 
-Keep one JSON file per language inside your plugin. For example, add this entry to [`src/locales/es.json`](src/locales/es.json):
+Add translations to `src/locales/<locale>.json` inside your plugin, one JSON file per language. Each plugin must ship its own dictionaries, even if several plugins share a repository. Lode's main app dictionaries are separate and don't supply plugin UI translations. For example, add this entry to [`src/locales/es.json`](src/locales/es.json):
 
 ```json
 { "Reading list": "Lista de lectura" }

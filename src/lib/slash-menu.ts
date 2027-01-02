@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { Prec, StateEffect, StateField } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
@@ -95,7 +96,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
     dom.className = wiki ? 'wiki-menu' : 'slash-menu';
     dom.id = id;
     dom.setAttribute('role', 'listbox');
-    dom.setAttribute('aria-label', wiki ? 'Link suggestions' : 'Slash commands');
+    dom.setAttribute('aria-label', wiki ? t('Link suggestions') : t('Slash commands'));
     dom.addEventListener('mousedown', (event) => {
       if ((event.target as Element).closest('button')) event.preventDefault();
     });
@@ -147,7 +148,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
       else {
         const empty = dom.ownerDocument.createElement('p');
         empty.setAttribute('role', 'status');
-        empty.textContent = status ?? (!wiki ? 'No matching commands' : match.query.split('|', 1)[0].includes('#') ? 'No matching headings' : 'No matching notes');
+        empty.textContent = status ?? (!wiki ? t('No matching commands') : match.query.split('|', 1)[0].includes('#') ? t('No matching headings') : t('No matching notes'));
         dom.replaceChildren(empty);
       }
       dom.scrollTop = 0;
@@ -173,7 +174,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
         repositionTooltips(view);
       }).catch((error) => {
         if (signal.aborted || view.state.field(session, false) !== match) return;
-        showChoices(match, [], 'Link suggestions unavailable');
+        showChoices(match, [], t('Link suggestions unavailable'));
         repositionTooltips(view);
         onerror(error);
       });

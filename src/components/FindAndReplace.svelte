@@ -199,7 +199,7 @@
     {:else}<p role="status">{t('No notes would change.')}</p>{/if}
   {:else if result}
     <p role="status">{total} {total === 1 ? 'match' : 'matches'} {t("in")} {result.matches.length} {result.matches.length === 1 ? 'note' : 'notes'}.</p>
-    {#if result.skipped}<p class="muted">{result.skipped} {t("unreadable")} {result.skipped === 1 ? 'folder skipped' : 'folders skipped'}.</p>{/if}
+    {#if result.skipped}<p class="muted">{result.skipped === 1 ? t('1 unreadable folder skipped.') : t('{count} unreadable folders skipped.', { count: result.skipped })}</p>{/if}
     {#if result.matches.length}
       <ul class="match-list" aria-label={t("Matching notes")}>
         {#each result.matches as { path, first, count } (path)}

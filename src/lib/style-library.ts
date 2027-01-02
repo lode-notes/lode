@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
 import { readFile, stat } from '@tauri-apps/plugin-fs';
@@ -35,11 +36,11 @@ export function makeSnippet(name: string, css: string, existing?: CssSnippet): C
 
 export function installStyle(library: StyleLibrary, release: StyleRelease): StyleLibrary {
   const existing = library.installed.find(({ current }) => current.theme.id === release.theme.id);
-  if (!existing && library.installed.length >= libraryLimit) throw new Error('Remove an installed theme before adding more.');
+  if (!existing && library.installed.length >= libraryLimit) throw new Error(t('Remove an installed theme before adding more.'));
   const origin = release.origin;
   if (existing && origin && ![existing.current, existing.previous].some((old) =>
     old?.origin?.repository === origin.repository && old?.origin?.source === origin.source)) {
-    throw new Error('That theme ID is already installed from another source. Remove it first if you want to switch sources.');
+    throw new Error(t('That theme ID is already installed from another source. Remove it first if you want to switch sources.'));
   }
   if (existing && JSON.stringify(existing.current) === JSON.stringify(release)) return library;
   const item = { current: release, previous: existing?.current };
@@ -52,7 +53,7 @@ function openLibrary() {
     const request = indexedDB.open('lode-style-library', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('profile');
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error('Another Lode window is keeping the theme library open.'));
+    request.onblocked = () => reject(new Error(t('Another Lode window is keeping the theme library open.')));
     request.onsuccess = () => {
       request.result.onversionchange = () => { request.result.close(); database = undefined; };
       resolve(request.result);
@@ -73,21 +74,21 @@ export async function writeStyleLibrary(library: StyleLibrary) {
   const releases = library.installed.flatMap(({ current, previous }) => previous ? [current, previous] : [current]);
   const size = releases.reduce((total, { theme }) => total + theme.css.length + (theme.image?.length ?? 0), 0) +
     library.snippets.reduce((total, item) => total + item.css.length, 0);
-  if (size > 32 * 1024 * 1024) throw new Error('The theme library is full. Remove a theme or snippet before adding more.');
+  if (size > 32 * 1024 * 1024) throw new Error(t('The theme library is full. Remove a theme or snippet before adding more.'));
   const db = await openLibrary();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction('profile', 'readwrite');
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('Could not save the theme library.'));
+    tx.onabort = () => reject(tx.error ?? new Error(t('Could not save the theme library.')));
     tx.objectStore('profile').put(library, 'library');
   });
 }
 
 export async function readStyleFile(path: string, limit = maxThemeBytes) {
   const info = await stat(path);
-  if (!info.isFile || info.size > limit) throw new Error(`Choose a file under ${Math.floor(limit / 1024)} KB.`);
+  if (!info.isFile || info.size > limit) throw new Error(t('Choose a file under {limit} KB.', { limit: Math.floor(limit / 1024) }));
   const bytes = await readFile(path);
-  if (bytes.length > limit) throw new Error('The selected file exceeds the size limit.');
+  if (bytes.length > limit) throw new Error(t('The selected file exceeds the size limit.'));
   return utf8.decode(bytes);
 }
 
@@ -109,7 +110,7 @@ export async function pickStyleFile(kind: 'theme' | 'snippet' | 'watch') {
     input.click();
   });
   if (file) {
-    if (file.size > limit) throw new Error(`Choose a file under ${Math.floor(limit / 1024)} KB.`);
+    if (file.size > limit) throw new Error(t('Choose a file under {limit} KB.', { limit: Math.floor(limit / 1024) }));
     return { name: file.name, text: utf8.decode(await file.arrayBuffer()) };
   }
 }
@@ -120,17 +121,19 @@ export const browseStyleCatalog = (repositoryName: string) => invoke<CatalogView
 export async function downloadStyle(repository: string, entry: CatalogEntry): Promise<StyleRelease | undefined> {
   if (entry.tier === 'advanced') {
     const allowed = await confirm(
-      `${entry.id} ${entry.version} from ${entry.repository} can restyle the entire Lode interface and may hide or rearrange controls. Allow full-interface styling for this release?`,
-      { title: 'Allow advanced theme?', kind: 'warning', okLabel: 'Allow and download', cancelLabel: 'Cancel' },
+      t('{id} {version} from {repository} can restyle the entire Lode interface and may hide or rearrange controls. Allow full-interface styling for this release?', {
+        id: entry.id, version: entry.version, repository: entry.repository,
+      }),
+      { title: t('Allow advanced theme?'), kind: 'warning', okLabel: t('Allow and download'), cancelLabel: t('Cancel') },
     );
     if (!allowed) return;
   } else if (entry.tier !== 'sanitized') {
-    throw new Error('This theme has an unsupported permission level.');
+    throw new Error(t('This theme has an unsupported permission level.'));
   }
   const bytes = await invoke<ArrayBuffer>('style_download', {
     repositoryName: repository, sourceRepository: entry.repository, id: entry.id, sha256: entry.sha256, tier: entry.tier,
   });
   const theme = decodeStylePackage(utf8.decode(bytes), entry.tier);
-  if (theme.id !== entry.id || theme.version !== entry.version) throw new Error('The theme ID or version differs from the catalog listing.');
+  if (theme.id !== entry.id || theme.version !== entry.version) throw new Error(t('The theme ID or version differs from the catalog listing.'));
   return { theme, origin: { repository, source: entry.repository, sha256: entry.sha256, tier: entry.tier } };
 }

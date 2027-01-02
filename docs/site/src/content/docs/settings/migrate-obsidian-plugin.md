@@ -14,6 +14,7 @@ Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templ
 | `Plugin.onload`, `onunload`, `registerEvent`, `registerInterval` | Use declared lifecycle hooks, `project-open`, and best-effort `project-close`. With `process:run`, keep module state and use declared timers through `process.schedule`. |
 | `addCommand`, `checkCallback`, `file-menu`, `editor-menu` | Use `commands.register` with an `available` callback and `menus.register` to build actions for the clicked target. Use manifest commands and menus for static contributions in the sandbox. |
 | Interactive editor edits | Trusted views can capture the current pane with `api.editor.capture` and apply a conflict-checked transaction later. Use `api.markdown.parse` for Lode’s Markdown syntax and `api.notes.watchTags` for the project tag index. |
+| Shared templates and activity summaries | Feature-detect `api.notes.registerLibrary` for project defaults and template commands and `api.notes.recentChanges` for the retained note journal. Both require trusted access and `vault:read`. |
 | Vault-backed task views | Trusted views can subscribe with `api.notes?.watchIndex`, open source ranges with `api.notes.openAt`, and extend user-initiated checkbox edits with `api.markdown.registerTaskEdit`. Its optional fourth callback argument identifies a keyboard or palette cycle. |
 | `addRibbonIcon`, `addStatusBarItem` | Use declared `toolbar` targets or trusted desktop `workspace.registerWidget` for dynamic controls. |
 | `ItemView`, `FileView` | Use `workspace.registerViewType` and `createView` for separate tab instances. Move setup and teardown into `create`, `mount`, and `onClose`. Use `onChange` for state and pane changes. Sandboxed attachment viewers can use `fileViews`. Trusted file viewers can provide passages to Project Search through `workspace.registerFileViewer` (feature-detect on mobile). To handle search hits while leaving regular file opens to another viewer, feature-detect `workspace.registerAttachmentSearch`. |
@@ -62,6 +63,8 @@ export default {
 ```
 
 In the starter’s `manifest.json`, replace the sample hooks with `commands: [{ "id": "select-line", "title": "Select current line" }]` and `menus: [{ "command": "select-line", "surface": "editor" }]`. Remove the sample `pasteTransform` and use permissions `["editor:read", "editor:write"]`. Update the sample tests for your command, run `npm run check` and `npm test`, then install the package from `dist/`. Run the command in a Markdown editor and verify that it selects the line without changing the note. Try a line with emoji and try the command with editor write access denied.
+
+For interactive Markdown tables, feature-detect `api.tables` in trusted plugins. Use `registerLiveTable` for Live Preview and `api.markdown.registerRenderHook('reading', ...)` for Reading view. Feature-detect `parseGrid` and `replaceGrid` for whole-table imports. Submit cell edits against the revision returned by `read()` rather than rewriting rendered HTML. Use `viewKey` for temporary filters across row edits, `setHiddenRows()` to apply them and `read().totals` for visible column sums.
 
 ## Adapt Node, Electron, and Obsidian host objects
 

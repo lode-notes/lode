@@ -53,7 +53,7 @@
     error = '';
     try {
       const count = await model.applyMarkdownFormatting({ vault: preview.vault, updates: selected });
-      status = `Formatted ${count} ${count === 1 ? 'note' : 'notes'}.`;
+      status = count === 1 ? t('Formatted 1 note.') : t('Formatted {count} notes.', { count });
     } catch (failure) { error = message(failure); }
     finally { preview = undefined; }
   }
@@ -95,7 +95,7 @@
   {#if status}<p role="status">{status}</p>{/if}
   {#if preview}
     {@const count = preview.updates.length}
-    <p role="status">{count ? `${count} ${count === 1 ? 'note would' : 'notes would'} change.` : 'No formatting changes found.'}</p>
+    <p role="status">{count ? count === 1 ? t('1 note would change.') : t('{count} notes would change.', { count }) : t('No formatting changes found.')}</p>
     {#if count}
       <p class="muted">{t('Dots mark trailing spaces and arrows mark trailing tabs.')}</p>
       <div class="format-diffs">
@@ -114,10 +114,10 @@
                     <code class="after">{t('Add final newline')}</code>
                   {:else}
                     {#if change.before !== undefined}
-                      <code class="before"><span aria-hidden="true">− </span><span class="visually-hidden">Before </span>{showWhitespace(change.before) || '(blank line)'}</code>
+                      <code class="before"><span aria-hidden="true">− </span><span class="visually-hidden">{t('Before')} </span>{showWhitespace(change.before) || t('(blank line)')}</code>
                     {/if}
                     {#if change.after !== undefined}
-                      <code class="after"><span aria-hidden="true">+ </span><span class="visually-hidden">After </span>{showWhitespace(change.after) || '(blank line)'}</code>
+                      <code class="after"><span aria-hidden="true">+ </span><span class="visually-hidden">{t('After')} </span>{showWhitespace(change.after) || t('(blank line)')}</code>
                     {/if}
                   {/if}
                 </li>
@@ -127,7 +127,7 @@
         {/each}
       </div>
       <button type="button" class="primary" disabled={unavailable || !selected.length} onclick={apply}>
-        {model.busy ? 'Applying changes…' : `Apply to ${selected.length} ${selected.length === 1 ? 'note' : 'notes'}`}
+        {model.busy ? t('Applying changes…') : selected.length === 1 ? t('Apply to 1 note') : t('Apply to {count} notes', { count: selected.length })}
       </button>
     {/if}
   {/if}

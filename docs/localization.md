@@ -2,6 +2,8 @@
 
 Write the English copy where it is used, for example `t('Open project')`. For dynamic values use a named placeholder, as in `t('Open {project}', { project })`. Use readable literal strings so extraction can find them. Keep command IDs, filenames, and note contents outside translation calls. Missing messages display in English. The app includes its locale catalogs for offline use.
 
+The main app uses `src/lib/locales/<locale>.json`. Every separately packaged plugin uses its own `src/locales/<locale>.json` within its package directory, even when several plugins share a repository. Add new UI messages to the dictionaries owned by the code that renders them. Plugin-rendered copy uses the plugin's `t(...)`; official manifest labels rendered by Lode use the main app's `t(...)`. Keep `manifest.json` as plain JSON. See the [plugin starter localization guide](../templates/github-plugin/README.md#localize-your-plugin-interface).
+
 The native terminal confirmation uses `t("English text")` in [`terminal.rs`](../src-tauri/src/terminal.rs). Its messages are extracted into the same catalogs and bundled at build time so the native dialog controls the wording. Translate native command and worker errors shown in the interface where they enter the UI.
 
 ## Manual translations

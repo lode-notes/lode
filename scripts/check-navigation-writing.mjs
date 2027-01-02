@@ -26,7 +26,7 @@ const { automaticFootnotes, markdownEditor } = await server.ssrLoadModule('/src/
 const { renameTagBranches, tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { moveTagColors, planTagMoves } = await server.ssrLoadModule('/src/lib/tag-browser.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
-const { editTableAxis, insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { editTableCells, editVisibleRows, editTableAxis, insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
@@ -40,7 +40,8 @@ const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { attachmentInput, attachmentName, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
 const { DesktopVault, imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
 const { indexFolderNotes, missingFolderNotePaths } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
-const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
+const { calculateTableFormulas, registerTableFormula, summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
+const { formulaChange } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink, selectionTable } = await server.ssrLoadModule('/src/lib/paste-text.ts');
@@ -1244,6 +1245,42 @@ test('pipe-led table creation leaves code, YAML, quotes, and multiline prose alo
   }
 });
 
+test('filtered row operations preserve hidden slots and raw Markdown', () => {
+  const head = '|Name|Cost|\n|---|---|\n';
+  const body = ['|**Z**|12|', '|  [[Hidden]] |99|', '|[A](a.md)|2|'];
+  const state = tableEditor(head + body.join('\n'), 1);
+  const run = (command, indices) => {
+    const change = editVisibleRows(state, tableAt(state), new Set([2]), command, indices, 1);
+    return change && state.update(change).state;
+  };
+  assert.equal(run('sort-ascending', [0]).doc.toString(), head + body.slice().reverse().join('\n'));
+  assert.equal(run('delete-row', [1, 3]).doc.toString(), head + body[1]);
+  assert.equal(run('delete-row', [1, 2]), undefined);
+  const inserted = run('add-row-below', [1]);
+  assert.equal(tableAt(inserted).row, 2);
+  assert.equal(inserted.doc.line(5).text, body[1]);
+});
+
+test('plugin edits validate the whole batch and preserve untouched rows', () => {
+  const state = tableEditor('|A|B|\n|---|---|\n|x|y|\n|keep|me|\n|z|w|', 1);
+  const table = tableAt(state);
+  const edits = [{ row: 3, column: 1, value: 'a|b' }, { row: 1, column: 0, value: 'a\nb' },
+    { row: 1, column: 1, value: 'new' }];
+  assert.equal(editTableCells(state, table, [...edits, { ...edits[0], row: 4 }]), undefined);
+  const next = state.update(editTableCells(state, table, edits)).state;
+  assert.equal(next.doc.toString(), '|A|B|\n|---|---|\n| a<br>b | new |\n|keep|me|\n| z | a\\|b |');
+});
+
+test('custom table aggregates cannot shadow built-ins and unload cleanly', () => {
+  const state = tableEditor('| A |\n| --- |\n| 3 |\n| 4 |\n| 0 |\n\n<!-- TBLFM: @>$1=product(@I..@-1) -->', 2);
+  assert.throws(() => registerTableFormula('SUM', () => 0));
+  const release = registerTableFormula('product', values => values.reduce((a,b) => a * Number(b), 1));
+  const run = () => state.update(runTableCommand(state, 'calculate-formulas')).state;
+  try { assert.equal(tableAt(run()).rows.at(-1).cells[0].value, '12'); }
+  finally { release(); }
+  assert.throws(run);
+});
+
 test('table formula recalculation combines ranges and arithmetic in assignment order', () => {
   const doc = [
     '| Item | Sum | Mean | Total | Spread |',
@@ -1339,6 +1376,39 @@ test('table edits update ranges and flag deleted cells and noncontiguous ranges'
   assert.equal(tableAt(extended).formulas[0].source, '@4$3=sum(@I$2..@-1$2) :: @2$3=@3$2');
   const resized = extended.update(resizeTable(extended, tableAt(extended), 'remove-column', 1)).state;
   assert.equal(tableAt(resized).formulas[0].source, '#REF!=sum(@I$2..@-1$2) :: #REF!=@3$2');
+});
+
+test('advanced table formulas resolve dependencies lazily and fail atomically', () => {
+  const rows = [['Qty','Cost','Total','Result'],['2','4','',''],['3','6','','']];
+  calculateTableFormulas(rows,4,['[Items]=@2$3..@3$3 :: @2$4=SUM([Items]) :: $3=[Qty]*[Cost] :: @3$4=IF($1>2,INDEX(SPLIT("x,y",","),2),1/0)']);
+  assert.deepEqual(rows.slice(1),[['2','4','8','26'],['3','6','18','y']]);
+  assert.throws(() => calculateTableFormulas(rows,4,['@2$1=9 :: @2$3=@3$3 :: @3$3=@2$3']),/#CYCLE!/);
+  assert.equal(rows[1][0],'2');
+  for (const [expr,result] of [
+    ['ROUND(PMT(0.01,12,1000),2)','-88.85'], ['IPMT(.01,1,12,1000)','-10'],
+    ['SUMIF([Qty],">2",[Cost])','6'], ['LOOKUP(3,[Qty],[Cost])','6'],
+    ['DAYS("2024-03-01","2024-02-28")','2'], ['PERCENTILE([Cost],.25)','4.5'],
+    ['CONCAT(LEFT("Hello",2),RIGHT("world",2))','Held'],
+    ['INDEX(SPLIT("a::#REF!","::"),2)','#REF!'],
+    ['IFS(AND(1,NOT(0)),MOD(ABS(-7),3),1,0)','1'],
+    ['MEDIAN([Cost])+COUNTIF([Qty],">2")','6'],
+    ['YEAR("2025-03-01")+MONTH("2025-03-01")','2028'],
+    ['INTEREST(100,0.02,3)','6'],
+  ]) {
+    calculateTableFormulas(rows,4,['@2$4='+expr]);
+    assert.equal(rows[1][3],result,expr);
+  }
+});
+
+test('offline formula transactions read other tables, preserve comments and detect cycles', () => {
+  const doc = '| A |\n| --- |\n| 0 |\n\n| B |\n| --- |\n| 4 |';
+  const state = tableEditor(doc,2);
+  const lines = ['@2$1=REF("",2,"@2$1")+REF("Tax.md",1,"@2$1")'];
+  const notes = {'Tax.md':'| Rate |\n| --- |\n| 5 |'};
+  const next = state.update(formulaChange(state,tableAt(state),lines,notes)).state;
+  assert.equal(next.doc.toString(),doc.replace('| 0 |',`| 9 |\n\n<!-- TBLFM: ${lines[0]} -->`));
+  assert.equal(formulaChange(next,tableAt(next),lines,notes),undefined);
+  assert.throws(() => formulaChange(state,tableAt(state),['@2$1=REF("",1,"@2$1")']),/#CYCLE!/);
 });
 
 test('invalid table formulas leave the note unchanged', () => {

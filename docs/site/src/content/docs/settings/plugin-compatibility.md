@@ -8,6 +8,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Capability | Requirements |
 | --- | --- |
 | Commands, notices, paste transforms, basic note access and panels | Available |
+| Live Preview table edits (optional `parseGrid` and `replaceGrid`), filters, visible totals, toolbar and cell extensions, custom formula aggregates | Trusted WebView on desktop and mobile; check `api.tables` on older v15 hosts |
 | Project storage, form panels, workspace context, metadata and graph, selection edits, conflict-checked note updates | Available |
 | Project and note events, side docks, workspace toolbar, editor analysis and completion, fence and embed renderers, attachment reads, note search and batch edits | Available |
 | Per-capability grants, background writes, plugin services, custom tabs and menus, interactive rendering, lint fixes and multi-selection transactions | Available |
@@ -34,6 +35,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Nestable namespaced Markdown blocks with Markdown or literal bodies | `editor:extensions` |
 | Custom HTML serializers for owned Markdown blocks in Live Preview, Reading view, note embeds, and rendered document export | `editor:extensions` and `app:trusted` |
 | Shared CodeMirror extension objects on Android and iPhone | mobile platform opt-in and `app:trusted` |
+| Shared template and command registration, portable defaults, recent note changes | Trusted v15 with `vault:read`. Check for `api.notes.registerLibrary` and `api.notes.recentChanges` independently. |
 | Trusted project file scans, bounded reads, document conversion, and conflict-checked note merges on desktop and mobile | `app:trusted` and applicable project grants |
 | Trusted link and embed resolution in supplied Markdown on compatible API 15 builds | `app:trusted`, `vault:read` |
 | Searchable passages from trusted file viewers and navigation to a matching passage | Compatible desktop or mobile API v15 build, `app:trusted`, and `attachments:read`. Feature-detect `workspace.registerFileViewer` on mobile. The search-only `workspace.registerAttachmentSearch` is desktop-only. |

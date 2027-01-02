@@ -22,7 +22,7 @@
     onwikisuggestions: (query: string, signal: AbortSignal) => Promise<WikiSuggestion[]>;
   } = $props();
 
-  const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
+  const labels = $derived({ text: t('Text'), number: t('Number'), checkbox: t('Checkbox'), date: t('Date'), list: t('List') } satisfies Record<PropertyType, string>);
   const properties = $derived(noteProperties(source, true));
   const fields = $derived(properties.fields.filter(({ name, parents }) => parents || name !== footnotePlacementProperty)
     .map((field) => {
@@ -92,7 +92,7 @@
     try {
       const current = editing && fields.find((field) => field.id === editing?.id)?.value;
       if (editing && (!current || current.type !== editing.value?.type || current.input !== editing.value.input)) {
-        throw new Error('Property changed. Select it again to edit.');
+        throw new Error(t('Property changed. Select it again to edit.'));
       }
       const key = editing?.name ?? name;
       if (remove) onchange(removeNoteProperty(source, key, editing?.parents));
@@ -113,7 +113,7 @@
     <label>{t("Footnote placement")}
       <select value={placement} {disabled} onchange={(event) => changeFootnotePlacement(event.currentTarget)}>
         {#each footnotePlacements as option (option)}
-          <option value={option}>{option === 'document' ? 'End of note' : option === 'heading' ? 'After each heading section' : `After Heading ${option[1]} sections`}</option>
+          <option value={option}>{option === 'document' ? t('End of note') : option === 'heading' ? t('After each heading section') : t('After Heading {level} sections', { level: option[1] })}</option>
         {/each}
       </select>
     </label>
@@ -159,7 +159,7 @@
         {/each}
         {#each suggestions as [name, field] (name)}
           <li><button class="secondary" type="button" {disabled} onclick={() => edit(name)}>
-            <strong>{name}</strong><span class="muted">{t("Add")} {field.choices ? 'choice' : labels[field.type].toLowerCase()}</span>
+            <strong>{name}</strong><span class="muted">{field.choices ? t('Add choice') : t('Add {type}', { type: labels[field.type] })}</span>
           </button></li>
         {/each}
       </ul>
@@ -168,12 +168,12 @@
       <div class="property-fields">
         <label>{t('Name')}<input bind:this={nameField} bind:value={name} required readonly={!!editing} {disabled} data-property-name /></label>
         <label>{t('Type')}<select value={fieldType} disabled={disabled || !!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
-          {#each propertyTypes as kind (kind)}<option value={kind}>{kind === 'text' && defined?.choices ? 'Choice' : labels[kind]}</option>{/each}
+          {#each propertyTypes as kind (kind)}<option value={kind}>{kind === 'text' && defined?.choices ? t('Choice') : labels[kind]}</option>{/each}
         </select></label>
       </div>
       {#if defined?.choices}
         <label>{t('Value')}<select bind:this={valueField} bind:value={input} {disabled} required>
-          {#if !defined.choices.includes(input)}<option value={input} disabled>{input || 'Choose a value'}</option>{/if}
+          {#if !defined.choices.includes(input)}<option value={input} disabled>{input || t('Choose a value')}</option>{/if}
           {#each defined.choices as choice (choice)}<option value={choice}>{choice}</option>{/each}
         </select></label>
       {:else if fieldType === 'checkbox'}
@@ -189,7 +189,7 @@
       {/if}
       {#if error}<p class="property-error" role="alert">{error}</p>{/if}
       <div class="recovery-actions">
-        <button class="primary" type="submit" disabled={disabled || !name.trim()}>{editing ? 'Save property' : 'Add property'}</button>
+        <button class="primary" type="submit" disabled={disabled || !name.trim()}>{editing ? t('Save property') : t('Add property')}</button>
         {#if editing}
           <button class="secondary" type="button" {disabled} onclick={() => apply(true)}>{t('Remove property')}</button>
           <button class="secondary" type="button" onclick={clear}>{t('Cancel edit')}</button>

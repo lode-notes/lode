@@ -176,10 +176,10 @@
             <button class="icon-button small" aria-label={t('{action} {name}', { action: tab.pinned ? t('Unpin') : t('Pin'), name: title })} aria-pressed={tab.pinned}
               title={tab.pinned ? t('Unpin tab') : t('Pin tab')} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
             {#if ondetach && !customTitle?.(tab.path)}
-              <button class="icon-button small" aria-label={`Move ${title} to new window`} title={t('Move tab to new window')} {disabled}
+              <button class="icon-button small" aria-label={t('Move {title} to new window', { title })} title={t('Move tab to new window')} {disabled}
                 onclick={() => closeMenu(() => ondetach?.(tab.path))}><ExternalLink size={14} /></button>
             {/if}
-            <button class="icon-button small" aria-label={`Close ${title}`} title={t('Close tab')} {disabled}
+            <button class="icon-button small" aria-label={t('Close {title}', { title })} title={t('Close tab')} {disabled}
               onclick={() => closeMenu(() => onclose(tab.path))}><X size={15} /></button>
           </li>
         {/each}
@@ -198,7 +198,7 @@
     </div>
     <div class="note-menu-sidebars" role="group" aria-label={t('Pane sidebars')}>
       {#each sides as side}
-        <label>{side === 'left' ? 'Left sidebar (Files)' : 'Right sidebar (Outline)'}
+        <label>{side === 'left' ? t('Left sidebar (Files)') : t('Right sidebar (Outline)')}
           <select value={pane.sidebars?.[side] ?? 'hidden'} {disabled}
             onchange={(event) => onsidebar(side, event.currentTarget.value as Visibility)}>
             {#each modes as mode}<option value={mode}>{visibilityLabels[mode]}</option>{/each}

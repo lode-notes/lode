@@ -138,7 +138,7 @@
 <div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet} class:text-attachment={textPreview || docx}
   bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
-    <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
+    <p class="search-passage"><strong>{searchMatchLabel(match, t)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
   {/if}
   {#if pdf}
     {#await import('./PdfViewer.svelte')}
@@ -182,7 +182,7 @@
     <div class="empty-state"><h1>{fileName(path)}</h1></div>
     {#if media === 'audio'}
       <audio bind:this={player} use:mediaTimeCopy={path} controls preload="metadata" src={url} aria-label={fileName(path)}
-        onloadedmetadata={(event) => seek(event.currentTarget)} onerror={() => { error = 'Could not play audio.'; }}></audio>
+        onloadedmetadata={(event) => seek(event.currentTarget)} onerror={() => { error = t('Could not play audio.'); }}></audio>
     {:else}
       <!-- svelte-ignore a11y_media_has_caption (The vault supplies the video and any embedded captions.) -->
       <video bind:this={player} use:mediaTimeCopy={path} controls playsinline preload="metadata" src={url} aria-label={fileName(path)}
@@ -190,10 +190,10 @@
           event.currentTarget.classList.toggle('audio-only', event.currentTarget.videoWidth === 0);
           seek(event.currentTarget);
         }}
-        onerror={() => { error = 'Could not play video.'; }}></video>
+        onerror={() => { error = t('Could not play video.'); }}></video>
     {/if}
   {:else if url}<img src={url} alt={fileName(path)} />
-  {:else}<div class="empty-state"><Paperclip size={30} /><h1>{fileName(path)}</h1><p>{loading ? 'Loading attachment…' : 'Project attachment'}</p></div>{/if}
+  {:else}<div class="empty-state"><Paperclip size={30} /><h1>{fileName(path)}</h1><p>{loading ? t('Loading attachment…') : t('Project attachment')}</p></div>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if actionError}<p role="alert">{actionError}</p>{/if}
   {#if exportStatus}<p role="status">{exportStatus}</p>{/if}

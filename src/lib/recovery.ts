@@ -4,7 +4,7 @@ import type { PluginFileChange, PluginFileInfo } from '@lode/plugin-sdk';
 export type PluginFileSnapshot = ReadonlyMap<string, { kind: PluginFileInfo['kind']; stamp: string }>;
 type FileJournal = {
   cursor: number;
-  changes: (PluginFileChange & { cursor: number })[];
+  changes: (PluginFileChange & { cursor: number; recordedAt?: number })[];
   snapshot?: PluginFileSnapshot;
   covered?: PluginFileChange[];
 };
@@ -156,7 +156,8 @@ export class FileRecovery {
         next.push({ operation: 'delete', path, kind: entry.kind, origin: 'disk' });
       }
     }
-    const committedChanges = next.map((change) => ({ ...change, cursor: ++journal.cursor }));
+    const recordedAt = Date.now();
+    const committedChanges = next.map((change) => ({ ...change, cursor: ++journal.cursor, recordedAt }));
     journal.changes = [...journal.changes, ...committedChanges].slice(-1024);
     if (snapshot) {
       journal.snapshot = snapshot;
@@ -167,6 +168,12 @@ export class FileRecovery {
     store.put(journal, vault);
     await done;
     return committedChanges;
+  }
+
+  async recentNoteChanges(vault: string) {
+    const db = await this.database();
+    const journal: FileJournal | undefined = await readResult(db.transaction('plugin-files').objectStore('plugin-files').get(vault));
+    return journal?.changes.filter(change => change.kind === 'note') ?? [];
   }
 
   async pluginFiles(vault: string, after?: number) {

@@ -35,7 +35,7 @@
   function importFile() {
     const file = input.files?.[0];
     input.value = '';
-    if (file) void change(async () => `Installed ${(await library.install(file)).label}.`);
+    if (file) void change(async () => t('Installed {name}.', { name: (await library.install(file)).label }));
   }
 </script>
 
@@ -56,7 +56,7 @@
     {#each library.packs as pack (pack.id)}
       <li>
         <div>
-          <strong>{pack.label}</strong>
+          <strong>{pack.id === 'bundled-english' ? t('English (bundled)') : pack.label}</strong>
           {#if pack.id === bundledDictionary.id}
             <p>{t("Open English WordNet 2025 · CC BY 4.0")}</p>
           {:else if pack.version || pack.license}
@@ -64,8 +64,8 @@
           {/if}
         </div>
         {#if pack.id !== bundledDictionary.id}
-          <button type="button" class="secondary" disabled={busy} aria-label={`Remove ${pack.label}`}
-            onclick={() => change(async () => { await library.remove(pack.id); return `Removed ${pack.label}.`; })}>{t("Remove")}</button>
+          <button type="button" class="secondary" disabled={busy} aria-label={t('Remove {name}', { name: pack.label })}
+            onclick={() => change(async () => { await library.remove(pack.id); return t('Removed {name}.', { name: pack.label }); })}>{t("Remove")}</button>
         {/if}
       </li>
     {/each}
@@ -78,7 +78,7 @@
     {/each}
   </div>
   <input hidden type="file" accept=".xml,.gz" bind:this={input} onchange={importFile} />
-  <button type="button" class="secondary" disabled={busy} onclick={() => input.click()}>{busy ? 'Working…' : 'Install dictionary from file…'}</button>
+  <button type="button" class="secondary" disabled={busy} onclick={() => input.click()}>{busy ? t('Working…') : t('Install dictionary from file…')}</button>
   {#if status}<p role="status">{status}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </div>

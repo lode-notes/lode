@@ -422,7 +422,7 @@
             {#each matches.slice(0, expanded.has(path) ? matches.length : 4) as match (match.from + ':' + match.to)}
               <button class="hit" onclick={() => open(path, match)} onkeydown={resultKeys} disabled={model.busy}
                 oncontextmenu={(event) => resultContextMenu(event, path, match)}>
-                <small class="muted">{searchMatchLabel(match)}</small><span>{match.before}<mark>{match.text}</mark>{match.after}</span>
+                <small class="muted">{searchMatchLabel(match, t)}</small><span>{match.before}<mark>{match.text}</mark>{match.after}</span>
               </button>
             {/each}
             {#if matches.length > 4}

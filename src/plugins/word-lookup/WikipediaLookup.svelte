@@ -13,7 +13,7 @@
     const controller = new AbortController();
     request = controller;
     selected = 0;
-    const timer = window.setTimeout(() => controller.abort(new Error('Wikipedia took too long to respond.')), 10_000);
+    const timer = window.setTimeout(() => controller.abort(new Error(t('Wikipedia took too long to respond.'))), 10_000);
     articles = searchWikipedia(term, controller.signal).finally(() => window.clearTimeout(timer));
   }
 

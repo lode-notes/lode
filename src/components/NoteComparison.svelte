@@ -48,7 +48,7 @@
         model.previewNote(left, project), recovery ? version?.text : model.previewNote(right, project),
       ]);
       if (disposed || project !== model.vault) return;
-      if (before === undefined || after === undefined) throw new Error('Choose both versions to compare.');
+      if (before === undefined || after === undefined) throw new Error(t('Choose both versions to compare.'));
       const normalize = (text: string) => text.replace(/^\ufeff/u, '').replace(/\r\n?/gu, '\n');
       const from = normalize(before);
       const to = normalize(after);
@@ -86,10 +86,10 @@
   </form>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if result}
-    <p role="status">{result.firstDifference ? `First difference at line ${result.firstDifference}.` : 'The Markdown text matches.'}</p>
+    <p role="status">{result.firstDifference ? t('First difference at line {line}.', { line: result.firstDifference }) : t('The Markdown text matches.')}</p>
     <div class="recovery-compare">
-      <label>{recovery ? 'Current note' : left}<textarea readonly rows="14" value={result.left}></textarea></label>
-      <label>{recovery ? 'Recovery snapshot' : right}<textarea readonly rows="14" value={result.right}></textarea></label>
+      <label>{recovery ? t('Current note') : left}<textarea readonly rows="14" value={result.left}></textarea></label>
+      <label>{recovery ? t('Recovery snapshot') : right}<textarea readonly rows="14" value={result.right}></textarea></label>
     </div>
     {#if recovery}<RecoveryPreview source={result.right} />{/if}
   {/if}

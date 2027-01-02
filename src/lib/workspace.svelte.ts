@@ -302,7 +302,7 @@ export class NoteDocument {
         await this.workspace.saveRecovery(vault, path, [{ kind: 'edits', text: savedDraft.text }], null);
         this.recoveredDraft = true;
       }
-    } catch (error) { this.recoveryError = `Could not read File Recovery. ${message(error)}`; }
+    } catch (error) { this.recoveryError = t("Could not read File Recovery. {reason}", { reason: message(error) }); }
   }
 
   async receiveOutsideEdit(vault: DesktopVault, path: string, incoming: string | null) {
@@ -485,7 +485,7 @@ export class NoteDocument {
       try {
         const current = loadSampleNotes().get(this.active);
         if (current !== undefined && editorText(current) !== this.saved && editorText(current) !== this.draft) {
-          throw new Error('This sample note changed in another window. Copy your draft before reloading.');
+          throw new Error(t('This sample note changed in another window. Copy your draft before reloading.'));
         }
         const modifiedAt = saveSampleNote(this.active, this.draft);
         this.workspace.sampleSaved(this.active, this.draft, modifiedAt, this.analysisForSave(this.draft));
@@ -494,7 +494,7 @@ export class NoteDocument {
         this.saveError = '';
         this.lastSavedAt = modifiedAt;
       } catch (error) {
-        this.saveError = `Could not save the sample note. ${message(error)}`;
+        this.saveError = t("Could not save the sample note. {reason}", { reason: message(error) });
       }
       return !this.dirty;
     }
@@ -549,7 +549,7 @@ export class NoteDocument {
           if (this.checkpointed) {
             this.checkpointed = false;
             await this.workspace.saveRecovery(vault, path, [], null).catch((error) => {
-              this.recoveryError = `Could not clear the saved draft checkpoint. ${message(error)}`;
+              this.recoveryError = t("Could not clear the saved draft checkpoint. {reason}", { reason: message(error) });
             });
           }
         } catch (error) {
@@ -663,7 +663,7 @@ export class NoteDocument {
       const vault = this.vault;
       if (!vault) {
         const note = loadSampleProject().find((entry) => entry.path === this.active);
-        if (note?.kind !== 'note') throw new Error('This sample note is unavailable.');
+        if (note?.kind !== 'note') throw new Error(t('This sample note is unavailable.'));
         this.workspace.sampleSaved(this.active, note.markdown, note.modifiedAt);
         this.replaceFromDisk(note.markdown, note.modifiedAt);
         return true;
@@ -893,7 +893,7 @@ export class Workspace {
           await this.recovery.trimBackups(vault.root, path, rule.copies);
         }
       });
-    } catch (error) { document.recoveryError = `Could not make an automatic backup. ${message(error)}`; }
+    } catch (error) { document.recoveryError = t("Could not make an automatic backup. {reason}", { reason: message(error) }); }
   }
 
   async runScheduledBackups({ trim = false, refresh = false } = {}) {
@@ -919,7 +919,7 @@ export class Workspace {
         }
       }
     }).catch((error) => {
-      if (this.vault === vault) this.recoveryError = `Could not update automatic backups. ${message(error)}`;
+      if (this.vault === vault) this.recoveryError = t("Could not update automatic backups. {reason}", { reason: message(error) });
     });
     this.backupSweep = sweep;
     try { await sweep; }
@@ -948,7 +948,7 @@ export class Workspace {
       const current = await vault.readNote(item.path);
       if (document && !document.matchesDisk(current)) {
         await document.receiveOutsideEdit(vault, item.path, current);
-        throw new Error('The note changed outside Lode. Review the latest version before restoring.');
+        throw new Error(t('The note changed outside Lode. Review the latest version before restoring.'));
       }
       if (current === item.text) return true;
       await this.saveRecovery(vault, item.path, [{ kind: 'previous', text: current }]);
@@ -1013,7 +1013,7 @@ export class Workspace {
       try { await document.clearMissingDraft(vault, path); }
       catch (error) {
         if (!copy) throw error;
-        this.recoveryError = `Could not clear the saved draft checkpoint. ${message(error)}`;
+        this.recoveryError = t("Could not clear the saved draft checkpoint. {reason}", { reason: message(error) });
       }
       this.removeDocument(path);
       return { copy };
@@ -1045,7 +1045,7 @@ export class Workspace {
       const requestedPath = typeof requested === 'string' ? requested
         : requested && resolveLinkedProjectNote(entries, requested.projectNote);
       if (typeof requested === 'string' && requested && !entries.some(({ path, kind }) => path === requested && kind !== 'folder')) {
-        throw new Error('The tab’s file is no longer in the project.');
+        throw new Error(t('The tab’s file is no longer in the project.'));
       }
       if (!vault.synced) this.grantedRoots.add(vault.root);
       if (this.vault) await this.onPluginProjectClose?.(this.vault);
@@ -1094,7 +1094,7 @@ export class Workspace {
       vault?.synced ? vault.readEditableNote(path) : vault ? this.readNoteForWorkspace(vault, path) : this.sampleText(path),
       vault && !vault.synced ? this.readFileMetadata(vault, path, true) : undefined,
     ]);
-    if (raw === undefined) throw new Error('This note could not be found.');
+    if (raw === undefined) throw new Error(t('This note could not be found.'));
     const document = new NoteDocument(this, path, raw, stamp?.modifiedAt);
     const source = document.draft;
     if (vault) await document.restoreDraft(vault);
@@ -1633,7 +1633,7 @@ export class Workspace {
             signal.throwIfAborted();
             if (indexed?.key !== key) {
               const extracted = await (provider ? provider.extract(path, signal) : extractSearchAttachment(vault, path, ocr, signal));
-              if ((await vault.fileStamp(path)).stamp !== stamp) throw new Error('The attachment changed during indexing.');
+              if ((await vault.fileStamp(path)).stamp !== stamp) throw new Error(t('The attachment changed during indexing.'));
               signal.throwIfAborted();
               indexed = { key, ...extracted };
               if (!indexed.incomplete) await this.attachmentCache.write(vault.root, path, indexed);
@@ -1748,13 +1748,13 @@ export class Workspace {
     for (const { path } of this.notes) {
       if (folder && !pathInFolder(path, folder)) continue;
       const title = noteTitle(path);
-      const detail = parentPath(path) || this.vault?.name || 'Sample project';
+      const detail = parentPath(path) || this.vault?.name || t('Sample project');
       if (!term || path.toLowerCase().includes(term)) {
         titles.push({ path, title, detail });
         if (titles.length === 30) break;
       } else if (bodies.length < 30) {
         const text = this.documents.get(path)?.draft.toLowerCase() ?? this.index.get(path)?.text;
-        if (text?.includes(term)) bodies.push({ path, title, detail: `Text match · ${detail}` });
+        if (text?.includes(term)) bodies.push({ path, title, detail: t("Text match · {detail}", { detail }) });
       }
     }
     return [...titles, ...bodies].slice(0, 30);
@@ -1912,11 +1912,11 @@ export class Workspace {
     const vault = this.vault;
     const { linkMention } = await import('./note-links');
     if (this.busy || vault !== this.vault || path === entry.path || !this.notes.some((note) => note.path === path)) {
-      throw new Error('The target note is unavailable. Reopen Backlinks and try again.');
+      throw new Error(t('The target note is unavailable. Reopen Backlinks and try again.'));
     }
     await this.editStoredNote(entry.path, (raw) => {
       const source = linkMention(editorText(raw), entry, path, [noteTitle(path), ...this.noteAliases(path)]);
-      if (source === undefined) throw new Error('This mention changed. Find unlinked mentions again.');
+      if (source === undefined) throw new Error(t('This mention changed. Find unlinked mentions again.'));
       return diskText(source, raw);
     });
   }
@@ -1933,7 +1933,7 @@ export class Workspace {
       for (let start = 0; start < paths.length && running(); start += 4) {
         const batch = await Promise.allSettled(paths.slice(start, start + 4).map(async (source) => {
           const text = await this.previewNote(source, vault);
-          if (text === undefined) throw new Error('Note unavailable');
+          if (text === undefined) throw new Error(t('Note unavailable'));
           return { source, text };
         }));
         if (!running()) break;
@@ -2001,10 +2001,10 @@ export class Workspace {
 
   async createMcpDraft(expected: DesktopVault, load: () => Promise<{ path: string; markdown: string }>, active: () => boolean, createParents = false) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected || !active()) throw new Error('MCP project access ended.');
+      if (vault !== expected || !active()) throw new Error(t('MCP project access ended.'));
       const { path, markdown } = await load();
       await vault.checkPluginPath(path, 'note', createParents ? 'parents' : 'new', active);
-      if (!active()) throw new Error('MCP project access ended.');
+      if (!active()) throw new Error(t('MCP project access ended.'));
       return this.createInVault(vault, path, markdown, { createParents, updateLinks: false });
     });
   }
@@ -2012,12 +2012,12 @@ export class Workspace {
   async applyMcpEdit(expected: DesktopVault, load: () => Promise<{ path: string; previous: string; markdown: string }>, active: () => boolean) {
     return this.manageVaultChange(async (vault) => {
       const available = () => vault === expected && this.vault === expected && active();
-      if (!available()) throw new Error('MCP project access ended.');
+      if (!available()) throw new Error(t('MCP project access ended.'));
       const { path, previous, markdown } = await load();
       await vault.checkPluginPath(path, 'note', 'exists', available);
-      const changed = 'The note changed. Read it again and submit a new edit.';
+      const changed = t('The note changed. Read it again and submit a new edit.');
       const check = () => {
-        if (!available()) throw new Error('MCP project access ended.');
+        if (!available()) throw new Error(t('MCP project access ended.'));
         const document = this.documents.get(path);
         if (document?.dirty || document?.saving) throw new Error(changed);
       };
@@ -2035,18 +2035,18 @@ export class Workspace {
   async applyMcpBatch(expected: DesktopVault, id: string, load: () => Promise<VaultTextChange[]>, active: () => boolean) {
     return this.manageVaultChange(async (vault) => {
       const available = () => vault === expected && this.vault === expected && active();
-      if (!available()) throw new Error('MCP project access ended.');
+      if (!available()) throw new Error(t('MCP project access ended.'));
       const updates = await load();
       const check = () => {
-        if (!available()) throw new Error('MCP project access ended.');
+        if (!available()) throw new Error(t('MCP project access ended.'));
         for (const { path } of updates) {
           const document = this.documents.get(path);
-          if (document?.dirty || document?.saving) throw new Error(`Save or discard local changes to “${path}” before applying the batch.`);
+          if (document?.dirty || document?.saving) throw new Error(t("Save or discard local changes to “{path}” before applying the batch.", { path }));
         }
       };
       for (const { path } of updates) await vault.checkPluginPath(path, 'note', 'exists', available);
       check();
-      await this.commitVaultChange(vault, { title: 'MCP batch proposal', mcpBatchId: id, updates }, check);
+      await this.commitVaultChange(vault, { title: t('MCP batch proposal'), mcpBatchId: id, updates }, check);
     });
   }
 
@@ -2059,20 +2059,20 @@ export class Workspace {
 
   undoMcpBatch(vault: DesktopVault, id: string, active: () => boolean) {
     return this.undoVaultChange(false, () => {
-      if (vault !== this.vault || !active()) throw new Error('MCP project access ended.');
+      if (vault !== this.vault || !active()) throw new Error(t('MCP project access ended.'));
     }, undefined, undefined, undefined, id);
   }
 
   async createMissingFolderNotes() {
     return this.manageVaultChange(async (vault) => {
       const { entries, unreadableFolders } = await vault.list();
-      const skipped = unreadableFolders.map((folder) => `“${folder}” could not be read.`);
+      const skipped = unreadableFolders.map((folder) => t("“{folder}” could not be read.", { folder }));
       let created = 0;
       for (const path of missingFolderNotePaths(entries, unreadableFolders)) {
         try {
           await this.createInVault(vault, path, this.newNoteMarkdown(), { updateLinks: false, createParents: false });
           created++;
-        } catch (error) { skipped.push(`“${path}” could not be created. ${message(error)}`); }
+        } catch (error) { skipped.push(t("“{path}” could not be created. {reason}", { path, reason: message(error) })); }
       }
       return { created, skipped };
     });
@@ -2081,20 +2081,20 @@ export class Workspace {
   async appendToNote(expected: DesktopVault, path: string, content: string, options: { initial?: string; heading?: { index: number; source: string } } = {}) {
     const { appendMarkdown } = await import('./note-composition');
     return this.manageFiles(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed.');
+      if (vault !== expected) throw new Error(t('The active project changed.'));
       const entry = editorText(content);
-      if (!entry.trim()) throw new Error('Enter Markdown to append.');
+      if (!entry.trim()) throw new Error(t('Enter Markdown to append.'));
       const { initial, heading } = options;
       const append = (raw: string) => {
         const source = editorText(raw);
         if (heading && source !== editorText(heading.source)) {
-          throw new Error('The destination note changed. Refresh the headings and choose one again.');
+          throw new Error(t('The destination note changed. Refresh the headings and choose one again.'));
         }
         return diskText(appendMarkdown(source, entry, heading?.index), raw);
       };
       if (initial !== undefined) await this.createInVault(vault, path, append(initial));
       else {
-        if (!this.notes.some((note) => note.path === path)) throw new Error('The destination note is no longer available.');
+        if (!this.notes.some((note) => note.path === path)) throw new Error(t('The destination note is no longer available.'));
         await this.writeStoredNote(vault, path, append);
       }
     });
@@ -2103,7 +2103,7 @@ export class Workspace {
   async preparePluginFolder(expected: DesktopVault, folder: string, active: () => boolean) {
     return this.manageFiles(async (vault) => {
       const check = () => {
-        if (vault !== expected || !active()) throw new Error('Project access is no longer active.');
+        if (vault !== expected || !active()) throw new Error(t('Project access is no longer active.'));
       };
       check();
       return vault.prepareProjectFolder(folder, check);
@@ -2113,12 +2113,12 @@ export class Workspace {
   async mergePluginNote(expected: DesktopVault, path: string, update: (previous?: string) => string, signal: AbortSignal) {
     return this.manageVaultChange(async (vault) => {
       const active = () => vault === expected && this.vault === expected && !signal.aborted;
-      if (!active()) throw new Error('Project access is no longer active.');
+      if (!active()) throw new Error(t('Project access is no longer active.'));
       const folder = parentPath(path);
       const found = await vault.findFolderNote(fileName(path), folder);
       const target = found ?? (folder ? `${folder}/${fileName(path)}` : fileName(path));
       await vault.checkPluginNotePath(target, !found, active);
-      if (!active()) throw new Error('Project access is no longer active.');
+      if (!active()) throw new Error(t('Project access is no longer active.'));
       if (found) {
         await this.writeStoredNote(vault, target, update, signal);
         this.addImportedFile(target, vault);
@@ -2134,7 +2134,7 @@ export class Workspace {
   async importPluginFile(expected: DesktopVault, folder: string, name: string, file: File, active: () => boolean) {
     return this.manageFiles(async (vault) => {
       const check = () => {
-        if (vault !== expected || !active()) throw new Error('Project access is no longer active.');
+        if (vault !== expected || !active()) throw new Error(t('Project access is no longer active.'));
       };
       check();
       if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', active);
@@ -2269,14 +2269,14 @@ export class Workspace {
     const result: ProjectText[] = [];
     for (let offset = 0; offset < notes.length; offset += 8) {
       const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) =>
-        ({ path, previous: await vault.readNote(path).catch((error) => { throw new Error(`Could not check links in “${path}”. ${message(error)}`); }) })));
+        ({ path, previous: await vault.readNote(path).catch((error) => { throw new Error(t("Could not check links in “{path}”. {reason}", { path, reason: message(error) })); }) })));
       result.push(...batch);
     }
     return result;
   }
 
   private async manageNote<T>(path: string, action: (vault: DesktopVault) => Promise<T>) {
-    if (!this.notes.some((note) => note.path === path)) throw new Error('Select a note in an open project.');
+    if (!this.notes.some((note) => note.path === path)) throw new Error(t('Select a note in an open project.'));
     return this.manageFiles(action);
   }
 
@@ -2294,10 +2294,10 @@ export class Workspace {
 
   async saveBase(path: string, previous: string, source: string) {
     return this.manageFiles(async (vault) => {
-      if (!vault.storageCapabilities.writeBases) throw new Error('Editing bases requires a local project folder.');
-      if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) throw new Error('This base is no longer available.');
-      if (new TextEncoder().encode(source).byteLength > 512 * 1024) throw new Error('Bases can be up to 512 KiB.');
-      if (await vault.readBase(path) !== previous) throw new Error('This base changed on disk. Reload it before saving.');
+      if (!vault.storageCapabilities.writeBases) throw new Error(t('Editing bases requires a local project folder.'));
+      if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) throw new Error(t('This base is no longer available.'));
+      if (new TextEncoder().encode(source).byteLength > 512 * 1024) throw new Error(t('Bases can be up to 512 KiB.'));
+      if (await vault.readBase(path) !== previous) throw new Error(t('This base changed on disk. Reload it before saving.'));
       await vault.save(path, previous, source);
       this.forgetFileMetadata(path);
       this.bumpBase(path);
@@ -2310,7 +2310,7 @@ export class Workspace {
 
   async toggleDataviewTask(path: string, expected: string, offset: number, checked: boolean) {
     return this.editStoredNote(path, (raw) => {
-      if (editorText(raw) !== expected) throw new Error('The task’s source note changed. Refresh the view and try again.');
+      if (editorText(raw) !== expected) throw new Error(t('The task’s source note changed. Refresh the view and try again.'));
       const change = taskMarkerChange(expected.slice(offset - 1, offset + 2), offset, checked, true);
       if (!change) return raw;
       // Convert the editor offset to the raw file so the line endings and BOM are preserved.
@@ -2325,19 +2325,19 @@ export class Workspace {
 
   async editStoredFrontmatter(path: string, expected: string, data: PluginFrontmatter) {
     return this.editStoredNote(path, (raw) => {
-      if (editorText(raw) !== expected) throw new Error('The target note changed. Refresh it before editing the property.');
+      if (editorText(raw) !== expected) throw new Error(t('The target note changed. Refresh it before editing the property.'));
       return updateStructuredFrontmatter(raw, data);
     });
   }
 
   private basePropertyText(raw: string, expected: string, cells: readonly { name: string; value?: PropertyValue }[]) {
-    if (editorText(raw) !== expected) throw new Error('The note changed. Refresh the view and try again.');
+    if (editorText(raw) !== expected) throw new Error(t('The note changed. Refresh the view and try again.'));
     let source = raw;
     for (const { name, value } of cells) {
       const properties = noteProperties(source);
       if (properties.error) throw new Error(properties.error);
       const field = properties.fields.find((property) => property.name === name);
-      if (field && !field.value) throw new Error('Edit this property in the note’s source.');
+      if (field && !field.value) throw new Error(t('Edit this property in the note’s source.'));
       source = value ? setNoteProperty(source, name, value, Boolean(field)) : removeNoteProperty(source, name);
     }
     return source;
@@ -2351,18 +2351,18 @@ export class Workspace {
     return this.manageVaultChange(async (vault) => {
       const updates: LinkUpdate[] = [];
       for (const note of notes) {
-        if (!this.notes.some(({ path }) => path === note.path)) throw new Error('A note is no longer available.');
+        if (!this.notes.some(({ path }) => path === note.path)) throw new Error(t('A note is no longer available.'));
         const previous = await vault.readChangeText(note.path);
         const markdown = this.basePropertyText(previous, note.source, note.cells);
         if (markdown !== previous) updates.push({ path: note.path, previous, markdown });
       }
-      if (updates.length) await this.commitVaultChange(vault, { title: 'Paste Base properties', updates });
+      if (updates.length) await this.commitVaultChange(vault, { title: t('Paste Base properties'), updates });
     });
   }
 
   async saveBlockEmbed(vault: DesktopVault | null, path: string, id: string, expected: string, markdown: string) {
     if (this.vault !== vault || this.busy || !this.notes.some((note) => note.path === path)) {
-      throw new Error('The source note cannot be edited right now.');
+      throw new Error(t('The source note cannot be edited right now.'));
     }
     await this.editStoredNote(path, (raw) => withMarkdownSyntax(this.pluginMarkdownSyntax,
       () => replaceEmbeddedBlock(raw, id, expected, markdown)));
@@ -2373,7 +2373,7 @@ export class Workspace {
     const vault = this.vault;
     const { insertNoteSelection } = await import('./note-composition');
     if (vault !== this.vault || origin === destination || !this.notes.some(({ path }) => path === origin)) {
-      throw new Error('Choose another note in the current project.');
+      throw new Error(t('Choose another note in the current project.'));
     }
     const resolver = this.resolver;
     return this.editStoredNote(destination, (raw) => diskText(
@@ -2382,16 +2382,16 @@ export class Workspace {
 
   async moveNoteSelection(origin: string, source: string, range: NoteRange, destination: string, leaveLink: boolean) {
     if (origin === destination || ![origin, destination].every((path) => this.notes.some((note) => note.path === path))) {
-      throw new Error('Choose another note in the current project.');
+      throw new Error(t('Choose another note in the current project.'));
     }
     const createPlan = async (resolver: LinkResolver, sourceRaw: string, destinationRaw: string) => {
-      if (editorText(sourceRaw) !== source) throw new Error('The source note changed. Select the text again.');
+      if (editorText(sourceRaw) !== source) throw new Error(t('The source note changed. Select the text again.'));
       const { moveNoteSelection } = await import('./note-composition');
       return moveNoteSelection(resolver, origin, source, range, destination, editorText(destinationRaw), leaveLink);
     };
     if (this.vault) {
       return this.manageVaultChange(async (vault) => {
-        const title = 'Move selection to another note';
+        const title = t('Move selection to another note');
         const [sourceRaw, destinationRaw] = await Promise.all([vault.readChangeText(origin), vault.readChangeText(destination)]);
         const initial = await createPlan(this.resolver, sourceRaw, destinationRaw);
         if (!initial.movesAnchors) {
@@ -2404,7 +2404,7 @@ export class Workspace {
         const { files, notes, canvases } = await this.vaultLinkSnapshot(vault);
         const from = notes.find(({ path }) => path === origin);
         const to = notes.find(({ path }) => path === destination);
-        if (!from || !to) throw new Error('Choose another note in the current project.');
+        if (!from || !to) throw new Error(t('Choose another note in the current project.'));
         const { noteLinkAliases } = await import('./note-relocation');
         const plan = await createPlan(new LinkResolver(files, noteLinkAliases(notes)), from.previous, to.previous);
         const { rewriteCanvasLinks } = await import('./vault-change-links');
@@ -2418,14 +2418,14 @@ export class Workspace {
         await this.commitVaultChange(vault, { title, updates });
       });
     }
-    if (this.busy) throw new Error('Wait for the current project operation to finish.');
+    if (this.busy) throw new Error(t('Wait for the current project operation to finish.'));
     this.busy = this.managingFiles = true;
     try {
-      if (!(await this.flush())) throw new Error('Save your sample notes before moving text.');
+      if (!(await this.flush())) throw new Error(t('Save your sample notes before moving text.'));
       const entries = loadSampleProject();
       const from = entries.find((entry) => entry.path === origin);
       const to = entries.find((entry) => entry.path === destination);
-      if (from?.kind !== 'note' || to?.kind !== 'note') throw new Error('Choose another note in the current project.');
+      if (from?.kind !== 'note' || to?.kind !== 'note') throw new Error(t('Choose another note in the current project.'));
       const plan = await createPlan(this.resolver, from.markdown, to.markdown);
       const modifiedAt = Date.now();
       for (const entry of entries) {
@@ -2448,9 +2448,9 @@ export class Workspace {
   private async editStoredNote(path: string, update: (raw: string) => string) {
     if (!this.vault) {
       const document = this.documents.get(path);
-      if (document?.dirty && !(await document.flush())) throw new Error('Save the current draft before changing this sample note.');
+      if (document?.dirty && !(await document.flush())) throw new Error(t('Save the current draft before changing this sample note.'));
       const raw = loadSampleNotes().get(path);
-      if (raw === undefined) throw new Error('The note is no longer available.');
+      if (raw === undefined) throw new Error(t('The note is no longer available.'));
       const source = update(raw);
       if (source === raw) return;
       const modifiedAt = saveSampleNote(path, source);
@@ -2479,17 +2479,17 @@ export class Workspace {
 
   async previewMarkdownFormatting(paths: readonly string[], options: MarkdownFormatOptions, signal: AbortSignal): Promise<MarkdownFormatPreview> {
     const vault = this.vault;
-    if (!vault || this.busy) throw new Error('Open a project and wait for the current file operation to finish.');
+    if (!vault || this.busy) throw new Error(t('Open a project and wait for the current file operation to finish.'));
     const notes = new Set(this.notes.map(({ path }) => path));
     const { formatMarkdown } = await import('./markdown-quality');
     const updates: MarkdownFormatPreview['updates'] = [];
     for (const path of new Set(paths)) {
       signal.throwIfAborted();
-      if (this.vault !== vault) throw new Error('The active project changed.');
-      if (!notes.has(path)) throw new Error(`“${path}” is no longer a project note.`);
-      const raw = await vault.readNote(path).catch((error) => { throw new Error(`Could not read “${path}”. ${message(error)}`); });
+      if (this.vault !== vault) throw new Error(t('The active project changed.'));
+      if (!notes.has(path)) throw new Error(t("“{path}” is no longer a project note.", { path }));
+      const raw = await vault.readNote(path).catch((error) => { throw new Error(t("Could not read “{path}”. {reason}", { path, reason: message(error) })); });
       signal.throwIfAborted();
-      if (this.vault !== vault) throw new Error('The active project changed.');
+      if (this.vault !== vault) throw new Error(t('The active project changed.'));
       const document = this.documents.get(path);
       const previous = document?.dirty ? diskText(document.draft, raw) : raw;
       const { markdown, lines } = formatMarkdown(previous, options);
@@ -2521,12 +2521,12 @@ export class Workspace {
 
   async applyMarkdownFormatting({ vault: expectedVault, updates }: MarkdownFormatPreview) {
     return this.manageFiles(async (vault) => {
-      if (vault !== expectedVault) throw new Error('The active project changed. Preview formatting again.');
+      if (vault !== expectedVault) throw new Error(t('The active project changed. Preview formatting again.'));
       if (!updates.length) return 0;
       const notes = new Set(this.notes.map(({ path }) => path));
       for (const { path, previous } of updates) {
         if (!notes.has(path) || await vault.readNote(path).catch(() => undefined) !== previous) {
-          throw new Error(`“${path}” changed after the preview. Preview formatting again.`);
+          throw new Error(t("“{path}” changed after the preview. Preview formatting again.", { path }));
         }
       }
       await this.writeExistingNoteUpdates(vault, updates);
@@ -2537,19 +2537,19 @@ export class Workspace {
 
   async previewPropertyChange(steps: readonly PropertyChangeRequest[], signal?: AbortSignal): Promise<PropertyChange> {
     const vault = this.vault;
-    if (!vault) throw new Error('Open a local project to normalize properties.');
-    if (!steps.length || steps.some(({ name }) => !name)) throw new Error('Choose a property for each step.');
+    if (!vault) throw new Error(t('Open a local project to normalize properties.'));
+    if (!steps.length || steps.some(({ name }) => !name)) throw new Error(t('Choose a property for each step.'));
     if (steps.some((step) => 'to' in step && (!step.to.trim() || step.to === step.name || /[\r\n\0]/u.test(step.to)))) {
-      throw new Error('Enter a different, single-line property name for each rename.');
+      throw new Error(t('Enter a different, single-line property name for each rename.'));
     }
-    const title = steps.length > 1 ? 'Migrate frontmatter' : 'to' in steps[0] ? 'Rename property' : 'Convert property type';
+    const title = steps.length > 1 ? t('Migrate frontmatter') : 'to' in steps[0] ? t('Rename property') : t('Convert property type');
     const listed = await vault.list(signal);
-    if (listed.skippedFolders) throw new Error('Restore access to unreadable project folders before changing properties.');
+    if (listed.skippedFolders) throw new Error(t('Restore access to unreadable project folders before changing properties.'));
     const result: PropertyChange = { title, steps, vault, updates: [], conflicts: [], invalid: [] };
     const notes = listed.entries.filter(({ kind }) => kind === 'note');
     for (let offset = 0; offset < notes.length; offset += 8) {
       signal?.throwIfAborted();
-      if (this.vault !== vault) throw new Error('The active project changed.');
+      if (this.vault !== vault) throw new Error(t('The active project changed.'));
       const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => {
         const previous = await this.vaultChangeNote(vault, path);
         return { path, previous, ...migrateNoteProperties(previous, steps) };
@@ -2561,19 +2561,19 @@ export class Workspace {
       }
     }
     signal?.throwIfAborted();
-    if (this.vault !== vault) throw new Error('The active project changed.');
+    if (this.vault !== vault) throw new Error(t('The active project changed.'));
     return result;
   }
 
   async applyPropertyChange(expected: PropertyChange) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected.vault) throw new Error('The active project changed. Review the affected notes again.');
+      if (vault !== expected.vault) throw new Error(t('The active project changed. Review the affected notes again.'));
       const current = await this.previewPropertyChange(expected.steps);
-      if (current.conflicts.length) throw new Error('Some notes conflict with this property change. Review the affected notes again.');
+      if (current.conflicts.length) throw new Error(t('Some notes conflict with this property change. Review the affected notes again.'));
       const invalid = new Set(expected.invalid);
       if (!sameVaultChange(expected, current) ||
           current.invalid.length !== invalid.size || current.invalid.some((path) => !invalid.has(path))) {
-        throw new Error('Project files changed after the preview. Review the affected notes again.');
+        throw new Error(t('Project files changed after the preview. Review the affected notes again.'));
       }
       if (!current.updates.length) return 0;
       await this.commitVaultChange(vault, current);
@@ -2590,15 +2590,15 @@ export class Workspace {
   async findProjectText(options: FindOptions & { include: string; exclude: string }, scope: ProjectFindScope | undefined,
     signal: AbortSignal, replacement?: string) {
     const vault = this.vault;
-    if (this.busy || !options.text) throw new Error('Enter text to find and wait for the current project operation to finish.');
-    if (replacement !== undefined && !vault) throw new Error('Open a local project to replace text across notes.');
+    if (this.busy || !options.text) throw new Error(t('Enter text to find and wait for the current project operation to finish.'));
+    if (replacement !== undefined && !vault) throw new Error(t('Open a local project to replace text across notes.'));
     const listed = vault ? await vault.list(signal) : { entries: this.entries, unreadableFolders: [] };
     if (scope && !listed.entries.some(({ path, kind }) => kind === 'folder' && path === scope.folder)) {
-      throw new Error('Choose a folder in the current project.');
+      throw new Error(t('Choose a folder in the current project.'));
     }
     const skipped = scope ? listed.unreadableFolders.filter((path) => !path || path === scope.folder ||
       pathInFolder(scope.folder, path) || (scope.subfolders && pathInFolder(path, scope.folder))) : listed.unreadableFolders;
-    if (replacement !== undefined && skipped.length) throw new Error('Restore access to unreadable folders before replacing text in this scope.');
+    if (replacement !== undefined && skipped.length) throw new Error(t('Restore access to unreadable folders before replacing text in this scope.'));
     const sample = vault ? undefined : loadSampleNotes();
     const updates: LinkUpdate[] = [];
     const matches: { path: string; count: number; first: ReturnType<typeof textMatchContext> }[] = [];
@@ -2607,7 +2607,7 @@ export class Workspace {
       (!scope || (scope.subfolders ? pathInFolder(path, scope.folder) : parentPath(path) === scope.folder)));
     for (let offset = 0; offset < notes.length; offset += 8) {
       signal.throwIfAborted();
-      if (this.vault !== vault) throw new Error('The active project changed. Search again.');
+      if (this.vault !== vault) throw new Error(t('The active project changed. Search again.'));
       const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => ({ path, previous: vault
         ? await this.vaultChangeNote(vault, path) : this.documents.get(path)?.draft ?? sample?.get(path) ?? '' })));
       for (const { path, previous } of batch) {
@@ -2626,14 +2626,14 @@ export class Workspace {
       }
     }
     signal.throwIfAborted();
-    if (this.vault !== vault) throw new Error('The active project changed. Search again.');
-    const change = replacement !== undefined && vault ? { vault, title: scope ? `Replace in ${scope.folder}` : 'Replace in project', updates } : undefined;
+    if (this.vault !== vault) throw new Error(t('The active project changed. Search again.'));
+    const change = replacement !== undefined && vault ? { vault, title: scope ? t("Replace in {folder}", { folder: scope.folder }) : t('Replace in project'), updates } : undefined;
     return { matches, skipped: skipped.length, change };
   }
 
   async applyProjectReplacement(change: VaultChange & { vault: DesktopVault }) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== change.vault) throw new Error('The active project changed. Preview the replacement again.');
+      if (vault !== change.vault) throw new Error(t('The active project changed. Preview the replacement again.'));
       if (change.updates.length) await this.commitVaultChange(vault, change);
     });
   }
@@ -2645,9 +2645,9 @@ export class Workspace {
   }
 
   runProjectOperation<T>(expected: DesktopVault, action: () => Promise<T>, changesFiles = false): Promise<T> {
-    if (expected !== this.vault) return Promise.reject(new Error('The open project changed.'));
+    if (expected !== this.vault) return Promise.reject(new Error(t('The open project changed.')));
     return this.manageVaultChange(async (vault) => {
-      if (expected !== vault || this.vault !== vault) throw new Error('The open project changed.');
+      if (expected !== vault || this.vault !== vault) throw new Error(t('The open project changed.'));
       try { return await action(); }
       finally {
         if (changesFiles) {
@@ -2664,7 +2664,7 @@ export class Workspace {
       restoreArchives: restoreFrom ? true : undefined };
     if (vault instanceof MobileSyncVault) {
       if (restoreFrom || archives.some((entry) => !('text' in entry)) || change.relocation?.kind && change.relocation.kind !== 'note'
-        || change.updates.some(({ path }) => !isMarkdown(path))) throw new Error('Choose Markdown notes for this synced project operation.');
+        || change.updates.some(({ path }) => !isMarkdown(path))) throw new Error(t('Choose Markdown notes for this synced project operation.'));
       const relocation = change.relocation;
       const updates: SyncedNoteChange[] = change.updates.map(({ path, previous, markdown }) => ({
         path: path === relocation?.to ? relocation.from : path, previous, destination: path, markdown,
@@ -2683,7 +2683,7 @@ export class Workspace {
       return recorded;
     }
     const history = await this.recovery.vaultChanges(vault.root);
-    if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
+    if (history.pending) throw new Error(t('Use Undo last project change to recover the interrupted operation first.'));
     await this.recordVaultChangeNotes(vault, recorded, false);
     check?.();
     await this.recovery.saveVaultChanges(vault.root, { ...history, pending: recorded });
@@ -2713,18 +2713,18 @@ export class Workspace {
       const history = await this.recovery.vaultChanges(vault.root);
       const undoStack = history.undo ?? (history.last ? [history.last] : []);
       const redoStack = history.redo ?? [];
-      if (redo && history.pending) throw new Error('Undo the interrupted operation before redoing a change.');
+      if (redo && history.pending) throw new Error(t('Undo the interrupted operation before redoing a change.'));
       const recorded = history.pending ?? (redo ? redoStack : undoStack).at(-1);
       if (mcpBatchId) {
         if (history.pendingUndo || recorded?.mcpBatchId !== mcpBatchId) {
-          throw new Error('This MCP batch is no longer available to undo here.');
+          throw new Error(t('This MCP batch is no longer available to undo here.'));
         }
         const checkProject = check;
         check = () => {
           checkProject?.();
           for (const { path } of recorded.updates) {
             const document = this.documents.get(path);
-            if (document?.dirty || document?.saving) throw new Error(`Save or discard local changes to “${path}” before undoing the batch.`);
+            if (document?.dirty || document?.saving) throw new Error(t("Save or discard local changes to “{path}” before undoing the batch.", { path }));
           }
         };
         check();
@@ -2814,7 +2814,7 @@ export class Workspace {
       }
       await this.queueRecovery(async () => {
         for (const [path, destination] of moved) if (kinds.get(path) === 'note') await this.recovery.moveBackups(vault.root, path, destination);
-      }).catch((error) => { this.error = 'Could not move automatic backup history. ' + message(error); });
+      }).catch((error) => { this.error = t('Could not move automatic backup history. {reason}', { reason: message(error) }); });
       this.clearNoteIndex();
       this.canvasIndex.clear();
     }
@@ -2862,12 +2862,12 @@ export class Workspace {
 
   private async manageFiles<T>(action: (vault: DesktopVault, prepareToWrite: () => Promise<void>) => Promise<T>, deferEditingLock = false) {
     const vault = this.vault;
-    if (!vault || this.busy) throw new Error('Open a project and wait for any current file operations to finish.');
+    if (!vault || this.busy) throw new Error(t('Open a project and wait for any current file operations to finish.'));
     this.busy = true;
     this.error = '';
     const prepareToWrite = async () => {
       this.managingFiles = true;
-      if (!(await this.flush())) throw new Error('Save or copy the current draft before changing project files.');
+      if (!(await this.flush())) throw new Error(t('Save or copy the current draft before changing project files.'));
     };
     try {
       if (!deferEditingLock) await prepareToWrite();
@@ -2886,7 +2886,7 @@ export class Workspace {
       this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'folder' });
       if (createNote) {
         try { await this.createInVault(vault, folderNoteFilePath(path), this.newNoteMarkdown(), { createParents: false }); }
-        catch (error) { return `Could not add a folder note to “${path}”. ${message(error)}`; }
+        catch (error) { return t("Could not add a folder note to “{path}”. {reason}", { path, reason: message(error) }); }
       }
     };
     return createNote ? this.manageVaultChange(create) : this.manageFiles(create);
@@ -2904,7 +2904,7 @@ export class Workspace {
 
   async finishPluginAttachment(vault: DesktopVault, stream: { path: string; replacing: boolean; finish: () => Promise<void> }, active: () => boolean) {
     await this.manageFiles(async (current) => {
-      if (current !== vault || !active()) throw new Error('Project access is no longer active.');
+      if (current !== vault || !active()) throw new Error(t('Project access is no longer active.'));
       await stream.finish();
       this.addImportedFile(stream.path, vault);
       if (stream.replacing) {
@@ -2926,7 +2926,7 @@ export class Workspace {
 
   async deletePluginPath(vault: DesktopVault, path: string, kind: VaultEntry['kind'], recursive: boolean, active: () => boolean) {
     await this.manageFiles(async (current) => {
-      if (current !== vault) throw new Error('Project access is no longer active.');
+      if (current !== vault) throw new Error(t('Project access is no longer active.'));
       await vault.deletePluginPath(path, kind, recursive, active);
       const deleted = (entry: VaultEntry) => entry.path === path || (recursive && entry.path.startsWith(path + '/'));
       const previous = this.entries;
@@ -2951,14 +2951,14 @@ export class Workspace {
           const link = markdownFileLink(note.active, path, fileName(path));
           links.push(imageType(path) ? `!${link}` : link);
         } catch (error) {
-          problem = `Could not attach “${name}”. ${message(error)}`;
+          problem = t("Could not attach “{name}”. {reason}", { name, reason: message(error) });
           break;
         }
       }
       if (links.length) {
         const markdown = links.join('\n\n');
         if (!insert?.(markdown)) note.change(note.draft + attachmentBlock(markdown, note.draft, ''));
-        if (!(await note.flush())) problem = `${problem ? problem + ' ' : ''}The attachment links are in your unsaved draft.`;
+        if (!(await note.flush())) problem = `${problem ? problem + ' ' : ''}${t('The attachment links are in your unsaved draft.')}`;
       }
       if (importedIndexableFile) this.startIndex(vault, this.indexMisses);
       return { count: links.length, problem };
@@ -2977,7 +2977,7 @@ export class Workspace {
       const document = this.documents.get(notePath);
       if (document) {
         document.change(append(document.draft));
-        if (!(await document.flush())) throw new Error('The note link is in your unsaved draft.');
+        if (!(await document.flush())) throw new Error(t('The note link is in your unsaved draft.'));
       } else {
         const raw = await vault.readNote(notePath);
         const markdown = diskText(append(editorText(raw)), raw);
@@ -2990,7 +2990,7 @@ export class Workspace {
 
   async duplicateNote(path: string, destination: string) {
     return this.manageVaultChange(async (vault) => {
-      if (!this.notes.some((note) => note.path === path)) throw new Error('The source note is no longer available.');
+      if (!this.notes.some((note) => note.path === path)) throw new Error(t('The source note is no longer available.'));
       return this.createInVault(vault, destination, await vault.readNote(path));
     });
   }
@@ -2998,13 +2998,13 @@ export class Workspace {
   async extractNote(origin: string, expected: string, range: NoteRange, destination: string) {
     return this.manageNote(origin, async (vault) => {
       const entries = await this.compositionEntries(vault);
-      if (!entries.some(({ path, kind }) => path === origin && kind === 'note')) throw new Error('The source note is no longer available.');
+      if (!entries.some(({ path, kind }) => path === origin && kind === 'note')) throw new Error(t('The source note is no longer available.'));
       const parent = parentPath(destination);
-      if (parent && !entries.some(({ path, kind }) => path === parent && kind === 'folder')) throw new Error('The destination folder is no longer available.');
+      if (parent && !entries.some(({ path, kind }) => path === parent && kind === 'folder')) throw new Error(t('The destination folder is no longer available.'));
       const key = destination.normalize('NFC').toLowerCase();
-      if (entries.some(({ path }) => path.normalize('NFC').toLowerCase() === key)) throw new Error('A file or folder with this name already exists.');
+      if (entries.some(({ path }) => path.normalize('NFC').toLowerCase() === key)) throw new Error(t('A file or folder with this name already exists.'));
       const raw = await vault.readNote(origin);
-      if (editorText(raw) !== expected) throw new Error('The source note changed. Select the text again before extracting it.');
+      if (editorText(raw) !== expected) throw new Error(t('The source note changed. Select the text again before extracting it.'));
       const { planExtraction } = await import('./note-composition');
       const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
       const plan = planExtraction(files, origin, expected, range, destination);
@@ -3031,15 +3031,15 @@ export class Workspace {
 
   async previewMerge(source: string, destination: string, placement: MergePlacement): Promise<MergePreview> {
     const vault = this.vault;
-    if (!vault || this.busy) throw new Error('Open a project and wait for the current file operation to finish.');
+    if (!vault || this.busy) throw new Error(t('Open a project and wait for the current file operation to finish.'));
     return this.planVaultMerge(vault, source, destination, placement);
   }
 
   async mergeNotes(preview: MergePreview, onRelocated?: (paths: ReadonlyMap<string, string>) => void) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== preview.vault) throw new Error('The active project changed. Preview the merge again.');
+      if (vault !== preview.vault) throw new Error(t('The active project changed. Preview the merge again.'));
       const current = await this.planVaultMerge(vault, preview.source, preview.destination, preview.placement);
-      if (!sameVaultChange(preview, current)) throw new Error('Project files changed after the preview. Preview the merge again.');
+      if (!sameVaultChange(preview, current)) throw new Error(t('Project files changed after the preview. Preview the merge again.'));
       const previous = this.entries;
       await this.commitVaultChange(vault, current);
       const item = previous.find(({ path }) => path === preview.destination)?.syncItem;
@@ -3054,7 +3054,7 @@ export class Workspace {
     const { files, notes, canvases } = await this.vaultLinkSnapshot(vault);
     const origin = notes.find(({ path }) => path === source);
     const retained = notes.find(({ path }) => path === destination);
-    if (source === destination || !origin || !retained) throw new Error('Choose two different notes in this project.');
+    if (source === destination || !origin || !retained) throw new Error(t('Choose two different notes in this project.'));
     const [{ planMerge }, { projectLinks, rewriteCanvasLinks }] = await Promise.all([import('./note-composition'), import('./vault-change-links')]);
     const { aliases } = projectLinks(files, notes);
     const plan = planMerge(files, source, editorText(origin.previous), destination, editorText(retained.previous), placement, aliases);
@@ -3064,7 +3064,7 @@ export class Workspace {
       })),
       ...canvases.map((entry) => ({ ...entry, markdown: rewriteCanvasLinks(entry.previous, entry.path, plan.rewrite, plan.retarget) })),
     ].filter(({ previous, markdown }) => previous !== markdown);
-    return { title: 'Merge notes', vault, source, destination, placement, updates, archives: [{ path: source, text: origin.previous }] };
+    return { title: t('Merge notes'), vault, source, destination, placement, updates, archives: [{ path: source, text: origin.previous }] };
   }
 
   private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal, skipped?: Set<string>, includeIgnored = false) {
@@ -3079,20 +3079,20 @@ export class Workspace {
       const batch = await Promise.all(text.slice(offset, offset + 8).map(async ({ path }) => {
         try { return { path, previous: await this.vaultChangeNote(vault, path) }; }
         catch (error) {
-          if (!skipped) throw new Error(`Could not check links in “${path}”. ${message(error)}`);
+          if (!skipped) throw new Error(t("Could not check links in “{path}”. {reason}", { path, reason: message(error) }));
           skipped.add(path);
         }
       }));
       for (const entry of batch) if (entry) (isCanvas(entry.path) ? canvases : notes).push(entry);
     }
     signal?.throwIfAborted();
-    if (this.vault !== vault) throw new Error('The project changed while loading the preview.');
+    if (this.vault !== vault) throw new Error(t('The project changed while loading the preview.'));
     return { entries, files: entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), notes, canvases };
   }
 
   async findBrokenVaultLinks(signal: AbortSignal) {
     const vault = this.vault;
-    if (!vault) throw new Error('Open a local project to repair links.');
+    if (!vault) throw new Error(t('Open a local project to repair links.'));
     const snapshot = await this.vaultLinkSnapshot(vault, signal);
     const { brokenProjectLinks } = await import('./vault-change-links');
     signal.throwIfAborted();
@@ -3101,7 +3101,7 @@ export class Workspace {
 
   async findVaultAttachmentCopies(signal: AbortSignal) {
     const vault = this.vault;
-    if (!vault?.storageCapabilities.fingerprintAttachments) throw new Error('Open a local project to consolidate attachments.');
+    if (!vault?.storageCapabilities.fingerprintAttachments) throw new Error(t('Open a local project to consolidate attachments.'));
     const entries = await this.compositionEntries(vault, signal);
     const { findAttachmentCopies } = await import('./vault-change-attachments');
     return findAttachmentCopies(vault, entries, signal);
@@ -3109,7 +3109,7 @@ export class Workspace {
 
   async checkProjectHealth(signal: AbortSignal) {
     const vault = this.vault;
-    if (!vault) throw new Error('Open a local project to check its health.');
+    if (!vault) throw new Error(t('Open a local project to check its health.'));
     const missingLinks = new Set<string>();
     const unreadableAttachments = new Set<string>();
     const [snapshot, links, attachments] = await Promise.all([
@@ -3120,7 +3120,7 @@ export class Workspace {
     const duplicatesChecked = vault.storageCapabilities.fingerprintAttachments;
     const copies = duplicatesChecked ? await attachments.findAttachmentCopies(vault, snapshot.entries, signal,
       { includeAll: true, onUnreadable: (path) => unreadableAttachments.add(path) }) : [];
-    if (this.vault !== vault) throw new Error('The active project changed. Run the health check again.');
+    if (this.vault !== vault) throw new Error(t('The active project changed. Run the health check again.'));
     const eligible = new Set(attachments.consolidatableAttachments(snapshot.entries));
     const duplicates = copies.map((group) => ({ ...group, keep: attachments.duplicateConsolidationTarget(group.paths, eligible) }));
     const unused = [...eligible].filter((path) => !referenced.has(path)).sort((a, b) => a.localeCompare(b));
@@ -3129,33 +3129,33 @@ export class Workspace {
 
   async previewMaintenance(request: MaintenanceRequest, signal?: AbortSignal) {
     const vault = this.vault;
-    if (!vault || this.busy) throw new Error('Open a project and wait for the current file operation to finish.');
+    if (!vault || this.busy) throw new Error(t('Open a project and wait for the current file operation to finish.'));
     return this.planMaintenance(vault, request, signal);
   }
 
   async applyMaintenance(expected: MaintenanceChange) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected.vault) throw new Error('The active project changed. Review the affected files again.');
+      if (vault !== expected.vault) throw new Error(t('The active project changed. Review the affected files again.'));
       const current = await this.planMaintenance(vault, expected.request);
-      if (!sameVaultChange(expected, current)) throw new Error('Project files changed after the preview. Review the affected files again.');
+      if (!sameVaultChange(expected, current)) throw new Error(t('Project files changed after the preview. Review the affected files again.'));
       if (current.updates.length || current.archives?.length) await this.commitVaultChange(vault, current);
     });
   }
 
   private async planMaintenance(vault: DesktopVault, request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceChange> {
     if (request.kind === 'consolidate' && !vault.storageCapabilities.fingerprintAttachments) {
-      throw new Error('Open a local project to consolidate attachments.');
+      throw new Error(t('Open a local project to consolidate attachments.'));
     }
     const snapshot = await this.vaultLinkSnapshot(vault, signal, undefined, request.kind === 'consolidate');
     const { repairProjectLinks, retargetProjectAttachments } = await import('./vault-change-links');
     signal?.throwIfAborted();
-    if (request.kind === 'repair') return { title: 'Repair links', request, vault,
+    if (request.kind === 'repair') return { title: t('Repair links'), request, vault,
       updates: repairProjectLinks(snapshot, request.source, request.destination, request.fragment) };
 
     const { verifyAttachmentCopies } = await import('./vault-change-attachments');
     const fingerprint = await verifyAttachmentCopies(vault, snapshot.entries, request.keep, request.copies, signal);
     signal?.throwIfAborted();
-    return { title: 'Consolidate attachments', request, vault,
+    return { title: t('Consolidate attachments'), request, vault,
       updates: retargetProjectAttachments(snapshot, new Map(request.copies.map((path) => [path, request.keep]))),
       archives: request.copies.map((path) => ({ path, fingerprint, keep: request.keep })),
     };
@@ -3163,7 +3163,7 @@ export class Workspace {
 
   private async compositionEntries(vault: DesktopVault, signal?: AbortSignal) {
     const { entries, skippedFolders } = await vault.list(signal);
-    if (skippedFolders) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
+    if (skippedFolders) throw new Error(t('Some folders could not be read. Restore access to them so Lode can update links across the project.'));
     return entries;
   }
 
@@ -3174,7 +3174,7 @@ export class Workspace {
     for (let offset = 0; offset < affected.length; offset += 8) {
       const batch = await Promise.all(affected.slice(offset, offset + 8).map(async ({ path }) => {
         const original = originals.get(path);
-        const previous = original ?? await vault.readNote(path).catch((error) => { throw new Error(`Could not check links in “${path}”. ${message(error)}`); });
+        const previous = original ?? await vault.readNote(path).catch((error) => { throw new Error(t("Could not check links in “{path}”. {reason}", { path, reason: message(error) })); });
         const text = original === undefined ? previous : editorText(previous);
         const rewritten = plan.rewrite(text, path);
         const markdown = rewritten === text ? previous : original === undefined ? rewritten : diskText(rewritten, previous);
@@ -3263,11 +3263,11 @@ export class Workspace {
     onRelocated?: (paths: ReadonlyMap<string, string>) => void, backgroundPreparation = false, attachmentOwner?: string) {
     const updateLinks = Boolean(plugin || attachmentOwner) || this.linkSettings.updateLinks;
     if (!this.vault) {
-      if (this.busy) throw new Error('Wait for the current project operation to finish.');
+      if (this.busy) throw new Error(t('Wait for the current project operation to finish.'));
       this.busy = this.managingFiles = true;
       try {
         if (backgroundPreparation) await new Promise((resolve) => setTimeout(resolve, 0));
-        if (!(await this.flush())) throw new Error('Save your sample notes before moving files.');
+        if (!(await this.flush())) throw new Error(t('Save your sample notes before moving files.'));
         const entries = loadSampleProject();
         const { paths } = planRelocation(entries, requested);
         if (!paths.size) return { paths, updated: 0 };
@@ -3291,7 +3291,7 @@ export class Workspace {
     }
     const relocate = async (vault: DesktopVault, prepareToWrite: () => Promise<void>) => {
       const check = () => {
-        if (plugin && !plugin.active()) throw new Error('Project access is no longer active.');
+        if (plugin && !plugin.active()) throw new Error(t('Project access is no longer active.'));
       };
       if (plugin) for (const [path, destination] of requested) {
         await vault.checkPluginPath(path, plugin.kind, 'exists', plugin.active);
@@ -3302,19 +3302,19 @@ export class Workspace {
         const current = new Map(entries.map(({ path, syncItem }) => [path, syncItem]));
         for (const { path, syncItem } of this.entries) {
           if (syncItem && requested.has(path) && current.get(path) !== syncItem) {
-            throw new Error('A selected synced file changed paths. Refresh the project and select it again.');
+            throw new Error(t('A selected synced file changed paths. Refresh the project and select it again.'));
           }
         }
       }
       if (createArchive) {
         if (entries.some(({ path }) => path.toLowerCase() === projectArchiveFolder.toLowerCase())) {
-          throw new Error('The Archive path changed. Review the destinations again.');
+          throw new Error(t('The Archive path changed. Review the destinations again.'));
         }
         entries.push({ path: projectArchiveFolder, kind: 'folder' });
       }
       const { moves, paths } = planRelocation(entries, requested);
       if (!moves.length) return { paths, updated: 0 };
-      if (skippedFolders) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
+      if (skippedFolders) throw new Error(t('Some folders could not be read. Restore access to them so Lode can update links across the project.'));
 
       const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
       const notes = entries.filter(({ kind }) => kind === 'note');
@@ -3379,14 +3379,14 @@ export class Workspace {
           changes.push({ path, previous, destination: path, markdown });
         }
         check();
-        const title = moves.length === 1 ? `Move ${fileName(moves[0].from)}` : `Move ${moves.length} notes`;
-        await vault.changeNotes(encoder.encode(title).length <= 240 ? title : 'Move note', changes);
+        const title = moves.length === 1 ? t("Move {name}", { name: fileName(moves[0].from) }) : t("Move {count} notes", { count: moves.length });
+        await vault.changeNotes(encoder.encode(title).length <= 240 ? title : t('Move note'), changes);
         const displayed = await this.reloadProjectFiles(vault);
         onRelocated?.(displayed);
         return { paths: displayed, updated: updates.length };
       }
       if (plugin?.journal) {
-        if (moves.length !== 1 || createArchive) throw new Error('Move one project entry at a time.');
+        if (moves.length !== 1 || createArchive) throw new Error(t('Move one project entry at a time.'));
         const [move] = moves;
         const fingerprint = move.kind === 'attachment' ? await vault.attachmentIdentity(move.from) : undefined;
         const expected = plugin.expectedSource;
@@ -3394,7 +3394,7 @@ export class Workspace {
         if (expected !== undefined && expected !== (raw === undefined ? fingerprint : editorText(raw))) {
           throw new Error(t('The file changed after the preview. Request a new proposal.'));
         }
-        await this.commitVaultChange(vault, { title: `Move ${move.from}`, updates,
+        await this.commitVaultChange(vault, { title: t("Move {path}", { path: move.from }), updates,
           relocation: { ...move, paths: [...paths.keys()], note: raw, fingerprint } }, check);
         onRelocated?.(paths);
         return { paths, updated: updates.length };
@@ -3434,7 +3434,7 @@ export class Workspace {
           catch { restoreErrors.add(projectArchiveFolder); }
         }
         if (!restoreErrors.size) {
-          const explanation = changedFiles ? 'The move was rolled back.' : 'Could not complete the move.';
+          const explanation = changedFiles ? t('The move was rolled back.') : t('Could not complete the move.');
           throw new Error(`${explanation} ${message(error)}`);
         }
 
@@ -3455,7 +3455,7 @@ export class Workspace {
           this.clearNoteIndex();
           this.startIndex(vault, current.skippedFolders);
         } catch { /* The next refresh can reconcile the on-disk state. */ }
-        throw new RelocationError('Could not restore these files after the move: ' + [...restoreErrors].join(', ') + '. ' + message(error), remainingPaths);
+        throw new RelocationError(t('Could not restore these files after the move: {files}. {reason}', { files: [...restoreErrors].join(', '), reason: message(error) }), remainingPaths);
       }
 
       if (movedSizes.size) await this.queueRecovery(async () => {
@@ -3465,7 +3465,7 @@ export class Workspace {
           await this.recovery.trimBackups(vault.root, destination, this.backupSettings[backupTier(bytes)].copies);
         }
       }).catch((error) => {
-        this.error = 'Could not move automatic backup history. ' + message(error);
+        this.error = t('Could not move automatic backup history. {reason}', { reason: message(error) });
       });
       this.entries = entries.map((entry) => paths.has(entry.path) ? { ...entry, path: paths.get(entry.path)! } : entry);
       for (const [path, destination] of paths) {
@@ -3564,9 +3564,9 @@ export class Workspace {
 
   async trashAttachments(expected: DesktopVault, paths: readonly string[], onlyUnused: boolean) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed. Review the attachments again.');
+      if (vault !== expected) throw new Error(t('The active project changed. Review the attachments again.'));
       if (vault.synced) {
-        if (paths.length !== 1 || onlyUnused) throw new Error('Delete one synced attachment at a time from the file list.');
+        if (paths.length !== 1 || onlyUnused) throw new Error(t('Delete one synced attachment at a time from the file list.'));
         await vault.trashSyncedAttachment(paths[0]);
         this.entries = this.entries.filter(({ path }) => path !== paths[0]);
         return;
@@ -3574,22 +3574,22 @@ export class Workspace {
       const archives: VaultArchive[] = [];
       for (const path of paths) archives.push({ path, fingerprint: await vault.attachmentIdentity(path) });
       if (onlyUnused && (await this.unusedAttachments(vault, paths)).length !== paths.length) {
-        throw new Error('Attachment links changed. Review the attachments again before moving them to Trash.');
+        throw new Error(t('Attachment links changed. Review the attachments again before moving them to Trash.'));
       }
-      await this.commitVaultChange(vault, { title: paths.length === 1 ? `Trash ${paths[0]}` : 'Trash unused attachments', updates: [], archives });
+      await this.commitVaultChange(vault, { title: paths.length === 1 ? t("Trash {path}", { path: paths[0] }) : t('Trash unused attachments'), updates: [], archives });
     });
   }
 
   async restoreFromTrash(expected: DesktopVault, stored: string, destination: string, folderOrigin?: string) {
     return this.manageVaultChange(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed. Reopen Lode Trash.');
+      if (vault !== expected) throw new Error(t('The active project changed. Reopen Lode Trash.'));
       if (folderOrigin) {
         const archive = { path: destination, children: await vault.changeFolderSnapshot(stored), originalPath: folderOrigin };
         await this.commitVaultChange(vault, { title: t('Restore {path}', { path: destination }), updates: [], archives: [archive] }, undefined, stored);
         return;
       }
       const history = await this.recovery.vaultChanges(vault.root);
-      if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
+      if (history.pending) throw new Error(t('Use Undo last project change to recover the interrupted operation first.'));
       await vault.restoreTrash(stored, destination);
       this.addImportedFile(destination);
       this.onPluginEvent?.(vault, { type: 'file-restore', path: destination, kind: isMarkdown(destination) ? 'note' : 'attachment' });
@@ -3616,8 +3616,8 @@ export class Workspace {
     return this.manageVaultChange(async (vault) => {
       await vault.checkPluginPath(path, kind, 'exists', active);
       const archive = await this.snapshotTrashEntry(vault, path, kind);
-      const recorded = await this.commitVaultChange(vault, { title: `Trash ${path}`, updates: [], archives: [archive] }, () => {
-        if (!active()) throw new Error('Project access is no longer active.');
+      const recorded = await this.commitVaultChange(vault, { title: t("Trash {path}", { path }), updates: [], archives: [archive] }, () => {
+        if (!active()) throw new Error(t('Project access is no longer active.'));
       });
       return recorded.archives[0].stored.split('/')[1];
     });
@@ -3626,15 +3626,15 @@ export class Workspace {
   async restorePluginEntry(id: string, authorize: (kind: VaultEntry['kind']) => boolean, destination?: string) {
     return this.manageVaultChange(async (vault) => {
       const item = (await vault.listTrash(true)).find(({ stored, original }) => original && stored.split('/')[1] === id);
-      if (!item?.original) throw new Error('This project trash entry is unavailable.');
+      if (!item?.original) throw new Error(t('This project trash entry is unavailable.'));
       const path = destination ?? item.original;
       const kind = item.folder ? 'folder' : isMarkdown(item.original) ? 'note' : 'attachment';
       const active = () => authorize(kind);
       await vault.checkPluginPath(path, kind, 'new', active);
       const archive = kind === 'note' ? { path, text: await vault.readChangeText(item.stored) }
         : kind === 'folder' ? { path, children: await vault.changeFolderSnapshot(item.stored) } : { path, fingerprint: await vault.attachmentIdentity(item.stored) };
-      await this.commitVaultChange(vault, { title: `Restore ${path}`, updates: [], archives: [{ ...archive, originalPath: item.original }] }, () => {
-        if (!active()) throw new Error('Project access is no longer active.');
+      await this.commitVaultChange(vault, { title: t("Restore {path}", { path }), updates: [], archives: [{ ...archive, originalPath: item.original }] }, () => {
+        if (!active()) throw new Error(t('Project access is no longer active.'));
       }, item.stored);
       return path;
     });
@@ -3642,9 +3642,9 @@ export class Workspace {
 
   async createTagPage(input: string) {
     const name = tagName(input);
-    if (!name) throw new Error('Choose a valid tag.');
+    if (!name) throw new Error(t('Choose a valid tag.'));
     return this.manageFiles(async (vault) => {
-      if (this.indexing) throw new Error('Wait for project indexing to finish before creating a tag page.');
+      if (this.indexing) throw new Error(t('Wait for project indexing to finish before creating a tag page.'));
       const existing = this.tagBranches.get(tagKey(name))?.pages[0];
       if (existing) return existing;
       const stem = `Tag - ${[...name.replaceAll('/', ' - ')].slice(0, 58).join('').trimEnd()}`;
@@ -3714,7 +3714,7 @@ export class Workspace {
     const scopedVault = this.vault;
     const check = (permission: PluginPermission) => {
       if (!scopedVault || this.vault !== scopedVault || !granted.includes(permission) || (scope && !scope.active())) {
-        throw new Error(`This operation needs ${permission} in the current project.`);
+        throw new Error(t("This operation needs {permission} in the current project.", { permission }));
       }
       return scopedVault;
     };
@@ -3722,7 +3722,7 @@ export class Workspace {
     const notes: NoteOperations = {
       list: async () => {
         check('vault:read');
-        if (scope && this.notes.length > 5000) throw new Error('This project contains too many notes for the plugin list limit.');
+        if (scope && this.notes.length > 5000) throw new Error(t('This project contains too many notes for the plugin list limit.'));
         return this.notes.map(({ path }) => ({ path, title: noteTitle(path) }));
       },
       read: async (path) => {
@@ -3734,7 +3734,7 @@ export class Workspace {
           const markdown = draft ?? await (scope.trusted ? vault.readNote(path) : vault.readNoteWithin(path, limit, scope.signal));
           check('vault:read');
           if (markdown === undefined || (!scope.trusted && new TextEncoder().encode(markdown).length > limit)) {
-            throw new Error('The note exceeds the plugin read limit.');
+            throw new Error(t('The note exceeds the plugin read limit.'));
           }
           return markdown;
         }
@@ -3813,12 +3813,12 @@ export class Workspace {
           await vault.checkPluginNotePath(path, false, active);
           const raw = await vault.readNoteWithin(path, limit, signal);
           allowed();
-          if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
-          if (editorText(raw) !== editorText(expected)) throw new Error('The note changed. Read it again before updating.');
+          if (raw === undefined) throw new Error(t('The note exceeds the plugin update limit.'));
+          if (editorText(raw) !== editorText(expected)) throw new Error(t('The note changed. Read it again before updating.'));
           const markdown = updateStructuredFrontmatter(raw, data);
-          if (new TextEncoder().encode(markdown).length > limit) throw new Error('The result exceeds the plugin update limit.');
+          if (new TextEncoder().encode(markdown).length > limit) throw new Error(t('The result exceeds the plugin update limit.'));
           if (markdown !== raw) await this.commitVaultChange(vault, {
-            title: 'Plugin frontmatter edit', updates: [{ path, previous: raw, markdown }],
+            title: t('Plugin frontmatter edit'), updates: [{ path, previous: raw, markdown }],
           }, allowed);
         });
       },
@@ -3837,8 +3837,8 @@ export class Workspace {
           await vault.checkPluginNotePath(path, false, active);
           const raw = await (scope.trusted ? vault.readNote(path) : vault.readNoteWithin(path, limit, signal));
           check('vault:modify');
-          if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
-          if (editorText(raw) !== editorText(expected)) throw new Error('The note changed. Read it again before updating.');
+          if (raw === undefined) throw new Error(t('The note exceeds the plugin update limit.'));
+          if (editorText(raw) !== editorText(expected)) throw new Error(t('The note changed. Read it again before updating.'));
           const source = editorText(markdown);
           if (source !== editorText(raw)) {
             await this.commitStoredNote(vault, path, raw, diskText(source, raw), () => { check('vault:modify'); });
@@ -3857,13 +3857,13 @@ export class Workspace {
             await vault.checkPluginNotePath(path, false, active);
             const raw = await vault.readNoteWithin(path, limit, signal);
             allowed();
-            if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
-            if (editorText(raw) !== editorText(expected)) throw new Error(`“${path}” changed. Read it again before updating.`);
+            if (raw === undefined) throw new Error(t('The note exceeds the plugin update limit.'));
+            if (editorText(raw) !== editorText(expected)) throw new Error(t("“{path}” changed. Read it again before updating.", { path }));
             const next = changes ? applyPluginProperties(raw, changes) : diskText(editorText(markdown!), raw);
-            if (new TextEncoder().encode(next).length > limit) throw new Error('The result exceeds the plugin update limit.');
+            if (new TextEncoder().encode(next).length > limit) throw new Error(t('The result exceeds the plugin update limit.'));
             if (editorText(next) !== editorText(raw)) updates.push({ path, previous: raw, markdown: next });
           }
-          if (updates.length) await this.commitVaultChange(vault, { title: 'Plugin batch edit', updates }, allowed);
+          if (updates.length) await this.commitVaultChange(vault, { title: t('Plugin batch edit'), updates }, allowed);
         });
       },
     };
@@ -3876,7 +3876,7 @@ export class Workspace {
         const permission = 'attachments:read';
         const vault = check(permission);
         if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) {
-          throw new Error('Choose an attachment in the current project.');
+          throw new Error(t('Choose an attachment in the current project.'));
         }
         const bytes = await vault.readAttachmentWithin(path, 512 * 1024, signal);
         check(permission);
@@ -3897,8 +3897,8 @@ export class Workspace {
   async pluginSearchPage(input: PluginSearchOptions, signal: AbortSignal, attachmentAccess: boolean): Promise<PluginSearchPage> {
     const options = pluginSearchOptions(input);
     const scope = input.scope ?? 'notes';
-    if (!['notes', 'attachments', 'all'].includes(scope)) throw new Error('Unknown search scope.');
-    if (scope !== 'notes' && !attachmentAccess) throw new Error('Attachment search requires attachments:read.');
+    if (!['notes', 'attachments', 'all'].includes(scope)) throw new Error(t('Unknown search scope.'));
+    if (scope !== 'notes' && !attachmentAccess) throw new Error(t('Attachment search requires attachments:read.'));
     const corpus = this.searchCorpus.filter(({ path, canvas, passages }) => !canvas &&
       (isMarkdown(path) ? scope !== 'attachments' : scope !== 'notes' && Boolean(passages?.length)));
     const page = await this.pluginSearch.run(corpus, { ...options, sort: 'relevance', excludedFolders: [] }, signal);

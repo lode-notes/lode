@@ -8,7 +8,7 @@
   import { compileFilter, summaryNames } from '../lib/bases/evaluate';
   import type { Workspace } from '../lib/workspace.svelte';
   import type { PluginBaseViewOption } from '@lode/plugin-sdk';
-  import { baseViewOptions, baseViewOptionValue } from '../lib/plugin-bases';
+  import { baseViewOptions, baseViewOptionValue, findBaseView } from '../lib/plugin-bases';
   import BaseFilterEditor from './BaseFilterEditor.svelte';
 
   let { model, base, view, busy, pluginViews = [], onsave, oncancel }: {
@@ -51,7 +51,8 @@
   let formulaSource = $state('');
   let error = $state('');
   let optionDraft = $state<Record<string, RawConfig>>({});
-  const options = $derived(pluginViews.find((view) => view.type === type)?.options ?? []);
+  const options = $derived(findBaseView(pluginViews, type)?.options ?? []);
+  const originalProvider = $derived(view && findBaseView(pluginViews, view.type));
   const choices = $derived([
     ...['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags', 'links', 'backlinks', 'embeds'].map((key) => 'file.' + key),
     ...new Set([
@@ -97,11 +98,11 @@
     event.preventDefault();
     error = '';
     try {
-      if (!name.trim()) throw new Error('Enter a view name.');
+      if (!name.trim()) throw new Error(t('Enter a view name.'));
       const columns = [...new Set(order.split('\n').map((line) => line.trim()).filter(Boolean))];
       let formula: { name: string; expression: string } | undefined;
       if (formulaName.trim() || formulaSource.trim()) {
-        if (!/^[\p{L}_][\p{L}\p{N}_ -]*$/u.test(formulaName.trim()) || !formulaSource.trim()) throw new Error('Enter a formula name and expression.');
+        if (!/^[\p{L}_][\p{L}\p{N}_ -]*$/u.test(formulaName.trim()) || !formulaSource.trim()) throw new Error(t('Enter a formula name and expression.'));
         compileExpression(formulaSource);
         formula = { name: formulaName.trim(), expression: formulaSource.trim() };
         const key = 'formula.' + formula.name;
@@ -110,7 +111,7 @@
       const baseChanges: RawConfig = {};
       if (globalFilter !== initialGlobalText) baseChanges.filters = readFilter(globalFilter);
       if (customName.trim() || customSource.trim()) {
-        if (!customName.trim() || !customSource.trim()) throw new Error('Enter a summary name and expression.');
+        if (!customName.trim() || !customSource.trim()) throw new Error(t('Enter a summary name and expression.'));
         compileExpression(customSource);
         baseChanges.summaries = { [customName.trim()]: customSource.trim() };
       }
@@ -142,8 +143,10 @@
     <label>{t("View name")} <input required bind:value={name} /></label>
     <label>{t("Layout")} <select bind:value={type}>
       <option value="table">{t('Table')}</option><option value="list">{t('List')}</option><option value="cards">{t('Gallery')}</option><option value="kanban">{t('Board')}</option>
-      {#each pluginViews as view (view.type)}<option value={view.type}>{view.title}</option>{/each}
-      {#if view && !baseLayouts.some((type) => type === view?.type) && !pluginViews.some(({ type }) => type === view?.type)}
+      {#each pluginViews as provider (provider.type)}
+        <option value={view && provider === originalProvider ? view.type : provider.type}>{provider.title}</option>
+      {/each}
+      {#if view && !baseLayouts.some((type) => type === view?.type) && !originalProvider}
         <option value={view.type}>{view.type}</option>
       {/if}
     </select></label>

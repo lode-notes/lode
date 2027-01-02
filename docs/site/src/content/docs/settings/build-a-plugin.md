@@ -49,7 +49,13 @@ Request only the permissions used by the plugin. Paste transforms receive the Ma
 
 Run `npm run watch` from the starter and use **Watch local package…** in **Settings → Community plugins** to try rebuilds in a disposable project. Select the plugin to see its project access diagnostics, and expand **Plugin logs** below the list for session messages. The development guide includes a compatibility harness that runs your bundle in Lode’s QuickJS runtime with mock host replies. For reusable adapters and real source ports, see the [Obsidian migration guide](migrate-obsidian-plugin.md#run-two-community-plugin-ports).
 
-## Share it when it’s ready
+## Localize your plugin
+
+Wrap all plugin-authored UI text in the plugin's `t(...)`, including menus, buttons, tooltips, accessibility labels, notices, and errors. Use a complete English message as the key, such as `t('Open {note}', { note })`, with named placeholders for dynamic values.
+
+Add translations under your plugin's `src/locales/<locale>.json`, one JSON file per language, and bundle the files with the plugin. For example, `src/locales/es.json` can contain `{ "Open {note}": "Abrir {note}" }`. Every plugin ships its own dictionaries, even in a repository with multiple plugins. Lode's app UI uses separate dictionaries under `src/lib/locales/`. Missing translations display the English message. See the [starter localization example](https://github.com/lode-notes/lode/tree/main/templates/github-plugin#localize-your-plugin-interface).
+
+## Share it when it's ready
 
 Keep your plugin in its own repository. Set the first release version in `manifest.json` and increment it for each update. The [starter’s release workflow](https://github.com/lode-notes/lode/tree/main/templates/github-plugin#publish-a-plugin) builds and publishes the package when you push a matching version tag, or when you merge a release version to `main` with the repository Actions variable `LODE_AUTO_RELEASE` set to `true`.
 

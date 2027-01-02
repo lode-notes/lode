@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte';
+import { call, compare, functions, list, number, type Argument, type Value } from './table-functions';
 export const tableFormulaComment = /^(<!--\s*TBLFM:\s*)(.*?)\s*-->$/;
 
 export function isTableMetadataComment(text: string) {
@@ -16,6 +18,16 @@ export function summarizeTableValues(values: string[], kind: 'sum' | 'mean') {
 }
 
 type Aggregation = 'sum' | 'mean' | 'min' | 'max' | 'count';
+type CustomAggregate = (values: readonly string[]) => number;
+const aggregates = new Map<string, CustomAggregate>();
+
+export function registerTableFormula(name: string, aggregate: CustomAggregate) {
+  const key = name.toLowerCase();
+  if (!/^[a-z]+$/.test(key) || ['sum', 'mean', 'min', 'max', 'count'].includes(key) || Object.hasOwn(functions, key) || aggregates.has(key))
+    throw new Error(t('Invalid or duplicate table formula name'));
+  aggregates.set(key, aggregate);
+  return () => { if (aggregates.get(key) === aggregate) aggregates.delete(key); };
+}
 
 function compensatedSum(numbers: readonly number[], scale = 1) {
   let total = 0;
@@ -57,7 +69,7 @@ interface CellReference { row?: string; column?: string }
 const cellReference = /(?:@(?<row>[<>I]|[+-]?\d+)(?:\$(?<column>[<>]|[+-]?\d+))?|\$(?<columnOnly>[<>]|[+-]?\d+))/;
 const reference = new RegExp('^' + cellReference.source + '$');
 const formulaToken = new RegExp('\\s*(' + cellReference.source +
-  '|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?|[a-zA-Z]+|\\.\\.|[+*/()-])', 'y');
+  /|"(?:[^"]|"")*"|\[[^\]]+\]|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z]+|\.\.|<=|>=|<>|!=|[=<>+*/,()-]/.source + ')', 'y');
 
 function readReference(token: string): CellReference | undefined {
   const groups = reference.exec(token)?.groups;
@@ -76,7 +88,7 @@ function resolveAddress(address: CellReference, current: Address, height: number
   const row = address.row ? resolveIndex(address.row, current.row, height) : fallback.row;
   const column = address.column ? resolveIndex(address.column, current.column, width) : fallback.column;
   if (row < 0 || row >= height || column < 0 || column >= width) {
-    throw new Error('A table formula refers to a cell outside the table.');
+    throw new Error(t('A table formula refers to a cell outside the table.'));
   }
   return { row, column };
 }
@@ -124,9 +136,9 @@ export function remapTableFormula(source: string, coordinates: TableCoordinates)
     if (equals < 0) return formula;
     const lhs = formula.slice(0, equals);
     const target = readReference(lhs.trim());
-    if (!target?.row || !target.column || /[+-]/.test(target.row + target.column)) return formula;
+    if ((!target?.column || /[+-]/.test(lhs)) && !/^\[[^\]]+\]$/.test(lhs.trim())) return formula;
     const rhs = formula.slice(equals + 1);
-    const oldDestination = resolveAddress(target, { row: 0, column: 0 }, height, width);
+    const oldDestination = resolveAddress(target ?? {}, { row: 0, column: 0 }, height, width);
     const mapped = mapCell(oldDestination);
     if (!mapped) return lhs.replace(lhs.trim(), brokenReference) + '=' + rhs;
     const destination: Address = mapped;
@@ -143,7 +155,8 @@ export function remapTableFormula(source: string, coordinates: TableCoordinates)
       return (row ? '@' + row : '') + (column ? '$' + column : '') || `@${address.row + 1}$${address.column + 1}`;
     }
 
-    const references = [...rhs.matchAll(new RegExp(cellReference.source, 'g'))];
+    const masked = rhs.replace(/"(?:[^"]|"")*"|\[[^\]]+\]/g, text => ' '.repeat(text.length));
+    const references = [...masked.matchAll(new RegExp(cellReference.source, 'g'))];
     let result = '';
     let offset = 0;
     for (let index = 0; index < references.length; index++) {
@@ -174,155 +187,191 @@ export function remapTableFormula(source: string, coordinates: TableCoordinates)
       result += rhs.slice(offset, start) + replacement;
       offset = end;
     }
-    return lhs.replace(lhs.trim(), write(destination, target)) + '=' + result + rhs.slice(offset);
+    return (target ? lhs.replace(lhs.trim(), write(destination, target)) : lhs) + '=' + result + rhs.slice(offset);
   }
 
-  return source.split('::').map((formula) => {
+  return splitAssignments(source).map((formula) => {
     try { return assignment(formula); }
     catch { return formula; } // Keep existing out-of-bounds references available for correction.
   }).join('::');
 }
 
-function* rangeValues(rows: string[][], start: Address, end: Address, destination: Address) {
-  const rowStart = Math.min(start.row, end.row);
-  const rowEnd = Math.max(start.row, end.row);
-  const columnStart = Math.min(start.column, end.column);
-  const columnEnd = Math.max(start.column, end.column);
-  if (rowStart <= destination.row && destination.row <= rowEnd &&
-    columnStart <= destination.column && destination.column <= columnEnd) {
-    throw new Error('A table formula cannot include its own result cell.');
-  }
-  for (let row = rowStart; row <= rowEnd; row++) {
-    for (let column = columnStart; column <= columnEnd; column++) yield rows[row][column];
-  }
-}
+export const formulaNames = () => ['sum','mean','min','max','count', ...Object.keys(functions), ...aggregates.keys()];
+export interface FormulaSheet { rows: string[][]; formulas: string[] }
+type ResolveSheet = (path: string, index: number, parent: FormulaSheet) => FormulaSheet | undefined;
 
-function evaluateFormula(source: string, rows: string[][], width: number, destination: Address) {
+// Compile to thunks so unused conditional branches never read dependencies.
+function compile(source: string, read: (ref: string, range: boolean) => Value,
+  external: Parameters<typeof call>[2]) {
   const tokens = new RegExp(formulaToken);
-  const invalid = () => new Error('Invalid table formula. Use arithmetic, cell references, or sum, mean, min, max and count.');
-  let token = '';
-  let depth = 0;
-
+  const invalid = () => Error(t('Invalid table formula.'));
+  let token = '', depth = 0;
   function advance() {
-    if (tokens.lastIndex === source.length) {
-      token = '';
-      return;
+    const previous = token;
+    if (tokens.lastIndex === source.length) token = '';
+    else {
+      const match = tokens.exec(source);
+      if (!match) throw invalid();
+      token = match[1];
     }
-    const match = tokens.exec(source);
-    if (!match) throw invalid();
-    token = match[1];
+    return previous;
   }
-
-  function take(expected: string) {
-    if (token !== expected) return false;
+  function take(value: string) {
+    if (token !== value) return false;
     advance();
     return true;
   }
-
-  function aggregate(kind: Aggregation) {
-    const first = readReference(token);
-    if (!first) throw invalid();
-    advance();
-    const start = resolveAddress(first, destination, rows.length, width);
-    let end = { ...start };
-    if (take('..')) {
-      const last = readReference(token);
-      if (!last) throw invalid();
-      advance();
-      end = resolveAddress(last, destination, rows.length, width, start);
-    } else if (!first.row) {
-      start.row = 0;
-      end.row = rows.length - 1;
-    } else if (!first.column) {
-      start.column = 0;
-      end.column = width - 1;
-    }
-    if (!take(')')) throw invalid();
-    const result = aggregateValues(rangeValues(rows, start, end, destination), kind);
-    if (result === undefined) throw new Error('A table formula needs numeric cells and a finite result.');
-    return result;
-  }
-
-  function atom(): number {
+  function atom(range: boolean): Argument {
     if (take('(')) {
-      if (++depth > 64) throw new Error('Table formula parentheses are nested too deeply.');
-      const result = expression();
+      const result = expression(false);
       if (!take(')')) throw invalid();
-      depth--;
       return result;
     }
-    const name = token.toLowerCase();
-    if (name === 'sum' || name === 'mean' || name === 'min' || name === 'max' || name === 'count') {
-      advance();
-      if (!take('(')) throw invalid();
-      return aggregate(name);
+    let raw = advance();
+    if (raw.startsWith('"')) return () => raw.slice(1,-1).replaceAll('""','"');
+    if (readReference(raw) || raw.startsWith('[')) {
+      if (take('..')) raw += '..' + advance();
+      return () => read(raw, range);
     }
-    const cell = readReference(token);
-    if (cell) {
-      const { row, column } = resolveAddress(cell, destination, rows.length, width);
-      if (row === destination.row && column === destination.column) {
-        throw new Error('A table formula cannot include its own result cell.');
+    if (Number.isFinite(numericTableValue(raw))) return () => Number(raw);
+    if (!raw || !take('(')) throw invalid();
+    const name = raw.toLowerCase();
+    const args: Argument[] = [];
+    if (!take(')')) {
+      do {
+        const vector = ['median','stdev','percentile','countif','sumif','index'].includes(name) && !args.length ||
+          name === 'sumif' && args.length === 2 || ['match','lookup'].includes(name) && args.length > 0 ||
+          !Object.hasOwn(functions,name);
+        args.push(expression(vector));
+      } while (take(','));
+      if (!take(')')) throw invalid();
+    }
+    return () => {
+      const custom = aggregates.get(name);
+      if (custom || ['sum','mean','max','min','count'].includes(name)) {
+        const values = args.flatMap(a => list(a()));
+        const result = custom ? custom(values) : aggregateValues(values, name as Aggregation);
+        if (result === undefined || !Number.isFinite(result)) throw Error(t('A table formula needs numeric cells and a finite result.'));
+        return result;
       }
-      advance();
-      const value = numericTableValue(rows[row][column]);
-      if (!Number.isFinite(value)) throw new Error('A table formula cell reference needs a finite number.');
-      return value;
-    }
-    const number = numericTableValue(token);
-    if (!Number.isFinite(number)) throw invalid();
-    advance();
-    return number;
+      return call(name,args,external);
+    };
   }
-
-  function factor() {
-    let sign = 1;
+  function expression(range: boolean, min = 1): Argument {
+    if (++depth > 64) throw Error(t('Table formula parentheses are nested too deeply.'));
+    let sign = 1, signed = false;
     while (token === '+' || token === '-') {
-      if (token === '-') sign = -sign;
-      advance();
+      signed = true;
+      if (advance() === '-') sign *= -1;
     }
-    return sign * atom();
-  }
-
-  function product() {
-    let result = factor();
-    while (token === '*' || token === '/') {
-      const operation = token;
-      advance();
-      const right = factor();
-      if (operation === '/' && right === 0) throw new Error('A table formula cannot divide by zero.');
-      result = operation === '*' ? result * right : result / right;
+    const first = atom(range);
+    let left: Argument = signed ? () => sign * number(first()) : first;
+    while (true) {
+      const priority = /^[*/]$/.test(token) ? 3 : /^[+-]$/.test(token) ? 2 : /^(=|<>|!=|<=?|>=?)$/.test(token) ? 1 : 0;
+      if (priority < min) break;
+      const op = advance(), a = left, b = expression(false,priority+1);
+      left = () => {
+        if (priority === 1) return compare(a(),op,b());
+        const x = number(a()), y = number(b());
+        if (op === '/' && !y) throw Error(t('A table formula cannot divide by zero.'));
+        return op === '+' ? x+y : op === '-' ? x-y : op === '*' ? x*y : x/y;
+      };
     }
-    return result;
+    depth--;
+    return left;
   }
-
-  function expression() {
-    let result = product();
-    while (token === '+' || token === '-') {
-      const operation = token;
-      advance();
-      const right = product();
-      result = operation === '+' ? result + right : result - right;
-    }
-    if (!Number.isFinite(result)) throw new Error('A table formula needs a finite result.');
-    return result;
-  }
-
   advance();
-  const result = expression();
+  const run = expression(false);
   if (token) throw invalid();
-  return result;
+  return run;
 }
 
-export function calculateTableFormulas(rows: string[][], width: number, formulas: string[]) {
-  for (const formula of formulas.flatMap((line) => line.split('::'))) {
-    if (formula.includes(brokenReference)) throw new Error('A table edit broke a formula reference (#REF!). Update the formula before recalculating.');
-    const assignment = /^([^=]+)=(.+)$/.exec(formula.trim());
-    const target = assignment && readReference(assignment[1].trim());
-    if (!assignment || !target?.row || !target.column || /[+-]/.test(target.row + target.column)) {
-      throw new Error('A table formula needs one destination cell, such as @2$3.');
-    }
-    const destination = resolveAddress(target, { row: 0, column: 0 }, rows.length, width);
-    const result = evaluateFormula(assignment[2].trim(), rows, width, destination);
-    rows[destination.row][destination.column] = formatResult(result);
+function splitAssignments(source: string) {
+  const lines: string[] = [];
+  let start = 0;
+  for (const match of source.matchAll(/"(?:[^"]|"")*"|\[[^\]]+\]|::/g)) {
+    if (match[0] !== '::') continue;
+    lines.push(source.slice(start, match.index));
+    start = match.index + 2;
   }
+  return [...lines, source.slice(start)];
+}
+
+export function calculateTableFormulas(rows: string[][], width: number, formulas: string[], resolve?: ResolveSheet) {
+  const root = {rows, formulas};
+  const sheets = new Map<string[][], ReturnType<typeof prepare>>();
+  let depth = 0, budget = 2_000_000;
+  function prepare(sheet: FormulaSheet) {
+    const grid = sheet.rows, height = grid.length, size = grid === rows ? width : grid[0].length;
+    const jobs = new Map<number,string>(), results = new Map<number,string>(), active = new Set<number>();
+    const aliases = new Map<string,string>();
+    for (const line of sheet.formulas.flatMap(splitAssignments)) {
+      if (line.replace(/"(?:[^"]|"")*"|\[[^\]]+\]/g, '').includes(brokenReference)) throw Error(t('A table edit broke a formula reference (#REF!). Update the formula before recalculating.'));
+      const assignment = /^([^=]+)=(.+)$/.exec(line.trim());
+      if (!assignment) throw Error(t('Invalid table formula.'));
+      const lhs = assignment[1].trim(), rhs = assignment[2].trim();
+      if (/^\[[^\]]+\]$/.test(lhs)) {
+        aliases.set(lhs,rhs);
+        continue;
+      }
+      const target = readReference(lhs);
+      if (!target?.column || /[+-]/.test(lhs)) throw Error(t('A table formula needs one destination cell, such as @2$3.'));
+      const dest = resolveAddress(target,{row:0,column:0},height,size);
+      for (let r = target.row ? dest.row : 1; r <= (target.row ? dest.row : height-1); r++) {
+        if (--budget < 0) throw Error('#LIMIT!');
+        jobs.set(r*size+dest.column,rhs);
+      }
+    }
+    function cell(row: number, column: number): string {
+      if (--budget < 0) throw Error('#LIMIT!');
+      const id = row*size+column;
+      if (!jobs.has(id)) return grid[row][column];
+      if (results.has(id)) return results.get(id)!;
+      if (active.has(id)) throw Error(t('#CYCLE! A table formula cannot include its own result cell.'));
+      if (++depth > 256) throw Error('#LIMIT!');
+      active.add(id);
+      const dest = {row,column};
+      const run = compile(jobs.get(id)!, (ref,range) => read(ref,range,dest), (path,index,ref) => {
+        const other = resolve?.(path,index,sheet);
+        if (!other) throw Error('#REF!');
+        const data = sheets.get(other.rows) ?? prepare(other);
+        return data.read(ref,false,dest);
+      });
+      const value = run();
+      if (typeof value === 'number' && !Number.isFinite(value)) throw Error(t('A table formula needs a finite result.'));
+      const text = typeof value === 'number' ? formatResult(value) : Array.isArray(value) ? value.join(', ') : value;
+      if (text.length > 65536) throw Error('#LIMIT!');
+      results.set(id,text);
+      active.delete(id);
+      depth--;
+      return text;
+    }
+    function read(raw: string, range: boolean, dest: Address): Value {
+      const ref = aliases.get(raw) ?? raw;
+      if (/^\[[^\]]+\]$/.test(ref)) {
+        const name = ref.slice(1,-1), col = grid[0].indexOf(name);
+        if (col < 0 || grid[0].lastIndexOf(name) !== col) throw Error('#NAME?');
+        if (range) return grid.slice(1).map((_,i) => cell(i+1,col));
+        if (dest.row >= height) throw Error('#REF!');
+        return cell(dest.row,col);
+      }
+      const parts = ref.split('..'), first = readReference(parts[0]), last = readReference(parts[1] ?? '');
+      if (!first || parts.length > 2 || parts.length === 2 && !last) throw Error('#REF!');
+      const a = resolveAddress(first,dest,height,size);
+      if (!last && (!range || first.row && first.column)) return cell(a.row,a.column);
+      const b = last ? resolveAddress(last,dest,height,size,a) : {...a};
+      if (!last && !first.row) { a.row = 0; b.row = height-1; }
+      if (!last && !first.column) { a.column = 0; b.column = size-1; }
+      const values: string[] = [];
+      for (let r = Math.min(a.row,b.row); r <= Math.max(a.row,b.row); r++)
+        for (let c = Math.min(a.column,b.column); c <= Math.max(a.column,b.column); c++) values.push(cell(r,c));
+      return values;
+    }
+    const data = {read,cell,jobs,results};
+    sheets.set(grid,data);
+    return data;
+  }
+  const data = prepare(root);
+  for (const id of data.jobs.keys()) data.cell(Math.floor(id/width),id%width);
+  for (const [id,value] of data.results) rows[Math.floor(id/width)][id%width] = value;
 }

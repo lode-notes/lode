@@ -12,8 +12,8 @@
     showSearch?: boolean;
   } = $props();
 
-  const modes = [{ id: 'dictionary', title: 'Dictionary' }, { id: 'thesaurus', title: 'Thesaurus' }] as const;
-  const parts: Record<string, string> = { n: 'Noun', v: 'Verb', a: 'Adjective', s: 'Adjective', r: 'Adverb', p: 'Phrase' };
+  const modes = $derived([{ id: 'dictionary', title: t('Dictionary') }, { id: 'thesaurus', title: t('Thesaurus') }] as const);
+  const parts = $derived<Record<string, string>>({ n: t('Noun'), v: t('Verb'), a: t('Adjective'), s: t('Adjective'), r: t('Adverb'), p: t('Phrase') });
   let term = $state('');
   let ready = $state(false);
   const results = $derived(query.word && ready ? lookup(query.word, library.selected) : undefined);
@@ -80,7 +80,7 @@
             {/each}
           </ol>
         {:else}
-          <p class="status" role="status">{showDictionary ? 'No definitions for' : 'No synonyms for'} “{query.word}”.</p>
+          <p class="status" role="status">{showDictionary ? t('No definitions for “{word}”.', { word: query.word }) : t('No synonyms for “{word}”.', { word: query.word })}</p>
         {/if}
       {/if}
     {:catch error}

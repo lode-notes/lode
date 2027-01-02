@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { importedDate, readImportedCommand } from './imported-template';
 import { frontmatter } from './frontmatter';
 import { formatLocalDate } from './local-date';
@@ -65,15 +66,15 @@ export async function expandTemplate(path: string, read: (path: string) => Promi
   let remainingText = 2_000_000;
 
   async function expand(path: string, stack: readonly string[]): Promise<string> {
-    if (stack.includes(path)) throw new Error(`Circular template include: ${[...stack, path].join(' → ')}.`);
-    if (stack.length > 16 || (stack.length && --remainingIncludes < 0)) throw new Error('Too many nested template includes.');
+    if (stack.includes(path)) throw new Error(t('Circular template include: {paths}.', { paths: [...stack, path].join(' → ') }));
+    if (stack.length > 16 || (stack.length && --remainingIncludes < 0)) throw new Error(t('Too many nested template includes.'));
     let source = sources.get(path);
     if (source === undefined) {
       source = (await read(path)).replace(/^\uFEFF/, '');
       source = slashTemplate(source)?.markdown ?? source;
       sources.set(path, source);
     }
-    if (stack.length && (remainingText -= source.length) < 0) throw new Error('The included templates are too large.');
+    if (stack.length && (remainingText -= source.length) < 0) throw new Error(t('The included templates are too large.'));
     let output = '';
     let start = 0;
     for (const match of source.matchAll(directive)) {
@@ -87,7 +88,7 @@ export async function expandTemplate(path: string, read: (path: string) => Promi
       } else if (action === 'include') {
         const relative = input.trim();
         target = `${folder}/${isMarkdown(relative) ? relative : `${relative}.md`}`;
-        if (!safeRelative(relative) || !paths.includes(target)) throw new Error(`Template include “${relative}” is unavailable.`);
+        if (!safeRelative(relative) || !paths.includes(target)) throw new Error(t('Template include “{path}” is unavailable.', { path: relative }));
       } else continue;
       output += source.slice(start, match.index) + await expand(target, [...stack, path]);
       start = match.index + match[0].length;

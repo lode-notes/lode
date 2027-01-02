@@ -90,7 +90,7 @@ test('plugin discovery stays offline until explicitly requested', { timeout: 75_
     const community = page.getByRole('dialog', { name: 'Community plugins' });
     const offlineSwitch = page.getByRole('switch', { name: 'Offline mode', exact: true });
     assert.equal(await offlineSwitch.isChecked(), true);
-    assert.equal(await page.getByRole('switch', { name: 'Automatically check for updates' }).isChecked(), false);
+    assert.equal(await page.getByLabel('Automatic updates', { exact: true }).inputValue(), 'off');
     await navigation.getByRole('button', { name: 'Community plugins', exact: true }).click();
     const catalog = community.getByRole('button', { name: 'Load plugin catalog' });
     const install = community.getByRole('button', { name: 'Install from file' });
@@ -1783,6 +1783,20 @@ for (const mobile of [false, true]) {
       if (reviewPackage) {
         await (await findCommand('Open project review')).click();
         const review = page.locator('.lode-project-review');
+        if (reviewPackage.manifest.settings?.some(setting => setting.id === 'overview')) {
+          const overview = review.locator('.review-overview');
+          await overview.getByText(/Open tasks · [1-9]/).waitFor();
+          await overview.getByText('Top tags · notes').waitFor();
+          if (reviewPackage.manifest.settings.some(setting => setting.id === 'heatmap-weeks')) {
+            const days = overview.locator('.review-days button');
+            await days.last().waitFor();
+            assert.ok(await days.count() >= 78);
+            await days.first().click();
+            assert.equal(await days.first().getAttribute('aria-pressed'), 'true');
+          }
+          await overview.getByText('Most edited · recent changes').waitFor();
+          await overview.getByText(/\d+ attachments/).waitFor();
+        }
         const broken = review.getByRole('listitem').filter({ hasText: 'Missing reference' });
         const overdue = review.getByRole('listitem').filter({ hasText: 'Send report' });
         const suggested = review.getByRole('listitem').filter({ hasText: 'Zebra Guide' });
@@ -1825,6 +1839,16 @@ for (const mobile of [false, true]) {
           return link.destination.path;
         }), 'Today.md');
 
+        await page.evaluate(() => {
+          window.fixture.unloadLibrary = window.fixture.api.notes.registerLibrary({
+            templates: { 'Shared.md': 'Agenda' },
+            commands: [{ title: 'Shared agenda', template: 'Shared.md', action: 'create' }],
+            settings: JSON.stringify({format:'lode-project-settings',version:1,settings:{appearance:{mode:'dark'}}}),
+          });
+        });
+        await (await findCommand('Shared agenda')).waitFor();
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.fixture.unloadLibrary());
         await peer.getByRole('button', { name: 'Settings', exact: true }).click();
         await peer.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Community plugins', exact: true }).click();
         await peer.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Review fixture/ }).click();
@@ -1837,6 +1861,8 @@ for (const mobile of [false, true]) {
         assert.equal(await enabled.isChecked(), true);
         await assert.rejects(page.evaluate(() => window.fixture.beforeRevocation.notes.read('Home.md')), /needs vault:read/);
         await assert.rejects(page.evaluate(() => window.fixture.api.notes.read('Home.md')), /needs vault:read/);
+        await assert.rejects(page.evaluate(() => window.fixture.api.notes.recentChanges()), /needs vault:read/);
+        await assert.rejects(page.evaluate(() => window.fixture.api.notes.registerLibrary({templates:{}})), /needs vault:read/);
         await assert.rejects(page.evaluate(() => window.fixture.api.notes.links('Home.md', '[[Today]]')), /needs vault:read/);
 
         await enabled.click();

@@ -418,9 +418,11 @@
   }));
   const community = new CommunityPlugins();
   const trustedPlugins = new TrustedPlugins((id, error) => community.record(id, 'error', error), (request, plugin) => {
-    const source = request.type === 'cli' ? 'command-line request' : 'system link';
-    return confirm(`Allow ${plugin.manifest.name} to handle the ${source} “${request.action}” in this project?`,
-      { title: 'Run plugin hook', kind: 'warning', okLabel: 'Run hook', cancelLabel: 'Cancel' });
+    const values = { plugin: plugin.manifest.name, action: request.action };
+    return confirm(request.type === 'cli'
+      ? t('Allow {plugin} to handle the command-line request “{action}” in this project?', values)
+      : t('Allow {plugin} to handle the system link “{action}” in this project?', values),
+      { title: t('Run plugin hook'), kind: 'warning', okLabel: t('Run hook'), cancelLabel: t('Cancel') });
   }, community.performance);
   const canvasViewer = $derived(trustedPlugins.canvasViewers[0]);
   const canvasEmbeds = $derived(canvasViewer && canvasNavigation.map((navigation) => ({ ...navigation, mount: canvasViewer.mount })));
@@ -450,10 +452,10 @@
     async write(path, field, expected, value) {
       const document = model.documents.get(path);
       const { source, disabled } = inlinePropertyHost.snapshot(path);
-      if (disabled || source === undefined) throw new Error('The target note cannot be edited right now.');
+      if (disabled || source === undefined) throw new Error(t('The target note cannot be edited right now.'));
       const data = readStructuredFrontmatter(source);
       const current = fieldValue(data, field.target.keys);
-      if (current !== expected || !compatible(field, current)) throw new Error('The property changed. Try again with the current value.');
+      if (current !== expected || !compatible(field, current)) throw new Error(t('The property changed. Try again with the current value.'));
       const nextData = setFieldValue(data, field.target.keys, value);
       if (!document) return model.editStoredFrontmatter(path, source, nextData);
       applyNoteFrontmatter(document, source, updateStructuredFrontmatter(source, nextData));
@@ -969,7 +971,9 @@
   let theme = $state.raw(loadTheme());
   let projectSettings = $state.raw<ProjectSettings>();
   let useProfileSettings = $state(false);
-  const activeProjectSettings = $derived(useProfileSettings ? undefined : projectSettings);
+  type Library = Parameters<NonNullable<NonNullable<TrustedPluginContextV15['notes']>['registerLibrary']>>[0];
+  let library = $state.raw<{ owner: string; data: Library; defaults?: ProjectSettings }>();
+  const activeProjectSettings = $derived(useProfileSettings ? undefined : projectSettings ?? library?.defaults);
   let projectSettingsReady = $state(false);
   let projectSettingsWriting = $state(false);
   let projectSettingsReadError = $state('');
@@ -1005,7 +1009,7 @@
   let recoveryRequest = 0;
   let selectedRecovery = $state.raw<RecoveryItem>();
   let loadingRecovery = $state(false);
-  const recoveryLabels = { previous: 'Previous version', outside: 'Other version', edits: 'Your edits', draft: 'Unsaved draft', backup: 'Automatic backup' };
+  const recoveryLabels = $derived({ previous: t('Previous version'), outside: t('Other version'), edits: t('Your edits'), draft: t('Unsaved draft'), backup: t('Automatic backup') });
 
   let dialog: HTMLDialogElement;
   let field = $state<HTMLInputElement | HTMLTextAreaElement>();
@@ -1065,7 +1069,7 @@
     .reduce((offset, id) => offset + (id === 'document' ? 0 : id === 'explorer' ? explorerWidth : widths[id]), 0));
   const activeItem = $derived(pane.active);
   const windowTitle = $derived.by(() => {
-    const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? 'Plugin view'
+    const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? t('Plugin view')
       : isMarkdown(activeItem) ? displayedNoteTitle(activeItem) : fileName(activeItem);
     const label = name || (panes.length > 1 ? t('Note pane {number}', { number: focusedPane + 1 }) : model.vault?.name);
     return label ? `${label} — Lode` : 'Lode';
@@ -1235,9 +1239,9 @@
     async function send(request: McpRequest | { action: 'prepareEdit'; id: string }
       | { action: 'prepareBatch'; id: string; selected: number[] } | { action: 'checkDaily'; id: string; path: string }) {
       await mcpWorkspaceReady;
-      if (!active()) throw new Error('MCP project access ended.');
+      if (!active()) throw new Error(t('MCP project access ended.'));
       const status = await invoke<McpStatus>('mcp_settings', { project: vault.root, request });
-      if (!active()) throw new Error('MCP project access ended.');
+      if (!active()) throw new Error(t('MCP project access ended.'));
       mcpSharingProject = status.sharing ? vault : undefined;
       if (request.action === 'status' || request.action === 'finishDraft') status.undoBatchId = await model.latestMcpBatch(vault);
       return status;
@@ -1251,40 +1255,40 @@
         const note = await model.createMcpDraft(vault, async () => {
           const status = await send({ action: 'status' });
           const draft = status.sharing?.drafts.find((candidate) => candidate.id === id);
-          if (!draft || (draft.kind !== undefined && draft.kind !== 'new')) throw new Error('This new note proposal is no longer available.');
+          if (!draft || (draft.kind !== undefined && draft.kind !== 'new')) throw new Error(t('This new note proposal is no longer available.'));
           return draft;
         }, active);
-        notify(`Saved ${note.path}`);
+        notify(t("Saved {path}", { path: note.path }));
         return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
       },
       async applyEdit(id: string) {
         const path = await model.applyMcpEdit(vault, async () => {
           const { preparedEdit } = await send({ action: 'prepareEdit', id });
-          if (!preparedEdit) throw new Error('This edit is no longer available.');
+          if (!preparedEdit) throw new Error(t('This edit is no longer available.'));
           return preparedEdit;
         }, active);
-        notify(`Saved ${path}`);
+        notify(t("Saved {path}", { path }));
         return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
       },
       async applyBatch(id: string, selected: number[]) {
         await model.applyMcpBatch(vault, id, async () => {
           const { preparedBatch } = await send({ action: 'prepareBatch', id, selected });
-          if (!preparedBatch) throw new Error('This batch is no longer available.');
+          if (!preparedBatch) throw new Error(t('This batch is no longer available.'));
           return preparedBatch;
         }, () => active() && mcpSharingProject === vault);
-        notify(`Applied ${selected.length} MCP edits`);
+        notify(t("Applied {count} MCP edits", { count: selected.length }));
         return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
       },
       async undoBatch(id: string) {
         await model.undoMcpBatch(vault, id, active);
-        notify('Undid MCP batch');
+        notify(t('Undid MCP batch'));
         return send({ action: 'status' });
       },
       async saveDaily(id: string) {
         const status = await send({ action: 'status' });
         const draft = status.sharing?.drafts.find((candidate) => candidate.id === id);
         const day = draft?.kind === 'daily' && parseJournalDate(draft.date, 'daily');
-        if (!day) throw new Error('This daily note proposal is no longer available.');
+        if (!day) throw new Error(t('This daily note proposal is no longer available.'));
         let choseFields = false;
         try {
           const path = await performJournalAction('daily', day, undefined, {
@@ -1366,7 +1370,7 @@
           };
         }),
         workspace: {
-          getLayout: () => { if (!active()) throw new Error('The workspace is unavailable.'); return getTrustedLayout(); },
+          getLayout: () => { if (!active()) throw new Error(t('The workspace is unavailable.')); return getTrustedLayout(); },
           setLayout: (tree) => changeTrustedLayout(tree, active),
           openView: (path, index = focusedPane) => active() && panes[index] ? openFileTab(path, index) : Promise.resolve(false),
           openFile: (path, index = focusedPane, { preserveFocus = false } = {}) =>
@@ -1374,7 +1378,7 @@
               ? openFileTab(path, index, panes, 'workspace', preserveFocus ? null : index) : Promise.resolve(false),
         },
         panes: {
-          getPanes: () => { if (!active()) throw new Error('The workspace is unavailable.'); return trustedPaneState(); },
+          getPanes: () => { if (!active()) throw new Error(t('The workspace is unavailable.')); return trustedPaneState(); },
           splitPane: (index, direction, ratio) => splitTrustedPane(index, direction, ratio, active),
           closePane: (index) => active() ? closeTrustedPane(index) : Promise.resolve(false),
           focusPane: (index) => focusTrustedPane(index, active),
@@ -1385,7 +1389,7 @@
         },
         windows: {
           current: () => {
-            if (!active()) throw new Error('The workspace is unavailable.');
+            if (!active()) throw new Error(t('The workspace is unavailable.'));
             const id = getCurrentWindow().label;
             return { id, kind: id.startsWith('note-') ? 'file' : id.startsWith('project-') ? 'project' : 'main' };
           },
@@ -1417,7 +1421,7 @@
         },
         saveSettings: async (values) => {
           const plugin = granted.find((item) => item.manifest.id === owner);
-          if (!plugin || !active()) throw new Error('Plugin settings are unavailable.');
+          if (!plugin || !active()) throw new Error(t('Plugin settings are unavailable.'));
           await community.savePluginSettings(plugin, values, true);
         },
         files: {
@@ -1569,7 +1573,7 @@
           const delivered = await runLifecycle(query.plugin, vault, { type: 'query-change', id: query.id, page }, active);
           if (delivered && active()) query.last = value;
         } catch (error) {
-          if (active()) community.record(query.plugin.manifest.id, 'warn', `Query ${query.id}: ${message(error)}`);
+          if (active()) community.record(query.plugin.manifest.id, 'warn', t("Query {id}: {reason}", { id: query.id, reason: message(error) }));
         }
       }
     }, 200);
@@ -1779,9 +1783,17 @@
   const pasteTransform = $derived(cleanPasteEnabled || hasCommunityPasteTransform ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
   const attachmentTemplateFolder = $derived(`${templateFolder}/Attachments`);
-  const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
+  const sharedTemplates = $derived.by(() => {
+    if (!library) return new Map<string, string>();
+    const local = new Set(model.entries.map(entry => entry.path.toLowerCase()));
+    return new Map(Object.entries(library.data.templates).flatMap(([name, text]) => {
+      const path = templateFolder + '/' + name;
+      return local.has(path.toLowerCase()) ? [] : [[path, text] as const];
+    }));
+  });
+  const availableTemplates = $derived([...templatePaths(model.entries, templateFolder), ...sharedTemplates.keys()]);
   const slashTemplates = $derived(availableTemplates.flatMap(path => {
-    const shortcut = slashTemplate(model.noteSourceSnapshot(path) ?? '')?.shortcut;
+    const shortcut = slashTemplate(sharedTemplates.get(path) ?? model.noteSourceSnapshot(path) ?? '')?.shortcut;
     return shortcut ? [{ path, shortcut }] : [];
   }));
   const creatingNote = $derived(currentModal === 'new' || currentModal === 'new-folder-note');
@@ -1844,7 +1856,7 @@
         let folder = moveFolder;
         if (currentModal === 'archive-files') {
           const entry = entries.find(({ path }) => path.toLowerCase() === projectArchiveFolder.toLowerCase());
-          if (entry && entry.kind !== 'folder') throw new Error('A file already uses the Archive path.');
+          if (entry && entry.kind !== 'folder') throw new Error(t('A file already uses the Archive path.'));
           folder = entry?.path ?? projectArchiveFolder;
           createArchive = !entry;
         }
@@ -1983,7 +1995,7 @@
     const widths: ReadingWidth[] = ['narrow', 'standard', 'wide'];
     const readingWidth = widths[(widths.indexOf(layout.readingWidth) + 1) % widths.length];
     applyLayout({ ...layout, readingWidth });
-    notify(`Reading width set to ${readingWidth}`);
+    notify(t("Reading width set to {readingWidth}", { readingWidth }));
   }
 
   function applyPreset(preset: LayoutPreset) {
@@ -2148,7 +2160,7 @@
     bookmarks = exists ? bookmarks.filter((bookmark) => bookmark.vault !== key || bookmarkId(bookmark) !== id)
       : [{ ...target, vault: key }, ...bookmarks];
     saveBookmarks(bookmarks);
-    notify(exists ? 'Bookmark removed' : 'Bookmark added');
+    notify(exists ? t('Bookmark removed') : t('Bookmark added'));
   }
 
   function toggleActiveBookmark() {
@@ -2182,11 +2194,11 @@
     if (!note || !activeEditor || model.busy || view === 'read') return;
     const source = note.draft;
     const block = noteBlockAt(source, cursor, () => `lode-${crypto.randomUUID()}`);
-    if (!block) { notify('Place the cursor in a Markdown block to bookmark it'); return; }
+    if (!block) { notify(t('Place the cursor in a Markdown block to bookmark it')); return; }
     if (block.change && !activeEditor.applySourceChange(block.change, source)) return;
     const target: BookmarkTarget = { kind: 'block', path: activePath, block: block.block, title: block.title };
     if (!bookmarkIds.has(bookmarkId(target))) toggleBookmark(target);
-    else notify('Block is already bookmarked');
+    else notify(t('Block is already bookmarked'));
   }
 
   function focusMarkdownBlock(target: number | string, index = focusedPane) {
@@ -2194,7 +2206,7 @@
     if (model.busy || !sourceNote) return;
     const source = sourceNote.draft;
     const block = withMarkdownSyntax(pluginSyntax, () => focusedMarkdownBlock(source, target));
-    if (!block) { notify('Choose a Markdown block to focus'); return; }
+    if (!block) { notify(t('Choose a Markdown block to focus')); return; }
     const ui = paneUI[index];
     if (readingFind?.ui === ui) readingFind = undefined;
     ui.blockFocus = { document: sourceNote, from: block.from, id: block.id, source };
@@ -2234,7 +2246,7 @@
     if (current.id !== undefined) return copyNoteLink(sourceNote.active, `^${current.id}`);
     const source = sourceNote.draft;
     const link = withMarkdownSyntax(pluginSyntax, () => noteBlockAt(source, current.from, () => `lode-${crypto.randomUUID()}`));
-    if (!link?.change) { notify('Add a block ID to link to this block'); return; }
+    if (!link?.change) { notify(t('Add a block ID to link to this block')); return; }
     const { from, to, insert } = link.change;
     const editor = ui.editor ?? paneUI.find((other, position) => panes[position]?.active === sourceNote.active && other.editor)?.editor;
     if (editor) {
@@ -2274,7 +2286,7 @@
       return;
     }
     const entry = model.entries.find(({ path, kind }) => path === bookmark.path && kind !== 'folder');
-    if (!entry) { notify('Bookmarked file is missing. Refresh the project if it was restored.'); return; }
+    if (!entry) { notify(t('Bookmarked file is missing. Refresh the project if it was restored.')); return; }
     await select(entry);
     const selected = activeItem === entry.path;
     if (!selected || vaultKey !== bookmark.vault) return;
@@ -2359,7 +2371,7 @@
         const settings = text === undefined ? undefined : decodeProjectSettings(text);
         session.text = text;
         projectSettings = settings;
-        if (!useProfileSettings) applyProjectSettings(settings);
+        if (!useProfileSettings) applyProjectSettings(activeProjectSettings);
       }
       projectSettingsReady = true;
       projectSettingsReadError = '';
@@ -2414,7 +2426,12 @@
     }
     // Other settings can have device-specific defaults or contain values this
     // version only partially understands. Leave their on-disk values alone.
-    queueProjectSettings({ [key]: projectSettingsSnapshot()[key] });
+    if (!projectSettings && library?.defaults) {
+      const storageKey = 'lode.library-overrides.v1:' + vaultKey;
+      const changes = { ...JSON.parse(localStorage.getItem(storageKey) ?? '{}'), [key]: projectSettingsSnapshot()[key] };
+      localStorage.setItem(storageKey, JSON.stringify(changes));
+      library = { ...library, defaults: { ...library.defaults, [key]: changes[key] } };
+    } else queueProjectSettings({ [key]: projectSettingsSnapshot()[key] });
     return true;
   }
 
@@ -2509,12 +2526,12 @@
     settingsTransferStatus = '';
     if (inline) modalError = '';
     else uiError = '';
-    const label = kind === 'theme' ? 'Theme' : 'Settings';
+    const isTheme = kind === 'theme';
     try {
       if (action === 'export') {
         const text = kind === 'theme' ? encodeTheme(theme, activeStyle?.id === theme.styles[theme.mode] ? themeDefaults : undefined) : encodeSettings(settingsSnapshot());
         const result = await exportSettingsFile(kind, text);
-        if (result) report(typeof result === 'string' ? result : `${label} exported`);
+        if (result) report(typeof result === 'string' ? result : isTheme ? t('Theme exported') : t('Settings exported'));
         return;
       }
       const text = await importSettingsFile(kind);
@@ -2529,9 +2546,12 @@
         if (!(await confirmSettingsImport(settings))) return;
         applyImportedSettings(settings);
       }
-      report(`${label} imported`);
+      report(isTheme ? t('Theme imported') : t('Settings imported'));
     } catch (error) {
-      const issue = `Could not ${action} ${kind === 'theme' ? 'theme' : 'settings'}. ${message(error)}`;
+      const values = { reason: message(error) };
+      const issue = action === 'import'
+        ? isTheme ? t('Could not import theme. {reason}', values) : t('Could not import settings. {reason}', values)
+        : isTheme ? t('Could not export theme. {reason}', values) : t('Could not export settings. {reason}', values);
       if (inline) modalError = issue;
       else uiError = issue;
     } finally {
@@ -2645,7 +2665,7 @@
       }
       if (round.recovered) {
         mobileSyncRecovered += 1;
-        if (model.vault?.synced) notify('Sync saved both edits. Look for the recovered note in your project.');
+        if (model.vault?.synced) notify(t('Sync saved both edits. Look for the recovered note in your project.'));
       }
     });
     wakeMobileSync = sync.wake;
@@ -2690,11 +2710,11 @@
 
   async function closeDesktopWindow(allowTray: boolean, restartForUpdate = false) {
     if (recordingPhase) {
-      notify('Finish the audio recording before closing Lode.');
+      notify(t('Finish the audio recording before closing Lode.'));
       return;
     }
     if (model.busy || exportBusy || settingsTransferBusy) {
-      notify(settingsTransferBusy ? 'Finishing settings transfer…' : exportBusy ? 'Finishing export…' : 'Finishing project changes…');
+      notify(settingsTransferBusy ? t('Finishing settings transfer…') : exportBusy ? t('Finishing export…') : t('Finishing project changes…'));
       return;
     }
     const vault = model.vault;
@@ -2722,7 +2742,7 @@
           appUpdateError = message(error);
           if (!restartForUpdate) {
             autoInstallFailed = true;
-            uiError = `${appUpdateError} You can quit again or retry in Settings → General.`;
+            uiError = t('{error} You can quit again or retry in Settings → General.', { error: appUpdateError });
           }
           return;
         }
@@ -2829,7 +2849,7 @@
         else unlistenMcpCitations = stop;
       }).catch(() => undefined);
       const routeExternalPlugin = (request: PluginExternalRequest) => {
-        if (!model.vault) notify('Open a project that has this plugin enabled to run the hook.');
+        if (!model.vault) notify(t('Open a project that has this plugin enabled to run the hook.'));
         void trustedPlugins.dispatchExternal(request);
       };
       const readPluginLaunches = async () => {
@@ -3031,6 +3051,7 @@
     untrack(() => {
       if (activeProjectSettings) applyProjectSettings();
       projectSettingsSession = vault && desktop ? { vault, read: 0, failed: false } : undefined;
+      library = undefined;
       projectSettings = undefined;
       useProfileSettings = Boolean(vault && loadEnabledPreference(`lode.project-profile-settings.v1:${vault.root}`));
       projectSettingsReady = false;
@@ -3060,7 +3081,7 @@
     for (const { document } of changed) {
       panes.forEach(({ active }, index) => { if (active === document.active) paneUI[index].reset(); });
     }
-    notify('Note updated from disk');
+    notify(t('Note updated from disk'));
     if (focused && !currentModal && changed.some(({ document }) => document === note)) { await tick(); activeEditor?.focus(); }
   }
 
@@ -3404,7 +3425,7 @@
     if (!active() || currentModal || guidedTourOpen || presentation || model.busy) return Promise.resolve(null);
     if (!options.title.trim() || new Set(options.items.map(({ id }) => id)).size !== options.items.length
       || options.items.some(({ id, label }) => !id.trim() || !label.trim())) {
-      throw new Error('Give the dialog a title and each suggestion a unique ID and label.');
+      throw new Error(t('Give the dialog a title and each suggestion a unique ID and label.'));
     }
     return new Promise<string | null>((resolve) => {
       let unregister = () => {};
@@ -3440,7 +3461,7 @@
   function openTrustedModal(options: PluginCustomModal & { wide?: boolean }, active: () => boolean, dispose?: (fn: PluginCleanup) => PluginCleanup) {
     if (!active() || pluginModal || (currentModal && !isSettingsPage(currentModal))
       || guidedTourOpen || presentation || model.busy || settingsTransferBusy) return Promise.resolve(undefined);
-    if (!options.title.trim() || typeof options.mount !== 'function') throw new Error('Give the dialog a title and a mount callback.');
+    if (!options.title.trim() || typeof options.mount !== 'function') throw new Error(t('Give the dialog a title and a mount callback.'));
     return new Promise<PluginJson | undefined>((resolve) => {
       let unregister = () => {};
       const request = {
@@ -3495,7 +3516,7 @@
     try {
       for (const path of [...new Set(paths)].sort()) {
         const markdown = await readNote(path);
-        if (markdown === undefined) throw new Error(`Could not read ${path}.`);
+        if (markdown === undefined) throw new Error(t("Could not read {path}.", { path }));
         sources.push({ title: noteTitle(path), path, markdown, vault, resolver, readNote, trustedMarkdown, pluginSyntax, pluginSerializers, listPattern });
       }
       if (model.vault !== vault || !sources.length) return;
@@ -3514,7 +3535,7 @@
     if (distractionFree) return leaveDistractionFree();
     if (fullscreenPending) return;
     if (!desktop && !document.fullscreenEnabled) {
-      notify('Fullscreen is unavailable in this browser.');
+      notify(t('Fullscreen is unavailable in this browser.'));
       return;
     }
     fullscreenPending = true;
@@ -3606,7 +3627,7 @@
       const { preparePrintExport, saveStandaloneHtml, standaloneHtml, exportFileName, printDocumentTitle, pickPdfFolder } = await import('./lib/document-export');
       if (action === 'html') {
         const result = await saveStandaloneHtml(source, layout, desktop);
-        if (result) report(typeof result === 'string' ? result : 'HTML exported');
+        if (result) report(typeof result === 'string' ? result : t('HTML exported'));
         return;
       }
       if (mobileApp) {
@@ -3620,7 +3641,7 @@
       const jobs = batch ? group.sources.map((note) => [note]) : [group?.sources ?? [source]];
       savingPrintPdf = nativePdf;
       for (const sources of jobs) {
-        if (batch) exportStatus = `Saving PDF ${saved + 1} of ${jobs.length}…`;
+        if (batch) exportStatus = t("Saving PDF {current} of {total}…", { current: saved + 1, total: jobs.length });
         releasePrintSurface();
         const title = !batch && group ? group.name : printDocumentTitle(sources[0]);
         previousPrintTitle = document.title;
@@ -3654,12 +3675,12 @@
           options: settings && layout === 'note' ? { folder, outline: settings.outline, backgrounds: settings.backgrounds } : undefined,
         })) saved++;
       }
-      if (saved) report(batch ? `${saved} ${saved === 1 ? 'PDF' : 'PDFs'} saved` : 'PDF saved');
+      if (saved) report(!batch ? t('PDF saved') : saved === 1 ? t('1 PDF saved') : t('{count} PDFs saved', { count: saved }));
     } catch (error) {
       releasePrintSurface();
       exportStatus = '';
       if (directSource) uiError = message(error);
-      else modalError = saved ? `${saved} of ${group?.sources.length} PDFs saved. ${message(error)}` : message(error);
+      else modalError = saved ? t('{saved} of {total} PDFs saved. {reason}', { saved, total: group?.sources.length ?? 1, reason: message(error) }) : message(error);
     } finally {
       if (savingPrintPdf) releasePrintSurface();
       savingPrintPdf = false;
@@ -4412,8 +4433,8 @@
         { label: t('Move folder'), run: () => openMoveDialog([path]) });
       if (folder && vault.synced && !model.entries.some((entry) => pathInFolder(entry.path, path) && entry.path !== path)) {
         management.push({ label: t('Delete empty folder'), run: async () => {
-          if (!await confirm(`Delete the empty folder “${fileName(path)}” from Sync?`, {
-            title: 'Delete empty folder', kind: 'warning', okLabel: 'Delete from Sync', cancelLabel: 'Cancel',
+          if (!await confirm(t("Delete the empty folder “{name}” from Sync?", { name: fileName(path) }), {
+            title: t('Delete empty folder'), kind: 'warning', okLabel: t('Delete from Sync'), cancelLabel: t('Cancel'),
           }) || model.vault !== vault) return;
           await vault.removeEmptyFolder(path);
           await model.refreshTree();
@@ -4463,7 +4484,7 @@
       event.preventDefault();
       if (!event.repeat) {
         styleManager.reset();
-        notify('Community themes and CSS snippets paused. Resume in Appearance.');
+        notify(t('Community themes and CSS snippets paused. Resume in Appearance.'));
       }
       return;
     }
@@ -4620,7 +4641,7 @@
   function favoriteProject(root: string) {
     modalError = '';
     try { favoriteVaults = toggleFavoriteVault(root); }
-    catch (error) { modalError = `Could not save project favorites. ${message(error)}`; }
+    catch (error) { modalError = t("Could not save project favorites. {reason}", { reason: message(error) }); }
   }
 
   function openRecentProjectActions(event: MouseEvent, project: DesktopVault) {
@@ -4653,9 +4674,9 @@
     const { root, name } = model.vault;
     const aliases = loadProjectLinkAliases();
     const project = aliases.get(root) ?? name;
-    if (!validProjectLinkName(project)) throw new Error('Set a project link alias to link to this project.');
+    if (!validProjectLinkName(project)) throw new Error(t('Set a project link alias to link to this project.'));
     if (resolveLinkedProject(project, linkableProjects, aliases) !== root) {
-      throw new Error('This project name is already used as an alias. Set a unique project link alias.');
+      throw new Error(t('This project name is already used as an alias. Set a unique project link alias.'));
     }
     const path = activePath.split('/').map(encodeURIComponent).join('/');
     const title = noteTitle(activePath);
@@ -4738,13 +4759,13 @@
       const { root, created } = project;
       const start = entries.find(({ id }) => id === firstSampleNote)?.path;
       await switchVault(undefined, undefined, root, start);
-      if (model.vault?.root !== root) throw new Error(model.error || 'The sample project could not be opened.');
+      if (model.vault?.root !== root) throw new Error(model.error || t('The sample project could not be opened.'));
       sampleProjectRoot = root;
       try { localStorage.setItem(sampleProjectRootKey, root); }
       catch { /* The folder is available for this session. */ }
       if (created && !previousRoot) restoreSamplePreferences(root);
     } catch (error) {
-      const issue = `Could not open the sample project. ${message(error)}`;
+      const issue = t("Could not open the sample project. {reason}", { reason: message(error) });
       if (currentModal === 'recent-vaults') modalError = issue;
       else uiError = issue;
     }
@@ -4761,7 +4782,7 @@
       if (copiedWorkspaces.length) {
         savedWorkspaces = [...savedWorkspaces, ...copiedWorkspaces.map((workspace) => ({ ...workspace, vault: root }))];
         try { writeSavedWorkspaces(savedWorkspaces); }
-        catch (error) { uiError = `Could not save the copied workspaces. ${message(error)}`; }
+        catch (error) { uiError = t("Could not save the copied workspaces. {reason}", { reason: message(error) }); }
       }
 
       const headings = { ...theme.headings };
@@ -4776,7 +4797,7 @@
         }
       }
       if (copiedColors) updateTheme({ ...theme, headings });
-    } catch (error) { uiError = `Could not move sample project preferences. ${message(error)}`; }
+    } catch (error) { uiError = t("Could not move sample project preferences. {reason}", { reason: message(error) }); }
   }
 
   async function openMobileZipPreview() {
@@ -4849,19 +4870,19 @@
         if (model.vault !== vault) return;
         const result = await vault.exportDeviceNotes();
         if (!result) return;
-        const unsaved = allEditsSaved ? '' : ' Some open editor changes could not be saved and may be missing.';
+        const unsaved = allEditsSaved ? '' : ' ' + t('Some open editor changes could not be saved and may be missing.');
         if (inProjects) {
           mobileDeviceExport = result;
           mobileProjectStatus = result.saved + unsaved;
         } else {
           const report = result.unavailableAttachments.length || result.attachmentWarnings.length
-            ? ' See the attachment report inside the ZIP.' : '';
+            ? ' ' + t('See the attachment report inside the ZIP.') : '';
           notify(result.saved + unsaved + report);
         }
       } else {
-        if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
+        if (!await model.prepareToLeave()) throw new Error(t('Save or resolve your note changes before continuing.'));
         if (model.vault !== vault) return;
-        if (await invoke<boolean>('export_project_archive', { root: vault.root })) notify('Project archive exported');
+        if (await invoke<boolean>('export_project_archive', { root: vault.root })) notify(t('Project archive exported'));
       }
     } catch (error) {
       if (inProjects) modalError = message(error);
@@ -4872,7 +4893,7 @@
   async function openMobileSyncWorkspace(project: MobileSyncProject) {
     const vault = new MobileSyncVault(project);
     await switchVault(undefined, undefined, vault);
-    if (model.vault?.root !== vault.root) throw new Error(model.error || 'Could not open the synced project.');
+    if (model.vault?.root !== vault.root) throw new Error(model.error || t('Could not open the synced project.'));
     if (currentModal === 'lode-sync' || currentModal === 'recent-vaults') closeModal();
     wakeMobileSync();
   }
@@ -4887,11 +4908,11 @@
 
   async function switchVault(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string | DesktopVault, preferredNote?: string): Promise<void> {
     if (recordingPhase) {
-      notify('Finish the audio recording before switching projects.');
+      notify(t('Finish the audio recording before switching projects.'));
       return;
     }
     if (!desktop) {
-      uiError = 'Open the Lode desktop app to select a local folder.';
+      uiError = t('Open the Lode desktop app to select a local folder.');
       return;
     }
     if (recent && recent === sampleProjectRoot && !requested && !grantedRoot) return openSampleProject();
@@ -4959,9 +4980,9 @@
       path = await recording.result;
       await attachmentWrite?.catch(() => undefined);
       await model.linkRecording(recordingNote, path);
-      notify('Audio recording saved');
+      notify(t('Audio recording saved'));
     } catch (error) {
-      uiError = path ? `Saved ${path}. Could not save the note link. ${message(error)}` : message(error);
+      uiError = path ? t("Saved {path}. Could not save the note link. {reason}", { path, reason: message(error) }) : message(error);
     } finally {
       recording = undefined;
       recordingPhase = undefined;
@@ -5015,7 +5036,7 @@
       const report = await scanAttachments(vault, drafts, job.signal);
       if (!job.signal.aborted && model.vault === vault) attachmentReport = report;
     } catch (error) {
-      if (!job.signal.aborted && model.vault === vault) attachmentScanError = `Could not check attachments. ${message(error)}`;
+      if (!job.signal.aborted && model.vault === vault) attachmentScanError = t("Could not check attachments. {reason}", { reason: message(error) });
     } finally {
       if (attachmentJob === job) attachmentJob = undefined;
     }
@@ -5024,7 +5045,7 @@
   async function openInspectionFile(path: string) {
     modalError = '';
     if (await openFileTab(path)) closeModal();
-    else modalError = model.error || 'Could not open the file. Close a tab or refresh the project and try again.';
+    else modalError = model.error || t('Could not open the file. Close a tab or refresh the project and try again.');
   }
 
   function openFileInfo(path: string, folder = false, gallery = false) {
@@ -5049,7 +5070,7 @@
       attachmentWrite = model.importAttachments(document, folder, files, insert);
       const { count, problem } = await attachmentWrite;
       if (problem) uiError = problem;
-      if (count) notify(count === 1 ? 'Attachment saved' : `Saved ${count} attachments`);
+      if (count) notify(count === 1 ? t('Attachment saved') : t("Saved {count} attachments", { count }));
     } catch (error) { uiError = message(error); }
     finally { attachmentWrite = undefined; importingAttachments = false; }
   }
@@ -5069,7 +5090,7 @@
     event.preventDefault();
     if (editLocked || !model.vault || model.busy) return;
     const files = transferAttachments(event.dataTransfer);
-    if (!files.length) { notify('Drop files to attach them to this note.'); return; }
+    if (!files.length) { notify(t('Drop files to attach them to this note.')); return; }
     focusedPane = index;
     const editor = paneUI[index].editor;
     if (event.target instanceof Element && event.target.closest('.cm-editor') && editor?.attachFiles(files, { x: event.clientX, y: event.clientY })) return;
@@ -5199,7 +5220,7 @@
     }
     const opened = openTabInPanes(next, index, path, false, replacementScope);
     if (!opened) {
-      notify(`Close a tab before opening another file. Up to ${openTabLimit} tabs can be open.`);
+      notify(t("Close a tab before opening another file. Up to {openTabLimit} tabs can be open.", { openTabLimit }));
       return false;
     }
     const noteView = writingDefaults.noteView;
@@ -5259,7 +5280,7 @@
   }
 
   async function openTransferredWorkspace(token: string, project: boolean) {
-    const expired = project ? 'The project window request expired.' : 'The tab transfer expired.';
+    const expired = project ? t('The project window request expired.') : t('The tab transfer expired.');
     try {
       const request = readWindowTransfer(token);
       if (!request || ('kind' in request) !== project) throw new Error(expired);
@@ -5268,12 +5289,12 @@
       const target = 'kind' in request ? request.note : undefined;
       if (vault !== null) {
         await switchVault(undefined, target ? { projectNote: target } : tab?.path, vault);
-        if (model.vault?.root !== vault || model.error) throw new Error(model.error || 'Could not open the project in the new window.');
+        if (model.vault?.root !== vault || model.error) throw new Error(model.error || t('Could not open the project in the new window.'));
       }
       if (target && activePath) await openFileAtFragment(activePath, linkFragment(target));
       if ('tab' in request && (!model.entries.some(({ path, kind }) => path === request.tab.path && kind !== 'folder') ||
         !(await changePanes([notePane([request.tab], request.tab.path, request.view)], 0)))) {
-        throw new Error(model.error || 'Could not open the tab in the new window.');
+        throw new Error(model.error || t('Could not open the tab in the new window.'));
       }
       await tick();
       if (!reportWindowTransfer(token, true)) throw new Error(expired);
@@ -5307,7 +5328,7 @@
     try {
       await openFileWindow(path, { view: panes[index]?.view ?? layout.view, moveFromPane: index });
     } catch (error) {
-      uiError = `Could not move the tab. ${message(error)}`;
+      uiError = t("Could not move the tab. {reason}", { reason: message(error) });
     }
   }
 
@@ -5498,11 +5519,13 @@
     if (!entry || !active() || model.busy) return false;
     const before = await vault.pluginFileInfo(path, entry.kind, active);
     const name = community.plugins.find((plugin) => plugin.manifest.id === owner)?.manifest.name ?? owner;
-    const contents = entry.kind === 'folder' && recursive ? ' and everything inside it' : '';
-    if (!await confirm(`${name} wants to permanently delete “${path}”${contents} from “${vault.name}”. This skips Lode Trash.`,
-      { title: 'Permanently delete project item', kind: 'warning', okLabel: 'Delete permanently', cancelLabel: 'Cancel' }) || !active()) return false;
+    const values = { name, path, project: vault.name };
+    if (!await confirm(entry.kind === 'folder' && recursive
+      ? t('{name} wants to permanently delete “{path}” and everything inside it from “{project}”. This skips Lode Trash.', values)
+      : t('{name} wants to permanently delete “{path}” from “{project}”. This skips Lode Trash.', values),
+      { title: t('Permanently delete project item'), kind: 'warning', okLabel: t('Delete permanently'), cancelLabel: t('Cancel') }) || !active()) return false;
     const after = await vault.pluginFileInfo(path, entry.kind, active);
-    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('The project item changed. Review it before deleting.');
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error(t('The project item changed. Review it before deleting.'));
     await model.deletePluginPath(vault, path, entry.kind, entry.kind === 'folder' && recursive, active);
     await reconcileTabs();
     return true;
@@ -5623,8 +5646,8 @@
       savedWorkspaces = updated;
       activeWorkspace = workspace;
       closeModal();
-      notify(existing ? 'Workspace updated' : 'Workspace saved');
-    } catch (error) { modalError = `Could not save the workspace. ${message(error)}`; }
+      notify(existing ? t('Workspace updated') : t('Workspace saved'));
+    } catch (error) { modalError = t("Could not save the workspace. {reason}", { reason: message(error) }); }
   }
 
   function requestWorkspaceDeletion(workspace: SavedWorkspace) {
@@ -5645,8 +5668,8 @@
       savedWorkspaces = updated;
       if (workspace.name === activeWorkspace?.name && workspace.vault === activeWorkspace.vault) activeWorkspace = undefined;
       field?.focus({ preventScroll: true });
-      notify('Workspace deleted');
-    } catch (error) { modalError = `Could not delete the workspace. ${message(error)}`; }
+      notify(t('Workspace deleted'));
+    } catch (error) { modalError = t("Could not delete the workspace. {reason}", { reason: message(error) }); }
   }
 
   function workspaceContextMenu(event: MouseEvent, workspace: SavedWorkspace) {
@@ -5664,7 +5687,7 @@
       ...[...communityTabs].filter(([, session]) => session.persistent).map(([path]) => path)]);
     const { panes, missing } = restoreWorkspace(workspace, available);
     if (!(await changePanes(panes, workspace.focused, workspace.paneTree ?? null))) {
-      const error = model.error || 'Save or recover your edits before opening a workspace.';
+      const error = model.error || t('Save or recover your edits before opening a workspace.');
       if (fromDialog && currentModal === 'workspaces') modalError = error;
       else uiError = error;
       return;
@@ -5680,7 +5703,7 @@
       applyLayout({ ...savedLayout, panelButtons: layout.panelButtons });
     } else if (layout.hiddenDetailsTabs.length) applyLayout({ ...layout, hiddenDetailsTabs: [] });
     if (fromDialog && currentModal === 'workspaces') closeModal();
-    notify(missing ? `Workspace opened · ${missing} ${missing === 1 ? 'file unavailable' : 'files unavailable'}` : 'Workspace opened');
+    notify(!missing ? t('Workspace opened') : missing === 1 ? t('Workspace opened · 1 file unavailable') : t('Workspace opened · {count} files unavailable', { count: missing }));
   }
 
   async function openPaletteWorkspace(workspace: SavedWorkspace) {
@@ -5703,7 +5726,7 @@
 
   async function navigate(link: VaultLink, index = focusedPane) {
     if (!link.wiki && pluginProtocolUrl(link.target)) {
-      if (!await trustedPlugins.dispatchProtocol(link.target)) notify('No enabled plugin handles this link.');
+      if (!await trustedPlugins.dispatchProtocol(link.target)) notify(t('No enabled plugin handles this link.'));
       return;
     }
     if (link.tag) {
@@ -5714,7 +5737,7 @@
     const folder = folderLinkTarget(link);
     if (folder !== undefined) {
       const entry = model.entries.find(item => item.kind === 'folder' && item.path === folder);
-      if (!entry) { notify(`File not found: ${folder}`); return; }
+      if (!entry) { notify(t("File not found: {path}", { path: folder })); return; }
       revealInFiles(entry.path, 'folder');
       showFolderPreview(entry.path);
       return;
@@ -5745,7 +5768,7 @@
         linkedNotePath = missing;
         focusedPane = index;
         await showModal('linked-note');
-      } else notify(`File not found: ${link.target}`);
+      } else notify(t("File not found: {path}", { path: link.target }));
       return;
     }
     const vault = model.vault;
@@ -5778,7 +5801,7 @@
   }
 
   async function openLinkedProject({ project, note: target }: NonNullable<ReturnType<typeof projectLinkTarget>>, index: number) {
-    if (!desktopWindow) { notify('Project links are available in Lode Desktop.'); return; }
+    if (!desktopWindow) { notify(t('Project links are available in Lode Desktop.')); return; }
     if (model.busy) return;
     uiError = '';
     try {
@@ -5789,9 +5812,9 @@
       }
       model.busy = model.managingFiles = true;
       try {
-        const vault = await model.selectProjectFolder(root, { title: `Confirm folder for “${project}”` });
+        const vault = await model.selectProjectFolder(root, { title: t("Confirm folder for “{project}”", { project }) });
         if (!vault) return;
-        if (vault.root !== root) throw new Error(`Choose the registered folder for “${project}”.`);
+        if (vault.root !== root) throw new Error(t("Choose the registered folder for “{project}”.", { project }));
         await launchProjectWindow(root, target);
       } finally { model.busy = model.managingFiles = false; }
     } catch (error) { uiError = message(error); }
@@ -5827,7 +5850,7 @@
         currentUI.heading = jump;
         currentUI.cursor = jump.from;
       } else if (!fragment.startsWith('^')) currentUI.heading = { text: fragment, from: 0 };
-      else notify(`Block not found: ${fragment.slice(1)}`);
+      else notify(t("Block not found: {id}", { id: fragment.slice(1) }));
     }
     return true;
   }
@@ -5849,7 +5872,7 @@
       const target = panes[index];
       if (model.documents.get(path) !== document || target?.active !== path) return;
       jump = locateOccurrence(document.draft, location);
-      if (!jump) { notify('The symbol changed. Search the note again.'); return; }
+      if (!jump) { notify(t('The symbol changed. Search the note again.')); return; }
       if ((target.view ?? layout.view) === 'read') {
         void loadEditor().catch(() => {});
         setPane(index, { ...target, view: 'source' });
@@ -5859,7 +5882,7 @@
       const position = headings.findIndex(({ id }) => id === location.id);
       if (position >= 0) jump = { from: headings[position].from, index: position };
     }
-    if (!jump) { notify(location.kind === 'block' ? 'Block is missing' : 'Heading is missing'); return; }
+    if (!jump) { notify(location.kind === 'block' ? t('Block is missing') : t('Heading is missing')); return; }
     paneUI[index].blockFocus = undefined;
     paneUI[index].heading = jump;
     paneUI[index].cursor = jump.from;
@@ -5895,7 +5918,7 @@
     if (vault !== model.vault || !(await openFileTab(entry.path, index)) || panes[index]?.active !== entry.path) return;
     const document = model.documents.get(entry.path);
     const jump = document && locateOccurrence(document.draft, entry);
-    if (!jump) { notify('Link changed. Refresh links to find it again.'); return; }
+    if (!jump) { notify(t('Link changed. Refresh links to find it again.')); return; }
     paneUI[index].blockFocus = undefined;
     const target = panes[index];
     if ((target.view ?? layout.view) === 'read') setPane(index, { ...target, view: 'source' });
@@ -5929,7 +5952,7 @@
     if (model.vault !== vault || panes[index]?.active !== path) return;
     const source = note.draft;
     const jump = locateSearchMatch(source, match);
-    if (!jump) { notify('Match changed. Search again.'); return; }
+    if (!jump) { notify(t('Match changed. Search again.')); return; }
     if (match.location?.kind === 'transcript' && match.location.web) {
       const { clippedCaptionAt } = await import('./lib/search-transcripts');
       if (model.vault !== vault || panes[index]?.active !== path || source !== note.draft) return;
@@ -5955,43 +5978,43 @@
     const reordered = noteOutline(draft.slice(0, change.from) + change.insert + draft.slice(change.to));
     const index = reordered.findIndex((section) => section.from === change.anchor);
     if (reordered.length !== outline.length || reordered[index]?.title !== from.title) {
-      notify('That move would change the note’s heading structure');
+      notify(t('That move would change the note’s heading structure'));
       return;
     }
     if (!activeEditor?.applySourceChange(change, draft)) return;
     jumpTo(reordered[index], index);
-    notify('Section moved');
+    notify(t('Section moved'));
   }
 
   function headingEditCommands(editorReason: string | undefined): PaletteEntry[] {
     const section = sections[currentHeading];
-    const reason = editorReason ?? (!section ? 'Place the cursor in a heading section.' : undefined);
+    const reason = editorReason ?? (!section ? t('Place the cursor in a heading section.') : undefined);
     const siblings = section ? sections.filter(({ parent, level }) => parent === section.parent && level === section.level) : [];
     const index = section ? siblings.indexOf(section) : -1;
     const deepest = section && sections.slice(currentHeading).find(({ from, level }) => from < section.to && level === 6);
     return [
       ...([-1, 1] as const).map((shift): PaletteEntry => ({
         id: shift === -1 ? 'heading-section-promote' : 'heading-section-demote',
-        title: shift === -1 ? 'Promote heading section' : 'Demote heading section',
-        detail: 'Heading sections', icon: ListTree, editorOnly: true,
+        title: shift === -1 ? t('Promote heading section') : t('Demote heading section'),
+        detail: t('Heading sections'), icon: ListTree, editorOnly: true,
         keywords: 'outline subtree heading level indent outdent',
-        unavailable: reason ?? (shift === -1 && section?.level === 1 ? 'This section starts at heading level 1.'
-          : shift === 1 && deepest ? 'This section contains a level 6 heading.' : undefined),
+        unavailable: reason ?? (shift === -1 && section?.level === 1 ? t('This section starts at heading level 1.')
+          : shift === 1 && deepest ? t('This section contains a level 6 heading.') : undefined),
         run: () => {
           if (!section || model.busy || view === 'read') return;
           const current = currentOutline().find(({ id }) => id === section.id);
           if (!current) return;
           const change = shiftSectionHeadingLevels(draft, current, shift);
-          if (!change) { notify('Could not change the heading levels without altering the heading text.'); return; }
+          if (!change) { notify(t('Could not change the heading levels without altering the heading text.')); return; }
           if (activeEditor?.applySourceChange(change, draft)) activeEditor.focus();
         },
       })),
       ...([-1, 1] as const).map((direction): PaletteEntry => {
         const target = siblings[index + direction];
         const up = direction === -1;
-        return { id: up ? 'heading-section-up' : 'heading-section-down', title: `Move heading section ${up ? 'up' : 'down'}`,
-          detail: 'Heading sections', icon: ListTree, editorOnly: true, keywords: 'reorder outline subtree sibling',
-          unavailable: reason ?? (!target ? `There is no ${up ? 'previous' : 'next'} sibling heading at this level.` : undefined),
+        return { id: up ? 'heading-section-up' : 'heading-section-down', title: up ? t('Move heading section up') : t('Move heading section down'),
+          detail: t('Heading sections'), icon: ListTree, editorOnly: true, keywords: 'reorder outline subtree sibling',
+          unavailable: reason ?? (!target ? up ? t('There is no previous sibling heading at this level.') : t('There is no next sibling heading at this level.') : undefined),
           run: () => { if (section && target && view !== 'read') { reorderSection(section, target, up ? 'before' : 'after'); activeEditor?.focus(); } },
         };
       }),
@@ -6001,14 +6024,14 @@
   function runTaskCommand(action: Parameters<Editor['editTask']>[0]) {
     const status = activeEditor?.editTask(action);
     if (typeof status === 'object') return notify(status.label);
-    if (status) notify(action === 'convert' ? 'List item converted to task'
-      : `Task marked ${status === 'doing' ? 'In progress' : status === 'done' ? 'Done' : 'To do'}`);
+    if (status) notify(action === 'convert' ? t('List item converted to task')
+      : status === 'doing' ? t('Task marked In progress') : status === 'done' ? t('Task marked Done') : t('Task marked To do'));
   }
 
   function openExtraction(range?: NoteRange, title = '') {
     if (!model.vault || model.busy || !activePath) return;
     if (!range || !draft.slice(range.from, range.to).trim()) {
-      notify('Select some Markdown to extract');
+      notify(t('Select some Markdown to extract'));
       return;
     }
     extraction = { path: activePath, text: draft, range };
@@ -6034,7 +6057,7 @@
   }
 
   function chooseProjectNote(title: string, choose: (path: string) => void | Promise<void>, origin?: string) {
-    paletteNoteResults = { title, empty: origin ? 'No other notes in this project.' : 'No notes in this project.', entries: model.notes
+    paletteNoteResults = { title, empty: origin ? t('No other notes in this project.') : t('No notes in this project.'), entries: model.notes
       .filter(({ path }) => path !== origin).flatMap(({ path }) => {
         const entry = paletteFiles.get(path);
         return entry ? [{ ...entry, file: undefined, searchPath: path, detail: path, run: () => choose(path) }] : [];
@@ -6048,7 +6071,7 @@
       const entry = paletteFiles.get(path);
       return entry ? [entry] : [];
     });
-    paletteNoteResults = { title, empty, entries, notice: skipped ? 'The project index skipped unreadable paths. Results may be incomplete.' : undefined };
+    paletteNoteResults = { title, empty, entries, notice: skipped ? t('The project index skipped unreadable paths. Results may be incomplete.') : undefined };
     return openPalette('note-results');
   }
 
@@ -6058,16 +6081,16 @@
     if (!target) return;
     const origin = target.active;
     const pane = focusedPane;
-    return chooseProjectNote('Choose a note to copy properties from', async (path) => {
-      if (vault !== model.vault || !model.notes.some((entry) => entry.path === path)) throw new Error('The source note is unavailable.');
+    return chooseProjectNote(t('Choose a note to copy properties from'), async (path) => {
+      if (vault !== model.vault || !model.notes.some((entry) => entry.path === path)) throw new Error(t('The source note is unavailable.'));
       const source = await model.previewNote(path, vault);
-      if (source === undefined) throw new Error('The source note is unavailable.');
+      if (source === undefined) throw new Error(t('The source note is unavailable.'));
       if (model.busy || vault !== model.vault || note !== target || target.active !== origin || focusedPane !== pane) {
-        throw new Error('The active note changed. Run Copy properties from another note again.');
+        throw new Error(t('The active note changed. Run Copy properties from another note again.'));
       }
       const result = copyNoteProperties(source, target.draft);
       if (result.count) target.change(result.source);
-      notify(result.count ? `Copied ${result.count} ${result.count === 1 ? 'property' : 'properties'} from ${path}` : 'No missing properties to copy.');
+      notify(!result.count ? t('No missing properties to copy.') : result.count === 1 ? t('Copied 1 property from {path}', { path }) : t('Copied {count} properties from {path}', { count: result.count, path }));
     }, origin);
   }
 
@@ -6076,7 +6099,7 @@
     if (!editor) return document.change(next);
     const to = frontmatter(source)?.end ?? 0;
     const insert = next.slice(0, next.length - source.length + to);
-    if (!editor.applySourceEdits([{ from: 0, to, insert }], source, anchor)) throw new Error('Finish editing the note and try again.');
+    if (!editor.applySourceEdits([{ from: 0, to, insert }], source, anchor)) throw new Error(t('Finish editing the note and try again.'));
   }
 
   function openAddYaml(index = focusedPane) {
@@ -6092,7 +6115,7 @@
     const target = yamlTarget;
     if (!target || model.busy || note !== target.document || activePath !== target.path ||
       target.document.outsideVersion !== undefined || target.document.draft !== target.source) {
-      throw new Error('The note changed. Reopen Add YAML to use the current draft.');
+      throw new Error(t('The note changed. Reopen Add YAML to use the current draft.'));
     }
     applyNoteFrontmatter(target.document, target.source, next, target.source ? undefined : next.length);
     closeModal();
@@ -6113,7 +6136,7 @@
   function openSelectionTransfer(mode: 'copy' | 'move', placement?: MergePlacement) {
     const target = captureNoteInsertion();
     if (!target || !target.note.slice(target.selection.from, target.selection.to).trim()) return;
-    return chooseProjectNote('Choose a destination note', (destination) => {
+    return chooseProjectNote(t('Choose a destination note'), (destination) => {
       selectionTransfer = { target, destination, mode, placement };
       selectionPlacement = placement ?? 'append';
       selectionLeaveLink = true;
@@ -6128,7 +6151,7 @@
     modalError = '';
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      if (!canApplyNoteInsertion(target) || target.note !== draft) throw new Error('The active note changed. Select the text again.');
+      if (!canApplyNoteInsertion(target) || target.note !== draft) throw new Error(t('The active note changed. Select the text again.'));
       if (mode === 'move') await model.moveNoteSelection(target.path, target.note, target.selection, destination, selectionLeaveLink);
       else await model.copyNoteSelection(target.path, target.note, target.selection, destination, selectionPlacement);
     } catch (error) {
@@ -6142,7 +6165,7 @@
     closeModal();
     await tick();
     activeEditor?.focus();
-    notify(`${mode === 'move' ? 'Moved' : 'Copied'} selection to ${destination}`);
+    notify(mode === 'move' ? t('Moved selection to {destination}', { destination }) : t('Copied selection to {destination}', { destination }));
   }
 
   function extractSection(section?: Section) {
@@ -6161,7 +6184,7 @@
       await model.extractNote(input.path, input.text, input.range, path);
       closeModal();
       await select({ path, kind: 'note' });
-      notify('Extracted text to a new note');
+      notify(t('Extracted text to a new note'));
     } catch (error) { modalError = message(error); }
     finally {
       panes.forEach(({ active }, index) => {
@@ -6210,7 +6233,7 @@
       pruneSelection(visibleTree);
       closeModal();
       await select({ path: destination, kind: 'note' });
-      notify('Notes merged. Use Undo last project change to revert.');
+      notify(t('Notes merged. Use Undo last project change to revert.'));
     } catch (error) {
       mergePreview = undefined;
       modalError = message(error);
@@ -6245,7 +6268,7 @@
     panes.forEach(({ active }, index) => { if (edited.has(active)) paneUI[index].reset(); });
     closeModal();
     await reconcileTabs();
-    notify('Changes applied. Use Undo last project change to revert.');
+    notify(t('Changes applied. Use Undo last project change to revert.'));
   }
 
   function openVaultMaintenance(kind: 'repair-vault-links' | 'consolidate-attachments', initial?: string) {
@@ -6412,7 +6435,7 @@
   }
 
   async function saveCaptureShortcut() {
-    if (await invoke<boolean>('save_capture_shortcut')) notify('Quick Capture shortcut saved');
+    if (await invoke<boolean>('save_capture_shortcut')) notify(t('Quick Capture shortcut saved'));
   }
 
   async function createTimestampedNote() {
@@ -6427,10 +6450,10 @@
   async function createMissingFolderNotes() {
     uiError = '';
     const { created, skipped } = await model.createMissingFolderNotes();
-    if (created) notify(`Created ${created} blank folder ${created === 1 ? 'note' : 'notes'}.`);
-    else if (!skipped.length) notify('No missing folder notes.');
+    if (created) notify(created === 1 ? t('Created 1 blank folder note.') : t('Created {count} blank folder notes.', { count: created }));
+    else if (!skipped.length) notify(t('No missing folder notes.'));
     if (skipped.length) {
-      uiError = skipped.length === 1 ? skipped[0] : `Skipped ${skipped.length} folders. ${skipped[0]}`;
+      uiError = skipped.length === 1 ? skipped[0] : t("Skipped {count} folders. {reason}", { count: skipped.length, reason: skipped[0] });
     }
   }
 
@@ -6443,7 +6466,7 @@
     modalError = '';
     try {
       if (fixedPath && !model.entries.some((entry) => entry.path === folder && entry.kind === 'folder')) {
-        throw new Error('The folder is no longer available.');
+        throw new Error(t('The folder is no longer available.'));
       }
       path = fixedPath ? projectFileDestination(fixedPath, fileName(fixedPath), folder) : newNotePath(title, folder);
       const result = content?.(path);
@@ -6465,7 +6488,7 @@
 
   function notifyTemplateWarning(count?: number) {
     if (!count) return false;
-    notify(`${count} unsupported or unresolved template ${count === 1 ? 'command was' : 'commands were'} left as text.`);
+    notify(count === 1 ? t('1 unsupported or unresolved template command was left as text.') : t('{count} unsupported or unresolved template commands were left as text.', { count }));
     return true;
   }
 
@@ -6502,19 +6525,19 @@
   async function readTemplate(path: string) {
     const vault = model.vault;
     const paths = availableTemplates;
-    if (!vault || !paths.includes(path)) throw new Error('This template is no longer available.');
+    if (!vault || !paths.includes(path)) throw new Error(t('This template is no longer available.'));
     const markdown = await expandTemplate(path, async (path) => {
-      if (model.vault !== vault) throw new Error('The active project changed.');
-      return model.documents.get(path)?.draft ?? vault.readNote(path);
+      if (model.vault !== vault) throw new Error(t('The active project changed.'));
+      return sharedTemplates.get(path) ?? model.documents.get(path)?.draft ?? vault.readNote(path);
     }, paths, templateFolder);
-    if (model.vault !== vault) throw new Error('The active project changed.');
+    if (model.vault !== vault) throw new Error(t('The active project changed.'));
     return markdown;
   }
 
   async function insertTemplate(markdown: string, answers: TemplateAnswers) {
     const target = templateTarget;
     if (!target || !applyTemplate(target, markdown, answers)) {
-      modalError = 'Note changed. Reopen the template picker to insert here.';
+      modalError = t('Note changed. Reopen the template picker to insert here.');
       return;
     }
     closeModal();
@@ -6532,7 +6555,7 @@
       namedTemplate = { target, path, markdown };
       return showModal('named-template');
     }
-    if (!applyTemplate(target, markdown, new Map())) throw new Error('The active note changed. Run the template command again.');
+    if (!applyTemplate(target, markdown, new Map())) throw new Error(t('The active note changed. Run the template command again.'));
     target.editor.focus();
   }
 
@@ -6549,7 +6572,7 @@
     if (!namedTemplate) return;
     const { target } = namedTemplate;
     try {
-      if (!applyTemplate(target, markdown, answers)) throw new Error('The active note changed. Run the template command again.');
+      if (!applyTemplate(target, markdown, answers)) throw new Error(t('The active note changed. Run the template command again.'));
       closeModal();
       target.editor.focus();
     } catch (error) { modalError = message(error); }
@@ -6568,12 +6591,12 @@
     if (!target || model.busy) return;
     modalError = '';
     try {
-      if (model.vault !== target.vault) throw new Error('The active project changed.');
+      if (model.vault !== target.vault) throw new Error(t('The active project changed.'));
       const path = newNotePath(newTitle, templateFolder);
       await model.createNote(path, target.note.slice(target.selection.from, target.selection.to));
       closeModal();
       if (activeEditor === target.editor) target.editor.focus();
-      notify(`Template saved · ${path}`);
+      notify(t("Template saved · {path}", { path }));
     } catch (error) { modalError = message(error); }
   }
 
@@ -6695,13 +6718,13 @@
         revealFolder = { path };
         closeModal();
         if (noteError) uiError = noteError;
-        else notify('Folder created');
+        else notify(t('Folder created'));
       } else {
         const path = newNotePath(newTitle, parentPath(managedPath));
         await model.duplicateNote(managedPath, path);
         closeModal();
         await select({ path, kind: 'note' });
-        notify('Note duplicated');
+        notify(t('Note duplicated'));
       }
     } catch (error) { modalError = message(error); }
   }
@@ -6724,10 +6747,12 @@
         if (kind === 'rename-folder') revealFolder = { path: paths.get(managedPath) ?? '' };
         if (kind === 'move') revealFolder = { path: moveFolder };
         if (kind === 'archive-files') revealFolder = { path: parentPath([...paths.values()][0]) };
-        const action = kind === 'rename-folder' ? 'Folder renamed' : kind === 'rename' ? 'Note renamed' : kind === 'rename-attachment' ? 'Attachment renamed'
-          : moved === 1 && model.entries.some(({ kind, path }) => kind === 'folder' && path === paths.get(movePaths[0])) ? 'Folder moved'
+        const action = kind === 'rename-folder' ? t('Folder renamed') : kind === 'rename' ? t('Note renamed') : kind === 'rename-attachment' ? t('Attachment renamed')
+          : moved === 1 && model.entries.some(({ kind, path }) => kind === 'folder' && path === paths.get(movePaths[0])) ? t('Folder moved')
           : kind === 'move' && moved > 1 ? t('{count} items moved', { count: moved })
-          : `${moved} ${moved === 1 ? 'file' : 'files'} ${kind === 'archive-files' ? 'archived' : kind === 'rename-pattern' ? 'renamed' : 'moved'}`;
+          : kind === 'archive-files' ? moved === 1 ? t('1 file archived') : t('{count} files archived', { count: moved })
+          : kind === 'rename-pattern' ? moved === 1 ? t('1 file renamed') : t('{count} files renamed', { count: moved })
+          : moved === 1 ? t('1 file moved') : t('{count} files moved', { count: moved });
         notifyRelocation(action, updated);
       }
       if (batch && !resumePalette) changeTreeSelection();
@@ -6761,7 +6786,7 @@
       const { paths, updated } = await relocateVaultPaths(new Map([[entry.path, to]]));
       if (!paths.size) return;
       revealFolder = { path: folder };
-      notifyRelocation(entry.kind === 'folder' ? 'Folder moved' : entry.kind === 'note' ? 'Note moved' : 'File moved', updated);
+      notifyRelocation(entry.kind === 'folder' ? t('Folder moved') : entry.kind === 'note' ? t('Note moved') : t('File moved'), updated);
     } catch (error) { uiError = message(error); }
     finally { movingTreeEntry = false; }
   }
@@ -6775,7 +6800,7 @@
       if (destination === path) return;
       pendingTitle = { path, title: noteTitle(destination) };
       const { paths, updated } = await relocateVaultPaths(new Map([[path, destination]]), false, undefined, true);
-      if (paths.size) notifyRelocation('Note renamed', updated);
+      if (paths.size) notifyRelocation(t('Note renamed'), updated);
     } catch (error) { uiError = message(error); }
     finally { pendingTitle = undefined; }
   }
@@ -6785,7 +6810,7 @@
   }
 
   function notifyRelocation(action: string, updated: number) {
-    notify(updated ? `${action} · Links updated in ${updated} ${updated === 1 ? 'note' : 'notes'}` : action);
+    notify(!updated ? action : updated === 1 ? t('{action} · Links updated in 1 note', { action }) : t('{action} · Links updated in {count} notes', { action, count: updated }));
   }
 
   async function relocateVaultPaths(requested: ReadonlyMap<string, string>, createArchive = false,
@@ -6838,7 +6863,7 @@
     if (retargeted) {
       savedWorkspaces = updatedWorkspaces;
       try { writeSavedWorkspaces(updatedWorkspaces); }
-      catch (error) { uiError = `Could not update saved workspace paths. ${message(error)}`; }
+      catch (error) { uiError = t("Could not update saved workspace paths. {reason}", { reason: message(error) }); }
     }
 
     const headings = { ...theme.headings };
@@ -6859,13 +6884,13 @@
   async function deleteNote(path: string) {
     const vault = model.vault;
     if (!vault || model.busy) return;
-    const accepted = await confirm(vault.synced ? `Delete “${noteTitle(path)}” on all synced devices?` : `Move “${noteTitle(path)}” to ${trashFolder} in this project?`, {
-      title: 'Delete note', kind: 'warning', okLabel: vault.synced ? 'Delete everywhere' : 'Move to Trash', cancelLabel: 'Cancel',
+    const accepted = await confirm(vault.synced ? t("Delete “{title}” on all synced devices?", { title: noteTitle(path) }) : t("Move “{title}” to {trashFolder} in this project?", { title: noteTitle(path), trashFolder }), {
+      title: t('Delete note'), kind: 'warning', okLabel: vault.synced ? t('Delete everywhere') : t('Move to Trash'), cancelLabel: t('Cancel'),
     });
     if (!accepted || model.vault !== vault) return;
     await model.trashNote(path);
     await reconcileTabs();
-    notify(vault.synced ? 'Note deletion queued' : `Note moved to ${trashFolder}`);
+    notify(vault.synced ? t('Note deletion queued') : t("Note moved to {trashFolder}", { trashFolder }));
   }
 
   async function trashTreeSelection(vault: DesktopVault, entries: readonly VaultEntry[]) {
@@ -6883,19 +6908,22 @@
 
   async function confirmAttachmentTrash(vault: DesktopVault, paths: string[], removedLinks: boolean) {
     const single = paths.length === 1;
-    const files = single ? `“${paths[0]}”` : `these ${paths.length} attachments`;
-    const question = vault.synced ? `Delete ${files} from Sync?` : `Move ${files} to ${trashFolder}?`;
+    const values = { path: paths[0], count: paths.length, trashFolder };
+    const question = vault.synced
+      ? single ? t('Delete “{path}” from Sync?', values) : t('Delete these {count} attachments from Sync?', values)
+      : single ? t('Move “{path}” to {trashFolder}?', values) : t('Move these {count} attachments to {trashFolder}?', values);
     const prompt = removedLinks
-      ? `The last project ${single ? 'link to this attachment was' : 'links to these attachments were'} removed. ${question}${single ? '' : `\n\n${paths.join('\n')}`}`
-      : `${question} Existing links to the attachment may stop working.`;
+      ? single ? t('The last project link to this attachment was removed. {question}', { question })
+        : t('The last project links to these attachments were removed. {question}', { question }) + '\n\n' + paths.join('\n')
+      : t('{question} Existing links to the attachment may stop working.', { question });
     const accepted = await confirm(prompt, {
-      title: removedLinks ? (single ? 'Attachment link removed' : 'Attachment links removed') : 'Delete attachment',
-      kind: 'warning', okLabel: vault.synced ? 'Delete from Sync' : 'Move to Trash', cancelLabel: removedLinks ? (single ? 'Keep file' : 'Keep files') : 'Cancel',
+      title: removedLinks ? (single ? t('Attachment link removed') : t('Attachment links removed')) : t('Delete attachment'),
+      kind: 'warning', okLabel: vault.synced ? t('Delete from Sync') : t('Move to Trash'), cancelLabel: removedLinks ? (single ? t('Keep file') : t('Keep files')) : t('Cancel'),
     });
     if (!accepted || model.vault !== vault) return;
     await model.trashAttachments(vault, paths, removedLinks);
     await reconcileTabs();
-    notify(vault.synced ? 'Attachment deletion queued' : `${single ? 'Attachment' : `${paths.length} attachments`} moved to ${trashFolder}`);
+    notify(vault.synced ? t('Attachment deletion queued') : single ? t('Attachment moved to {trashFolder}', values) : t('{count} attachments moved to {trashFolder}', values));
   }
 
   function hasLinkMarker(doc: Text) {
@@ -6976,7 +7004,7 @@
       const path = await model.saveQuickCapture(capture.text, new Date(), capture.path);
       capture.text = '';
       closeModal();
-      notify(`Saved to ${path}`);
+      notify(t("Saved to {path}", { path }));
     } catch (error) { modalError = message(error); }
   }
 
@@ -7208,10 +7236,10 @@
   async function reload(document: NoteDocument) {
     const path = document.active;
     if (model.busy || model.documents.get(path) !== document) return;
-    if (document.dirty && !(await confirm(`Replace the unsaved draft of “${noteTitle(path)}” with the version on disk?`, {
-      title: 'Reload note', kind: 'warning', okLabel: 'Reload', cancelLabel: 'Cancel',
+    if (document.dirty && !(await confirm(t("Replace the unsaved draft of “{title}” with the version on disk?", { title: noteTitle(path) }), {
+      title: t('Reload note'), kind: 'warning', okLabel: t('Reload'), cancelLabel: t('Cancel'),
     }))) return;
-    if (document.active === path && model.documents.get(path) === document && await document.reloadDraft()) notify('Note reloaded from disk');
+    if (document.active === path && model.documents.get(path) === document && await document.reloadDraft()) notify(t('Note reloaded from disk'));
   }
 
   async function saveAttachmentCopy(vault: DesktopVault, path: string) {
@@ -7244,19 +7272,19 @@
     modalError = '';
     try {
       if (replace) {
-        if (!(await confirm(`Restore this version of “${noteTitle(item.path)}”? File Recovery keeps the current version.`, {
-          title: 'Restore note', kind: 'warning', okLabel: 'Restore', cancelLabel: 'Cancel',
+        if (!(await confirm(t("Restore this version of “{title}”? File Recovery keeps the current version.", { title: noteTitle(item.path) }), {
+          title: t('Restore note'), kind: 'warning', okLabel: t('Restore'), cancelLabel: t('Cancel'),
         }))) return;
         if (!(await model.restoreRecovery(item))) return;
         closeModal();
         await select({ path: item.path, kind: 'note' });
-        notify('Note restored');
+        notify(t('Note restored'));
       } else {
         const copy = await model.recoverCopy(item);
         if (!copy) return;
         closeModal();
         await select({ path: copy.path, kind: 'note' });
-        notify('Recovered as a new note');
+        notify(t('Recovered as a new note'));
       }
       currentUI.reset();
     } catch (error) { modalError = message(error); }
@@ -7268,13 +7296,13 @@
     if (!resolved && document.outsideVersion !== undefined) return;
     if (currentModal === 'compare') closeModal();
     panes.forEach(({ active }, index) => { if (active === document.active) paneUI[index].reset(); });
-    if (resolved) notify(use === 'mine' ? 'Your edits were saved' : 'Other version opened');
+    if (resolved) notify(use === 'mine' ? t('Your edits were saved') : t('Other version opened'));
   }
 
   async function resolveMissingNote(action: 'copy' | 'discard', document: NoteDocument, index = focusedPane) {
     const path = document.active;
-    if (action === 'discard' && !(await confirm(`Discard the unsaved draft of “${noteTitle(path)}”?`, {
-      title: 'Discard draft', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Cancel',
+    if (action === 'discard' && !(await confirm(t("Discard the unsaved draft of “{title}”?", { title: noteTitle(path) }), {
+      title: t('Discard draft'), kind: 'warning', okLabel: t('Discard'), cancelLabel: t('Cancel'),
     }))) return;
     const result = await model.resolveMissingNote(document, action);
     if (!result) {
@@ -7285,17 +7313,17 @@
     if (result.copy) {
       const paths = new Map([[path, result.copy.path]]);
       await changePanes(panes.map((pane) => retargetTabs(pane, paths)), index);
-      notify('Draft saved as a copy');
+      notify(t('Draft saved as a copy'));
     } else {
       await reconcileTabs();
-      notify('Draft discarded');
+      notify(t('Draft discarded'));
     }
   }
 
   async function copy(text: string, reportWorkspaceError = true) {
     try {
       await navigator.clipboard.writeText(text);
-      notify('Copied to clipboard');
+      notify(t('Copied to clipboard'));
     } catch (error) {
       if (!reportWorkspaceError) throw error;
       uiError = message(error);
@@ -7312,7 +7340,7 @@
 
   function cancelPdfImport() {
     resetPasteJob();
-    pdfStatus = 'PDF import cancelled.';
+    pdfStatus = t('PDF import cancelled.');
     field?.focus();
   }
 
@@ -7325,13 +7353,13 @@
     if (ocrSetupBusy) return;
     const options: ManagedOcr = { mode: 'best', language: ocrLanguage };
     ocrSetupBusy = true;
-    ocrSetupStatus = 'Preparing OCR…';
+    ocrSetupStatus = t('Preparing OCR…');
     try {
       await installOcr(options.language);
       setPdfOcr(options);
-      ocrSetupStatus = 'OCR is ready to use offline.';
+      ocrSetupStatus = t('OCR is ready to use offline.');
     } catch (error) {
-      ocrSetupStatus = `Could not download or save OCR. Check your connection and try again. ${message(error)}`;
+      ocrSetupStatus = t("Could not download or save OCR. Check your connection and try again. {reason}", { reason: message(error) });
     } finally { ocrSetupBusy = false; }
   }
 
@@ -7341,9 +7369,9 @@
     try {
       await removeOcrDownloads();
       if (pdfOcr?.mode !== 'native') setPdfOcr();
-      ocrSetupStatus = 'OCR downloads removed.';
+      ocrSetupStatus = t('OCR downloads removed.');
     } catch (error) {
-      ocrSetupStatus = `Could not remove OCR downloads. ${message(error)}`;
+      ocrSetupStatus = t("Could not remove OCR downloads. {reason}", { reason: message(error) });
     } finally { ocrSetupBusy = false; }
   }
 
@@ -7357,21 +7385,21 @@
     closeModal();
     await select({ path, kind: 'note' });
     if (view === 'read') setView('live');
-    notify(`PDF imported as Markdown.${pdfImportDetails(details)}`);
+    notify(t('PDF imported as Markdown.') + pdfImportDetails(details));
   }
 
   async function importPdf(files: File[]) {
     resetPasteJob();
     modalError = '';
     if (files.length !== 1 || !isPdfFile(files[0])) {
-      modalError = files.length > 1 ? 'Import one PDF at a time.' : 'Choose a PDF.';
+      modalError = files.length > 1 ? t('Import one PDF at a time.') : t('Choose a PDF.');
       return;
     }
     const [file] = files;
     const job = new AbortController();
     pdfJob = job;
     pdfProgress = { phase: 'open' };
-    pdfStatus = `Importing ${file.name || 'PDF'}…`;
+    pdfStatus = t('Importing {name}…', { name: file.name || 'PDF' });
     const ocr = pdfOcr;
     try {
       const result = await importPdfFile(file, job.signal, (progress) => {
@@ -7379,11 +7407,11 @@
       }, { plain: pastePlain, ocr });
       if (pdfJob !== job || !dialog.open) return;
       if (result.text) pasteResult = result.text;
-      pdfStatus = result.text ? `PDF text imported.${pdfImportDetails(result)}` : noPdfText(ocr);
+      pdfStatus = result.text ? t('PDF text imported.') + pdfImportDetails(result) : noPdfText(ocr);
     } catch (error) {
       if (pdfJob !== job || !dialog.open) return;
       pdfStatus = '';
-      modalError = `Could not import PDF. ${message(error)}`;
+      modalError = t("Could not import PDF. {reason}", { reason: message(error) });
     } finally {
       if (pdfJob === job) {
         pdfJob = undefined;
@@ -7430,8 +7458,8 @@
   }
 
   function pasted(source: PasteContext['source'] | 'pdf', details?: PdfImportDetails) {
-    if (source === 'pdf') notify(`PDF pasted as Markdown.${details ? pdfImportDetails(details) : ''}`);
-    if (source === 'html') notify('Pasted as Markdown');
+    if (source === 'pdf') notify(t('PDF pasted as Markdown.') + (details ? pdfImportDetails(details) : ''));
+    if (source === 'html') notify(t('Pasted as Markdown'));
   }
 
   function finishJournalTemplate(answers?: TemplateAnswers) {
@@ -7485,7 +7513,7 @@
     event.preventDefault();
     const date = parseJournalDate(newTitle, journalDateKind);
     if (!date) {
-      modalError = `Enter a valid date such as ${journalDateExamples[journalDateKind]}, yesterday, or in 2 weeks.`;
+      modalError = t("Enter a valid date such as {example}, yesterday, or in 2 weeks.", { example: journalDateExamples[journalDateKind] });
       return;
     }
     return openCalendarNote(journalDateKind, date);
@@ -7496,7 +7524,7 @@
     if (!date) return;
     const target = shiftJournalDate(kind, date, direction);
     if (target.getFullYear() < 1 || target.getFullYear() > 9999) {
-      notify('That date is outside the supported journal range.');
+      notify(t('That date is outside the supported journal range.'));
       return;
     }
     return runJournalNote(kind, target);
@@ -7532,8 +7560,8 @@
     journalRunning = true;
     try {
       if (!mcp && lastGrant !== vault) {
-        const accepted = await confirm(`Let Daily Notes open, create, and append to journal notes in “${vault.name}” until you switch projects or quit?`, {
-          title: 'Grant project access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Deny',
+        const accepted = await confirm(t("Let Daily Notes open, create, and append to journal notes in “{project}” until you switch projects or quit?", { project: vault.name }), {
+          title: t('Grant project access'), kind: 'info', okLabel: t('Allow'), cancelLabel: t('Deny'),
         });
         if (!accepted || model.vault !== vault) return;
         lastGrant = vault;
@@ -7558,7 +7586,7 @@
       let preservedCommands: number | undefined;
       const target = await prepareJournalNote(notes, kind, day,
         path ? async (read, _, date) => {
-          const markdown = await expandTemplate(path, read, availableTemplates, templateFolder);
+          const markdown = await expandTemplate(path, async name => sharedTemplates.get(name) ?? read(name), availableTemplates, templateFolder);
           if (!ready()) return;
           const answers = templateFields(markdown).length ? await new Promise<TemplateAnswers | undefined>((resolve) => {
             mcp?.onFields();
@@ -7576,7 +7604,7 @@
       const initial = target.markdown !== undefined && !path ? model.newNoteMarkdown(target.markdown, mcp ? day : undefined) : target.markdown;
       if (mcp) {
         await mcp.check(target.path);
-        if (!mcp.active()) throw new Error('MCP project access ended.');
+        if (!mcp.active()) throw new Error(t('MCP project access ended.'));
       }
       if (append !== undefined) await model.appendToNote(vault, target.path, append, { initial });
       else {
@@ -7592,7 +7620,7 @@
           await placeNoteCursor(target.path, cursor, vault);
         }
       }
-      if (!notifyTemplateWarning(preservedCommands) && append !== undefined) notify(`Appended to ${target.path}`);
+      if (!notifyTemplateWarning(preservedCommands) && append !== undefined) notify(t("Appended to {path}", { path: target.path }));
       return target.path;
     } finally { journalRunning = false; }
   }
@@ -7615,7 +7643,7 @@
       return shown;
     };
     if (kind) return open(kind);
-    return chooseProjectNote('Choose a note to append to', (path) => open({ path }));
+    return chooseProjectNote(t('Choose a note to append to'), (path) => open({ path }));
   }
 
   async function refreshAppendHeadings() {
@@ -7644,7 +7672,7 @@
     if (!target || model.busy || !text.trim()) return;
     const { origin, destination } = target;
     if (model.vault !== origin.vault) {
-      modalError = 'The active project changed.';
+      modalError = t('The active project changed.');
       return;
     }
     modalError = '';
@@ -7671,7 +7699,7 @@
       return;
     }
     if (appendTarget === target) closeModal();
-    if (!journal) notify(`Appended to ${path}`);
+    if (!journal) notify(t("Appended to {path}", { path }));
     await tick();
     if (!currentModal && focusedPane === origin.pane && activeItem === origin.path && model.vault === origin.vault) focusNotePane(origin.pane);
   }
@@ -7679,7 +7707,7 @@
   function toggleCleanPaste() {
     cleanPasteEnabled = !cleanPasteEnabled;
     saveEnabledPreference(cleanPasteKey, cleanPasteEnabled);
-    notify(cleanPasteEnabled ? 'Clean Paste enabled' : 'Clean Paste disabled');
+    notify(cleanPasteEnabled ? t('Clean Paste enabled') : t('Clean Paste disabled'));
   }
 
   function setShowPasteOptions(enabled: boolean) {
@@ -7745,10 +7773,10 @@
     const { note: document, pane, vault } = target;
     const current = () => currentModal === 'find-replace' && findReplaceTarget === target && model.vault === vault && !model.busy &&
       document && panes[pane]?.active === document.active && model.documents.get(document.active) === document && document.draft === source;
-    if (!current()) throw new Error('The current note changed. Open Find and Replace again.');
+    if (!current()) throw new Error(t('The current note changed. Open Find and Replace again.'));
     if ((panes[pane].view ?? layout.view) === 'read') {
       await loadEditor();
-      if (!current()) throw new Error('The current note changed. Open Find and Replace again.');
+      if (!current()) throw new Error(t('The current note changed. Open Find and Replace again.'));
       setPane(pane, { ...panes[pane], view: 'source' });
       await tick();
     }
@@ -7772,13 +7800,13 @@
   type CommunityWorkspace = Awaited<ReturnType<CommunityHostContext['workspace']['getContext']>>;
   type PluginTarget = { path: string; useSelection: boolean; menu?: PluginMenuSurface; targetView?: string };
   async function applyPluginLayout(action: PluginLayoutAction, plugin: InstalledPlugin, active: () => boolean, canRead: () => boolean) {
-    if (!active() || model.busy || typeof action !== 'object' || action === null) throw new Error('The workspace is unavailable.');
+    if (!active() || model.busy || typeof action !== 'object' || action === null) throw new Error(t('The workspace is unavailable.'));
     if (action.type === 'split') {
-      if (action.direction !== 'horizontal' && action.direction !== 'vertical') throw new Error('Choose a split direction.');
+      if (action.direction !== 'horizontal' && action.direction !== 'vertical') throw new Error(t('Choose a split direction.'));
       if (panes.length <= 2) await splitNotePanes(action.direction === 'horizontal' ? 'columns' : 'rows');
       return;
     }
-    if (!('pane' in action) || !Number.isInteger(action.pane) || !panes[action.pane]) throw new Error('Choose an open pane.');
+    if (!('pane' in action) || !Number.isInteger(action.pane) || !panes[action.pane]) throw new Error(t('Choose an open pane.'));
     const index = action.pane;
     const current = panes[index];
     if (action.type === 'focus') {
@@ -7788,28 +7816,28 @@
       return;
     }
     if (action.type === 'view') {
-      if (!setPluginPaneView(index, action.view)) throw new Error('Choose a Markdown view.');
+      if (!setPluginPaneView(index, action.view)) throw new Error(t('Choose a Markdown view.'));
       return;
     }
-    if (typeof action.path !== 'string') throw new Error('Choose a project path or a declared plugin view.');
+    if (typeof action.path !== 'string') throw new Error(t('Choose a project path or a declared plugin view.'));
     const permitted = action.path.startsWith(pluginTabPrefix)
       ? action.path.startsWith(`${pluginTabPrefix}${plugin.manifest.id}/`) && communityTabs.has(action.path)
       : canRead() && safeRelative(action.path) && model.entries.some(({ path, kind }) => path === action.path && kind !== 'folder');
-    if (!permitted) throw new Error('The tab is unavailable to this plugin.');
+    if (!permitted) throw new Error(t('The tab is unavailable to this plugin.'));
     switch (action.type) {
       case 'open':
-        if (!await openFileTab(action.path, index)) throw new Error('Could not open the tab.');
+        if (!await openFileTab(action.path, index)) throw new Error(t('Could not open the tab.'));
         break;
       case 'close':
-        if (!await activateTabs(closeTab(current, action.path), index)) throw new Error('Could not close the tab.');
+        if (!await activateTabs(closeTab(current, action.path), index)) throw new Error(t('Could not close the tab.'));
         break;
       case 'move': {
         const destination = panes[action.to];
-        if (!Number.isInteger(action.to) || !destination || action.to === index) throw new Error('Choose a different open pane.');
-        if (!await movePluginTab(action.path, index, action.to)) throw new Error('Could not move the tab.');
+        if (!Number.isInteger(action.to) || !destination || action.to === index) throw new Error(t('Choose a different open pane.'));
+        if (!await movePluginTab(action.path, index, action.to)) throw new Error(t('Could not move the tab.'));
         break;
       }
-      default: throw new Error('Unknown workspace action.');
+      default: throw new Error(t('Unknown workspace action.'));
     }
   }
 
@@ -7821,7 +7849,7 @@
       projectGit(): ProjectGitAccess;
     } {
     const check = (permission: PluginPermission) => {
-      if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
+      if (!active() || !grants.includes(permission)) throw new Error(t("This operation needs {permission} in the current project.", { permission }));
     };
     const { notes } = model.pluginContext(grants, async () => {}, { active, signal, trusted: true });
     const watch = <T,>(read: () => T, listen: (value: T) => void) => {
@@ -7859,7 +7887,7 @@
       }),
       projectGit: () => projectGitAccess(model, vault, active, grants, watch, async (path) => {
         if (path !== activePath || model.busy || !note) return false;
-        if (!await note.flush()) throw new Error('Resolve unsaved note changes before opening the diff.');
+        if (!await note.flush()) throw new Error(t('Resolve unsaved note changes before opening the diff.'));
         return model.vault === vault && path === activePath;
       }, reconcileTabs),
       captureEditor: (index) => {
@@ -7901,6 +7929,30 @@
           check('vault:background-write');
           return withPluginSignal(signal, operation, (live) => model.mergePluginNote(vault, path, transform, live));
         },
+        recentChanges: async () => {
+          check('vault:read');
+          const changes = await model.recovery.recentNoteChanges(vault.root);
+          check('vault:read');
+          return changes;
+        },
+        registerLibrary: (data) => {
+          check('vault:read');
+          if (library && library.owner !== owner) throw new Error(t('Another plugin has already registered a library.'));
+          if (Object.entries(data.templates).some(([name, text]) => !safeRelative(name) || !isMarkdown(name) || typeof text !== 'string')) {
+            throw new Error(t('Invalid template path.'));
+          }
+          const overrides = localStorage.getItem('lode.library-overrides.v1:' + vaultKey);
+          const defaults = data.settings ? decodeProjectSettings(encodeProjectSettings(overrides ? JSON.parse(overrides) : {}, data.settings)) : undefined;
+          const previous = library;
+          library = { owner, data: structuredClone(data), defaults };
+          const registered = library.data;
+          if ((previous?.defaults || defaults) && !projectSettings && !useProfileSettings) applyProjectSettings(defaults);
+          return dispose(() => {
+            if (library?.data !== registered) return;
+            library = undefined;
+            if (defaults && !projectSettings && !useProfileSettings && model.vault === vault) applyProjectSettings();
+          });
+        },
         watchIndex: (listen) => watch(() => ({
           notes: model.notes.map(({ path }) => ({ path, title: noteTitle(path) })),
           documents: model.searchCorpus.flatMap(({ path, source }) =>
@@ -7920,7 +7972,7 @@
           await vault.checkPluginNotePath(path, false, active);
           check('vault:read');
           if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from) {
-            throw new Error('Choose a valid note range.');
+            throw new Error(t('Choose a valid note range.'));
           }
           await openSearchResult(path, { from, to, anchor, anchorOffset, line: 0, text: '', before: '', after: '' });
         },
@@ -7934,7 +7986,7 @@
           check('vault:read');
           check('vault:write');
           if ((kind !== 'daily' && kind !== 'weekly') || !(date instanceof Date) ||
-            !Number.isFinite(date.getTime()) || date.getFullYear() < 1 || date.getFullYear() > 9999) throw new Error('Choose a valid journal date.');
+            !Number.isFinite(date.getTime()) || date.getFullYear() < 1 || date.getFullYear() > 9999) throw new Error(t('Choose a valid journal date.'));
           if (!model.busy && !journalRunning) await runJournalNote(kind, date);
         },
       },
@@ -7949,7 +8001,7 @@
     const active = () => scope.active() && community.permissions(plugin, project).join(',') === permissions.join(',');
     const allowed = (permission: PluginPermission) => active() && permissions.includes(permission);
     const check = (permission: PluginPermission) => {
-      if (!allowed(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
+      if (!allowed(permission)) throw new Error(t("This operation needs {permission} in the current project.", { permission }));
     };
     const vault = model.vault!;
     const activeNote = attachment ? null : activePath || null;
@@ -7995,7 +8047,7 @@
     let requestedView: { panel: PluginPanelContribution; asDialog: boolean; initialState?: string } | undefined;
     const requestView = (id: string, asDialog: boolean, initialState?: string) => {
       const panel = plugin.manifest.panels?.find((entry) => entry.id === id);
-      if (!active() || !panel) throw new Error('Choose a declared view.');
+      if (!active() || !panel) throw new Error(t('Choose a declared view.'));
       requestedView = { panel, asDialog, initialState };
     };
     const history = async (redo: boolean) => {
@@ -8014,7 +8066,7 @@
       workspace: {
         getContext: async () => {
           check('vault:read');
-          if (!workspaceContext) throw new Error('Workspace context requires project read access.');
+          if (!workspaceContext) throw new Error(t('Workspace context requires project read access.'));
           return workspaceContext;
         },
         openView: async (id) => requestView(id, false),
@@ -8040,45 +8092,45 @@
           if (!activeNote || !selection) return null;
           const { from, to } = selection;
           const limit = 256 * 1024;
-          if (to - from > limit) throw new Error('The selection exceeds the plugin read limit.');
+          if (to - from > limit) throw new Error(t('The selection exceeds the plugin read limit.'));
           const text = selection.text();
-          if (utf8Size(text) > limit) throw new Error('The selection exceeds the plugin read limit.');
+          if (utf8Size(text) > limit) throw new Error(t('The selection exceeds the plugin read limit.'));
           return { path: activeNote, from, to, text };
         },
         replaceSelection: async (markdown) => {
           check('editor:write');
           if (!selection || !editorCurrent() || !selection.replace(markdown)) {
-            throw new Error('The original editor selection is unavailable or changed. Run the plugin again.');
+            throw new Error(t('The original editor selection is unavailable or changed. Run the plugin again.'));
           }
         },
         selections: async () => {
           check('editor:read');
           if (!selections || !activeNote) return null;
           if (selections.ranges.length > 64 || selections.ranges.reduce((size, range) => size + range.to - range.from, 0) > 256 * 1024) {
-            throw new Error('Too many selections or too much selected text.');
+            throw new Error(t('Too many selections or too much selected text.'));
           }
           const ranges = selections.ranges.map(({ from, to }) => ({ from, to, path: activeNote, text: selections.text(from, to) }));
-          if (ranges.reduce((size, range) => size + utf8Size(range.text), 0) > 256 * 1024) throw new Error('Too much selected text.');
+          if (ranges.reduce((size, range) => size + utf8Size(range.text), 0) > 256 * 1024) throw new Error(t('Too much selected text.'));
           return { ranges, mainIndex: selections.mainIndex };
         },
         transact: async (changes) => {
           check('editor:write');
-          if (!selections || !editorCurrent() || !selections.transact(changes)) throw new Error('The editor changed. Run the plugin again.');
+          if (!selections || !editorCurrent() || !selections.transact(changes)) throw new Error(t('The editor changed. Run the plugin again.'));
         },
         snapshot: async () => {
           check('editor:read');
           if (!selections || !activeNote) return null;
           const limit = 256 * 1024;
-          if (selections.length > limit || selections.ranges.length > 64) throw new Error('The editor snapshot exceeds the plugin read limit.');
+          if (selections.length > limit || selections.ranges.length > 64) throw new Error(t('The editor snapshot exceeds the plugin read limit.'));
           const markdown = selections.text(0, selections.length);
-          if (utf8Size(markdown) > limit) throw new Error('The editor snapshot exceeds the plugin read limit.');
+          if (utf8Size(markdown) > limit) throw new Error(t('The editor snapshot exceeds the plugin read limit.'));
           return { path: activeNote, markdown, mainIndex: selections.mainIndex,
             ranges: selections.ranges.map(({ anchor, head }) => ({ anchor, head })) };
         },
         applyTransaction: async (changes, result) => {
           check('editor:write');
           if (!selections || !editorCurrent() || !selections.transact(changes, result)) {
-            throw new Error('The editor changed. Run the plugin again.');
+            throw new Error(t('The editor changed. Run the plugin again.'));
           }
         },
       },
@@ -8093,16 +8145,16 @@
         beginWrite: async (path, expectedVersion) => {
           check('attachments:write');
           if (expectedVersion != null) check('attachments:read');
-          if (stream) throw new Error('Finish the current attachment before opening another.');
+          if (stream) throw new Error(t('Finish the current attachment before opening another.'));
           const work = vault.stagePluginAttachment(path, expectedVersion ?? null, attachmentActive(true)).then((staged) => { stream = staged; });
           streamWork = work;
           await work;
         },
         writeChunk: async (data) => {
           check('attachments:write');
-          if (!stream) throw new Error('Start an attachment write first.');
+          if (!stream) throw new Error(t('Start an attachment write first.'));
           const bytes = Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0));
-          if (bytes.length > 512 * 1024) throw new Error('An attachment chunk cannot exceed 512 KiB.');
+          if (bytes.length > 512 * 1024) throw new Error(t('An attachment chunk cannot exceed 512 KiB.'));
           const work = stream.write(bytes);
           streamWork = work;
           try { await work; }
@@ -8110,7 +8162,7 @@
         },
         finishWrite: async () => {
           check('attachments:write');
-          if (!stream) throw new Error('Start an attachment write first.');
+          if (!stream) throw new Error(t('Start an attachment write first.'));
           const work = model.finishPluginAttachment(vault, stream, attachmentActive(true));
           streamWork = work;
           try { await work; }
@@ -8129,7 +8181,7 @@
       files: {
         stat: async (path) => {
           check('vault:read');
-          if (!safeRelative(path)) throw new Error('Choose a project-relative path.');
+          if (!safeRelative(path)) throw new Error(t('Choose a project-relative path.'));
           const entry = model.entries.find((entry) => entry.path === path);
           if (!entry) return null;
           const { size: _size, ...info } = await vault.pluginFileInfo(path, entry.kind, () => allowed('vault:read'));
@@ -8143,13 +8195,13 @@
         move: async (path, to) => {
           check('vault:modify');
           const entry = model.entries.find((entry) => entry.path === path);
-          if (!entry) throw new Error('Choose an existing project entry.');
+          if (!entry) throw new Error(t('Choose an existing project entry.'));
           await relocate(entry.kind, path, to);
         },
         trash: async (path) => {
           check('vault:modify');
           const entry = model.entries.find((entry) => entry.path === path);
-          if (!entry) throw new Error('Choose an existing project entry.');
+          if (!entry) throw new Error(t('Choose an existing project entry.'));
           const id = await model.trashPluginEntry(path, entry.kind, () => allowed('vault:modify') && allowed(filePermission(entry.kind)));
           await reconcileTabs();
           return id;
@@ -8189,15 +8241,15 @@
         schedule: async (...args) => community.schedule(plugin, project, args[0], args[1], args[2] ?? false),
         cancel: async (id) => community.cancelTimer(plugin, id),
       },
-      network: { request: async () => { throw new Error('Network requests use the native adapter.'); } },
+      network: { request: async () => { throw new Error(t('Network requests use the native adapter.')); } },
       history: { undo: () => history(false), redo: () => history(true) },
       search: {
         page: search,
         subscribe: async (id, options = {}) => {
           check('vault:read');
-          if (!plugin.manifest.queries?.includes(id)) throw new Error('Declare the query ID in the plugin manifest.');
+          if (!plugin.manifest.queries?.includes(id)) throw new Error(t('Declare the query ID in the plugin manifest.'));
           pluginSearchOptions(options);
-          if (options.scope !== undefined && !['notes', 'attachments', 'all'].includes(options.scope)) throw new Error('Unknown search scope.');
+          if (options.scope !== undefined && !['notes', 'attachments', 'all'].includes(options.scope)) throw new Error(t('Unknown search scope.'));
           if (options.scope && options.scope !== 'notes') {
             check('attachments:read');
             attachmentSearchProject = vault;
@@ -8283,27 +8335,27 @@
       const mayAsk = () => inProject() && community.hasPermission(plugin, project, 'ai:ask');
       if (!active() || openedAI || model.busy || settingsTransferBusy || currentModal || !mayAsk()) return;
       openedAI = true;
-      if (scope === 'selection' && !selection.trim()) throw new Error('Select Markdown text in the editor first.');
-      if (scope === 'note' && !path) throw new Error('Open or choose a project note first.');
+      if (scope === 'selection' && !selection.trim()) throw new Error(t('Select Markdown text in the editor first.'));
+      if (scope === 'note' && !path) throw new Error(t('Open or choose a project note first.'));
       const uiPlugin = community.plugins.find(hasLodeAiUi);
-      if (!uiPlugin) throw new Error('Install or update Lode AI from Official plugins to open the chat.');
+      if (!uiPlugin) throw new Error(t('Install or update Lode AI from Official plugins to open the chat.'));
       const uiActive = () => mayAsk() && community.hasPermission(uiPlugin, project, 'ai:ask')
         && community.hasPermission(uiPlugin, project, 'app:trusted');
-      if (!uiActive()) throw new Error('Enable Lode AI and trusted app access for this project.');
+      if (!uiActive()) throw new Error(t('Enable Lode AI and trusted app access for this project.'));
       const ui = await loadLodeAiUi(uiPlugin, abort.signal, { performance: community.performance, project });
       if (!active() || !uiActive() || currentModal) return;
       const paths = new Set(model.notes.map((entry) => entry.path).filter((candidate) => !folder || pathInFolder(candidate, folder)));
       const canEditHere = () => uiActive() && !model.busy && !settingsTransferBusy && view !== 'read'
         && activePath === path && activeEditor === editor;
-      void openTrustedModal({ title: folder ? 'Ask AI about this folder' : 'Ask AI', mount(root, { signal: dialogSignal, close }) {
+      void openTrustedModal({ title: folder ? t('Ask AI about this folder') : t('Ask AI'), mount(root, { signal: dialogSignal, close }) {
         const check = () => {
           dialogSignal.throwIfAborted();
-          if (!uiActive()) throw new Error('Project access is no longer active.');
+          if (!uiActive()) throw new Error(t('Project access is no longer active.'));
         };
         const checkNote = async (candidate: string, signal: AbortSignal) => {
           check();
           const current = () => uiActive() && !dialogSignal.aborted && !signal.aborted;
-          if (!current() || !paths.has(candidate)) throw new Error(folder ? 'Choose a note from this folder.' : 'Choose a note from the active project.');
+          if (!current() || !paths.has(candidate)) throw new Error(folder ? t('Choose a note from this folder.') : t('Choose a note from the active project.'));
           await vault.checkPluginNotePath(candidate, false, current);
         };
         const canApplyEdits = () => uiActive() && model.vault === vault && !dialogSignal.aborted
@@ -8330,7 +8382,7 @@
           const markdown = model.documents.get(candidate)?.draft ?? await vault.readNoteWithin(candidate, limit, signal);
           signal.throwIfAborted();
           check();
-          if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
+          if (markdown === undefined || utf8Size(markdown) > limit) throw new Error(t('That note is too large. Highlight a smaller selection in the editor.'));
           return markdown;
         });
         return ui.mountChat(root, {
@@ -8353,11 +8405,11 @@
             return results.flatMap(({ path, matches }) => {
               const match = matches[0];
               if (match?.location?.kind !== 'pdf' && match?.location?.kind !== 'transcript') return [];
-              return [{ label: `${path} · ${searchMatchLabel(match)}`, markdown: match.before + match.text + match.after,
+              return [{ label: `${path} · ${searchMatchLabel(match, t)}`, markdown: match.before + match.text + match.after,
                 open: () => openSource(path, match) }];
             });
           }),
-          copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
+          copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify(t('Copied to clipboard')); },
           insert: editor && cursor ? (text, replaceSelection) => {
             if (!canEditHere() || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
             close();
@@ -8482,7 +8534,7 @@
         const active = () => !signal.aborted && shown() && session.active();
         const timer = setTimeout(() => request.abort(), 5000);
         const context = communityHost(plugin, project, { active, signal }, async (path) => {
-          if (!(await openFileTab(path))) throw new Error('Could not open the project note.');
+          if (!(await openFileTab(path))) throw new Error(t('Could not open the project note.'));
         }, 'panel', path ? { path, useSelection: false, targetView } : undefined);
         try {
           if (action === null && initialState !== undefined) state = initialState;
@@ -8963,7 +9015,7 @@
       if (!next.installed) {
         closeLookup(false);
       }
-      notify(next.installed ? 'Dictionary & Thesaurus enabled' : 'Dictionary & Thesaurus disabled');
+      notify(next.installed ? t('Dictionary & Thesaurus enabled') : t('Dictionary & Thesaurus disabled'));
     } catch (error) { modalError = message(error); }
   }
 
@@ -8983,7 +9035,7 @@
     const editor = activeEditor;
     const target = editor?.sourceSelection();
     if (!editor || !target || !activePath || view === 'read' || model.busy) {
-      notify('Place a single cursor or selection in the active editor.');
+      notify(t('Place a single cursor or selection in the active editor.'));
       return;
     }
     return { ...target, editor, path: activePath, vault: model.vault };
@@ -9015,7 +9067,7 @@
   function insertPickedEmoji(glyph: string) {
     const target = insertionTarget;
     if (!target || !applyNoteInsertion(target, glyph)) {
-      modalError = 'The active note changed. Reopen the picker to insert here.';
+      modalError = t('The active note changed. Reopen the picker to insert here.');
       return false;
     }
     closeModal();
@@ -9036,7 +9088,7 @@
       timestamp: dateFormatDraft.timestamp.trim() ? dateFormatDraft.timestamp : defaultDateFormats.timestamp,
     };
     try { localStorage.setItem(dateFormatsKey, JSON.stringify(dateFormats)); }
-    catch { notify('Date and time formats saved for this session.'); }
+    catch { notify(t('Date and time formats saved for this session.')); }
     if (settingsReturn) void backToSettings();
     else closeModal();
   }
@@ -9045,7 +9097,7 @@
     const target = captureNoteInsertion();
     if (!target) return;
     const change = contentsChange(target.note);
-    if (!change) { notify('Add a heading to the active note first.'); return; }
+    if (!change) { notify(t('Add a heading to the active note first.')); return; }
     if (target.note.slice(change.from, change.to) !== change.insert && !target.editor.applySourceChange(change, target.note)) return;
     target.editor.focus();
   }
@@ -9076,18 +9128,18 @@
     const tag = tagName(blockQueryDraft.tag);
     const text = blockQueryDraft.text.trim();
     const folder = blockQueryDraft.folder.trim().replace(/\\/gu, '/').replace(/^\/+|\/+$/gu, '');
-    if (blockQueryDraft.tag.trim() && !tag) { modalError = 'Enter a valid tag, such as #decision.'; return; }
-    if (folder && !safeRelative(folder)) { modalError = 'Enter a path relative to the project.'; return; }
+    if (blockQueryDraft.tag.trim() && !tag) { modalError = t('Enter a valid tag, such as #decision.'); return; }
+    if (folder && !safeRelative(folder)) { modalError = t('Enter a path relative to the project.'); return; }
     const filters = [
       tag && `tag:#${tag}`,
       text && `content:${quoteSearchTerm(text)}`,
       folder && `path:/^${literalPattern(folder).replaceAll('/', '\\/')}\\//`,
     ].filter(Boolean);
-    if (!filters.length) { modalError = 'Enter a tag, text, or source folder.'; return; }
+    if (!filters.length) { modalError = t('Enter a tag, text, or source folder.'); return; }
     const markdown = '```query-blocks\n' + filters.join(' ') + '\n```';
     if (!target || !canApplyNoteInsertion(target) ||
       !target.editor.insertMarkdownBlock(markdown, target.note, target.selection.from, frontmatter(target.note)?.end ?? 0)) {
-      modalError = 'The active note changed. Reopen the command to insert here.';
+      modalError = t('The active note changed. Reopen the command to insert here.');
       return;
     }
     closeModal();
@@ -9105,12 +9157,12 @@
     event.preventDefault();
     const target = insertionTarget;
     try {
-      if (!target || !canApplyNoteInsertion(target)) throw new Error('The active note changed. Reopen the command to insert here.');
+      if (!target || !canApplyNoteInsertion(target)) throw new Error(t('The active note changed. Reopen the command to insert here.'));
       const at = target.selection.to;
       const label = footnoteName.trim();
       const changes = namedFootnoteEdits(target.note, at, label, footnoteBody.trim(), newFootnotePlacement);
       if (!target.editor.applySourceEdits(changes, target.note, at + label.length + 3)) {
-        throw new Error('The active note changed. Reopen the command to insert here.');
+        throw new Error(t('The active note changed. Reopen the command to insert here.'));
       }
       closeModal();
       target.editor.focus();
@@ -9138,14 +9190,14 @@
     const target = insertionTarget;
     const isAttachment = currentModal === 'insert-attachment';
     try {
-      if (!target || !canApplyNoteInsertion(target)) throw new Error('The active note changed. Reopen the picker to insert here.');
+      if (!target || !canApplyNoteInsertion(target)) throw new Error(t('The active note changed. Reopen the picker to insert here.'));
       if (!model.entries.some(({ path, kind }) => path === choice.path && kind === (isAttachment ? 'attachment' : 'note'))) {
-        throw new Error('This file is no longer in the project.');
+        throw new Error(t('This file is no longer in the project.'));
       }
       const link = projectLinkMarkdown(target.path, choice, model.resolver, model.linkSettings.wikiPathStyle);
       const markdown = target.inTable && choice.format !== 'markdown' ? link.replaceAll('|', '\\|') : link;
       if (!applyNoteInsertion(target, isAttachment && imageType(choice.path) ? `!${markdown}` : markdown)) {
-        throw new Error('The active note changed. Reopen the picker to insert here.');
+        throw new Error(t('The active note changed. Reopen the picker to insert here.'));
       }
       closeModal();
       target.editor.focus();
@@ -9168,7 +9220,7 @@
     if (!target) return;
     const markdown = noteAttachmentLink(target.path, path);
     if (markdown && applyNoteInsertion(target, markdown)) return;
-    notify('Could not insert the attachment. Check the active note and project files.');
+    notify(t('Could not insert the attachment. Check the active note and project files.'));
   }
 
   async function createAttachmentFromTemplate(path: string) {
@@ -9183,12 +9235,12 @@
       if (!canApplyNoteInsertion(target) || current?.note !== target.note ||
           current.selection.from !== target.selection.from || current.selection.to !== target.selection.to ||
           !target.editor.attachFiles([attachmentInput(new File([bytes], fileName(path)), false)])) {
-        notify('The active note or selection changed. Choose the template again.');
+        notify(t('The active note or selection changed. Choose the template again.'));
         return;
       }
       target.editor.focus();
       await attachmentWrite;
-    } catch (error) { uiError = `Could not create the attachment. ${message(error)}`; }
+    } catch (error) { uiError = t("Could not create the attachment. {reason}", { reason: message(error) }); }
   }
 
   function attachPickedFiles(event: Event & { currentTarget: HTMLInputElement }) {
@@ -9200,7 +9252,7 @@
     const current = target.editor.sourceSelection();
     if (!canApplyNoteInsertion(target) || current?.note !== target.note || current.selection.from !== target.selection.from ||
         current.selection.to !== target.selection.to || !target.editor.attachFiles(files)) {
-      notify('The active note changed. Run Attach local file again to attach here.');
+      notify(t('The active note changed. Run Attach local file again to attach here.'));
       return;
     }
     target.editor.focus();
@@ -9211,21 +9263,21 @@
     const available = [...editing?.editingCommands().filter(({ id }) => id !== 'find') ?? [], ...editing?.insertionCommands() ?? [],
       ...editing?.pasteCommands() ?? [], ...tablePaletteCommands.filter(({ id }) => id !== 'table-insert')];
     const activeIds = new Set(available.map(({ id }) => id));
-    const tableReason = editorReason ?? 'Place the cursor in a table row or cell where this action applies.';
-    const selectionReason = editorReason ?? 'Use a single selection or cursor in the active editor.';
+    const tableReason = editorReason ?? t('Place the cursor in a table row or cell where this action applies.');
+    const selectionReason = editorReason ?? t('Use a single selection or cursor in the active editor.');
     const missing = [
       ...shortcutCatalog.filter(({ group, id }) => group === 'Editor' && id !== 'find').map(({ id, title }) => ({
         id, title, detail: id.startsWith('paste-') ? 'Clipboard' : 'Editor',
         unavailable: (id === 'paste-attachment' ? projectReason : undefined) ?? selectionReason,
       })),
       ...markdownActions.map(({ id, title, detail, keywords }) => ({ id, title, detail, keywords, unavailable: selectionReason })),
-      { id: 'insert-template', title: 'Insert template', detail: 'Templates', unavailable: projectReason ?? selectionReason },
+      { id: 'insert-template', title: t('Insert template'), detail: 'Templates', unavailable: projectReason ?? selectionReason },
       ...Object.entries(tableCommandLabels).map(([id, title]) => ({
         id: `table-${id}`, title, detail: 'Markdown table',
-        unavailable: id === 'insert' ? editorReason ?? 'Place the cursor on a line outside a Markdown table.' : tableReason,
+        unavailable: id === 'insert' ? editorReason ?? t('Place the cursor on a line outside a Markdown table.') : tableReason,
       })),
-      ...[3, 4].map((columns) => ({ id: `insert-table-${columns}`, title: `Insert ${columns}-column table`, detail: 'Markdown table',
-        unavailable: editorReason ?? 'Place the cursor on a line outside a Markdown table.' })),
+      ...[3, 4].map((columns) => ({ id: `insert-table-${columns}`, title: t("Insert {columns}-column table", { columns }), detail: 'Markdown table',
+        unavailable: editorReason ?? t('Place the cursor on a line outside a Markdown table.') })),
     ];
     for (const entry of missing) {
       if (!activeIds.has(entry.id)) {
@@ -9269,16 +9321,16 @@
 
   const paletteCommands = $derived.by((): PaletteEntry[] => {
     const vault = model.vault;
-    const busy = model.busy ? 'Wait for the current project operation to finish.' : undefined;
-    const panesUnavailable = busy ?? (distractionFree ? 'Leave distraction-free mode first.' : undefined);
-    const project = !vault ? 'Open a local project.' : busy;
-    const file = !activeItem ? 'Open a file in the active pane.' : busy;
-    const markdown = !activePath ? 'Open a Markdown note in the active pane.' : busy;
-    const editor = markdown ?? (view === 'read' ? 'Switch to an editing view.' : !activeEditor ? 'Wait for the editor to load.' : undefined);
+    const busy = model.busy ? t('Wait for the current project operation to finish.') : undefined;
+    const panesUnavailable = busy ?? (distractionFree ? t('Leave distraction-free mode first.') : undefined);
+    const project = !vault ? t('Open a local project.') : busy;
+    const file = !activeItem ? t('Open a file in the active pane.') : busy;
+    const markdown = !activePath ? t('Open a Markdown note in the active pane.') : busy;
+    const editor = markdown ?? (view === 'read' ? t('Switch to an editing view.') : !activeEditor ? t('Wait for the editor to load.') : undefined);
     const searchSelection = currentModal === 'palette' ? paletteSelectionQuery : activeSearchSelection();
-    const desktopOnly = desktopWindow ? undefined : 'Available in Lode Desktop.';
+    const desktopOnly = desktopWindow ? undefined : t('Available in Lode Desktop.');
     const localFiles = project ?? (vault?.synced ? t('Open a local project.') : undefined);
-    const journal = project ?? (journalRunning ? 'Wait for the current journal action to finish.' : undefined);
+    const journal = project ?? (journalRunning ? t('Wait for the current journal action to finish.') : undefined);
     const entries: PaletteEntry[] = [];
     function add(unavailable: string | undefined, ...commands: PaletteEntry[]) {
       entries.push(...commands.map((entry) => unavailable ? { ...entry, unavailable } : entry));
@@ -9295,17 +9347,17 @@
       { id: 'search-project-blocks', title: t('Search project blocks'), detail: t('Command palette'), icon: Link2,
         run: () => openPalette('project-blocks'), keywords: 'named block id anchor jump reference' },
       { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
-        unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
+        unavailable: !desktop ? t('Available in the installed app.') : busy ?? (recordingPhase ? t('Finish recording first.') : undefined) },
       { id: 'new-window', title: t('New window'), detail: t('Project'), icon: FolderOpen, run: openNewWorkspace,
         unavailable: desktopOnly, keywords: 'open another project workspace instance' },
       { id: 'open-loose-file', title: t('Open file'), detail: t('Outside the project'), icon: FileText,
         unavailable: !desktop ? t('Available in the installed app.') : detachedToken ? t('Available in a project or main window.') : busy,
         run: () => looseFileViewer?.pick(), keywords: 'loose external README markdown txt image standalone' },
       { id: 'open-sample-project', title: t("Open sample project"), detail: t("Project"), icon: FolderOpen,
-        unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined),
+        unavailable: !desktop ? t('Available in the installed app.') : busy ?? (recordingPhase ? t('Finish recording first.') : undefined),
         run: openSampleProject, keywords: 'example starter local folder' },
       { id: 'recent-vaults', title: t("Recent projects"), detail: t("Project"), icon: History,
-        unavailable: mobileApp ? 'Choose Open project on mobile.' : undefined, run: openRecentProjects, keywords: 'switch vaults' },
+        unavailable: mobileApp ? t('Choose Open project on mobile.') : undefined, run: openRecentProjects, keywords: 'switch vaults' },
       { id: 'project-link-alias', title: t("Set project link alias"), detail: t("Project"), icon: Link2,
         unavailable: desktopOnly ?? project, run: () => showModal('project-link-alias'), keywords: 'cross-project link name nickname' },
       { id: 'copy-project-note-link', title: t("Copy cross-project note link"), detail: t("Note"), icon: Link2,
@@ -9323,10 +9375,10 @@
         keywords: 'split compare one two four notes grid' },
       { id: 'command-buttons', title: t("Manage custom buttons"), detail: t("Workspace"), icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
       { id: 'project-writing-stats', title: t("Project writing statistics"), detail: t("Project"), icon: Type,
-        run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
+        run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? t('Open a project first.') : undefined,
         keywords: 'word count character sentence totals' },
       { id: 'fullscreen', title: t("Toggle fullscreen"), detail: t("Workspace"), icon: Maximize, run: toggleFullscreen,
-        unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
+        unavailable: mobileApp ? t('Available on desktop or in a browser.') : undefined, keywords: 'full screen window' },
       { id: 'workspaces', title: t("Open Workspaces"), detail: t("Workspace"), icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
       { id: 'split-notes', title: panes.length > 1 ? t('Join note panes') : t('Split notes'), detail: t("Workspace"), icon: Columns2,
         run: toggleNoteSplit, unavailable: panesUnavailable, keywords: 'compare notes side by side' },
@@ -9338,7 +9390,7 @@
       { id: 'files', title: t("Show files"), detail: t("Project sidebar"), icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
       { id: 'vault-search', title: t("Search project"), detail: t("Project sidebar"), icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
       { id: 'project-replace', title: t("Find and Replace"), detail: t("Markdown text"), icon: Search, run: () => openFindReplace(),
-        unavailable: busy ?? (!model.notes.length ? 'Open a project with Markdown notes.' : undefined),
+        unavailable: busy ?? (!model.notes.length ? t('Open a project with Markdown notes.') : undefined),
         keywords: 'find search replace across project current note folder text all notes bulk preview' },
       { id: 'vault-properties', title: t("Browse project properties"), detail: t("Properties"), icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
       { id: 'bookmarks', title: t("Show bookmarks"), detail: t("Project sidebar"), icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
@@ -9353,24 +9405,24 @@
         unavailable: desktopOnly, run: () => openUrl(`https://docs.lodenotes.com${webClipperGuide}`),
         keywords: 'install browser extension clip capture web page article highlights markdown' },
     );
-    add(settingsTransferBusy ? 'Wait for the current settings transfer to finish.' : undefined,
+    add(settingsTransferBusy ? t('Wait for the current settings transfer to finish.') : undefined,
       { id: 'export-settings', title: t("Export settings"), detail: t("Settings"), icon: Settings,
         run: () => transferSettings('settings', 'export'), keywords: 'preferences backup JSON save transfer' },
       { id: 'import-settings', title: t("Import settings"), detail: t("Settings"), icon: Settings,
         run: () => transferSettings('settings', 'import'), keywords: 'preferences restore JSON load transfer' },
     );
-    add(!desktop ? 'Available in the installed app.' : project ??
-      (mobileProjectBusy || exportBusy || recordingPhase ? 'Finish the current project operation or recording first.' : undefined),
+    add(!desktop ? t('Available in the installed app.') : project ??
+      (mobileProjectBusy || exportBusy || recordingPhase ? t('Finish the current project operation or recording first.') : undefined),
       { id: 'export-project-archive', title: t("Export project archive"), detail: t("Project"), icon: FolderOpen,
         run: exportProjectArchive, keywords: 'export project vault ZIP backup' });
     add(busy, { id: 'find-duplicate-titles', title: t("Find duplicate titles"), detail: t("Project search"), icon: Search,
-      keywords: 'same note names duplicates filenames across folders', run: () => openNoteAudit('duplicate-titles', 'Duplicate titles', 'No duplicate note titles.') });
-    add(busy ?? (model.indexing ? 'Wait for the project search index to finish.' : undefined),
+      keywords: 'same note names duplicates filenames across folders', run: () => openNoteAudit('duplicate-titles', t('Duplicate titles'), t('No duplicate note titles.')) });
+    add(busy ?? (model.indexing ? t('Wait for the project search index to finish.') : undefined),
       { id: 'find-orphan-notes', title: t("Find orphan notes"), detail: t("Project search"), icon: Search,
-        keywords: 'isolated unlinked notes incoming outgoing backlinks', run: () => openNoteAudit('orphans', 'Orphan notes', 'No orphan notes.') },
+        keywords: 'isolated unlinked notes incoming outgoing backlinks', run: () => openNoteAudit('orphans', t('Orphan notes'), t('No orphan notes.')) },
       { id: 'find-no-outgoing-links', title: t("Find notes with no outgoing links"), detail: t("Project search"), icon: Search,
-        keywords: 'outbound unlinked notes dangling', run: () => openNoteAudit('no-outgoing', 'Notes with no outgoing links', 'All indexed notes link to another note.') });
-    add(busy ?? (searchSelection ? undefined : 'Select text in the active note.'),
+        keywords: 'outbound unlinked notes dangling', run: () => openNoteAudit('no-outgoing', t('Notes with no outgoing links'), t('All indexed notes link to another note.')) });
+    add(busy ?? (searchSelection ? undefined : t('Select text in the active note.')),
       { id: 'search-selection', title: t("Search selection"), detail: t("Project Search"), icon: Search,
         keywords: 'selected text phrase across project', run: () => searchSelection ? startVaultSearch(searchSelection) : undefined });
     add(file, { id: 'search-current-folder', title: t("Search current folder"), detail: t("Project Search"), icon: Search,
@@ -9415,7 +9467,7 @@
       ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: t('Load workspace: {name}', { name: workspace.name }),
         detail: t("Saved workspace"), icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
     );
-    add(busy ?? (singlePane || panes.length < 2 ? 'Show at least two note panes first.' : undefined),
+    add(busy ?? (singlePane || panes.length < 2 ? t('Show at least two note panes first.') : undefined),
       { id: 'close-note-pane', title: t("Close focused pane"), detail: t("Workspace"), icon: X, keywords: 'merge keep tabs open',
         run: () => closeNotePane(focusedPane) });
     add(distractionFree ? undefined : mobileApp ? desktopOnly : editor, {
@@ -9437,23 +9489,23 @@
         keywords: 'live search collect matching markdown paragraphs list items tags', run: openBlockQuery },
       { id: 'jump-between-footnotes', title: t("Jump between footnote reference and definition"), detail: t("Editor"), icon: List, editorOnly: true,
         keywords: 'go to citation endnote backlink', run: jumpBetweenFootnotes,
-        unavailable: activeFootnoteDestination ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
+        unavailable: activeFootnoteDestination ? undefined : t('Place the cursor on a linked footnote reference or definition.') },
       { id: 'insert-project-link', title: t("Insert link from project"), detail: t("Editor"), icon: Link2, editorOnly: true,
         keywords: 'choose note heading block link picker markdown wiki embed alias display text', run: () => openProjectLinkPicker() },
       { id: 'insert-existing-attachment', title: t("Insert existing attachment"), detail: t("Editor"), icon: Paperclip, editorOnly: true,
         keywords: 'choose pick project attachment image embed link file', run: () => openProjectLinkPicker(true),
-        unavailable: model.entries.some(({ kind }) => kind === 'attachment') ? undefined : 'Add an attachment to the project first.' },
+        unavailable: model.entries.some(({ kind }) => kind === 'attachment') ? undefined : t('Add an attachment to the project first.') },
     );
     add(project ?? editor, { id: 'attach-local-file', title: t("Attach local file"), detail: t("Editor"), icon: Paperclip, editorOnly: true,
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     addNameable(project ?? markdown, { id: 'set-note-cover', title: t('Set note cover…'), detail: t('Note'), icon: Paperclip,
       keywords: 'choose image banner header attachment', run: () => openNoteCover() });
-    add(desktop ? undefined : 'Available in the installed app.',
+    add(desktop ? undefined : t('Available in the installed app.'),
       { id: 'quick-capture', title: t("Quick capture"), detail: quickCapturePath, category: t("Journal"), icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
     if (desktopWindow) add(project, { id: 'quick-capture-window', title: t('Open Quick Capture window'), detail: quickCapturePath,
       category: t('Journal'), icon: Inbox, run: openCaptureWindow, keywords: 'pin always on top floating inbox' });
     entries.push({ id: 'plugins', title: t("Manage plugins"), detail: t("Official plugins"), icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
-    addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined,
+    addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? t('Open a project file first.') : undefined,
       { id: 'project-icon', title: t("Customize current file icon"), detail: t("Project Icons"), icon: Palette,
         run: () => openProjectIcon(activeItem), keywords: 'emoji symbol color appearance' });
     addNameable(project,
@@ -9465,11 +9517,11 @@
     addNameable(markdown ?? project,
       { id: 'note-attachments', title: t("Show note attachments"), detail: t("Note sidebar"), icon: Paperclip,
         run: () => showSidebar('attachments'), keywords: 'attachment browser linked files images thumbnails templates' });
-    addNameable(markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
+    addNameable(markdown ?? (view === 'read' ? t('Switch to an editing view first.') : undefined),
       { id: 'inline-property-example', title: t("Insert inline property example"), detail: t("Inline Properties"), icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: t("Open community plugins"), detail: t("Settings"), icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
-    add(showSync ? undefined : 'Available in a Lode app workspace.',
+    add(showSync ? undefined : t('Available in a Lode app workspace.'),
       { id: 'open-sync-status', title: t("Open Sync status"), detail: t("Lode Sync"), icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
     if (trustedPlugins.canvasViewers.length) {
@@ -9490,31 +9542,31 @@
           run: async () => { await openFileAtFragment(path, viewName); } });
       }
     }
-    add(windowsDesktop ? undefined : 'Available in Lode for Windows.',
+    add(windowsDesktop ? undefined : t('Available in Lode for Windows.'),
       { id: 'capture-shortcut', title: t("Save Quick Capture shortcut"), detail: t("Windows"), category: t("Journal"), icon: Inbox,
         run: saveCaptureShortcut, keywords: 'desktop launcher inbox capture' });
-    add(busy ?? (panes.length === 2 ? undefined : 'Split the note workspace first.'),
+    add(busy ?? (panes.length === 2 ? undefined : t('Split the note workspace first.')),
       { id: 'swap-note-panes', title: t("Swap note panes"), detail: t("Workspace"), icon: ArrowLeftRight,
         run: swapNotePanes, keywords: 'move exchange split positions' });
-    add(busy ?? (panes.length > 1 || view === 'split' && note ? undefined : 'Split the workspace or use Split view.'),
+    add(busy ?? (panes.length > 1 || view === 'split' && note ? undefined : t('Split the workspace or use Split view.')),
       { id: 'focus-other-pane', title: t("Focus other note pane"), detail: t("Workspace"), icon: Columns2,
         run: focusOtherPane, keywords: 'switch focus split source preview tabs' });
     const bounds = trustedGrid?.bounds ?? pluginLayoutGrid(getTrustedLayout()).bounds;
     for (const { id, title, direction } of paneArrowShortcuts) {
       const index = adjacentPane(bounds, focusedPane, direction);
-      add(busy ?? (index === undefined ? 'There is no note pane in that direction.' : undefined),
+      add(busy ?? (index === undefined ? t('There is no note pane in that direction.') : undefined),
         { id, title: commandLabel(title), aliases: [title], detail: t("Workspace"), icon: Columns2, run: () => index !== undefined && focusWorkspacePane(index) });
     }
     for (const { id, title, paneIndex } of paneNumberShortcuts) {
-      add(busy ?? (panes[paneIndex] ? undefined : 'There is no note pane with that number.'),
+      add(busy ?? (panes[paneIndex] ? undefined : t('There is no note pane with that number.')),
         { id, title: commandLabel(title), aliases: [title], detail: t("Workspace"), icon: Columns2, run: () => focusWorkspacePane(paneIndex) });
     }
-    add(busy ?? (pane.tabs.length > 1 ? undefined : 'Open at least two tabs in the active pane.'),
+    add(busy ?? (pane.tabs.length > 1 ? undefined : t('Open at least two tabs in the active pane.')),
       { id: 'switch-tab', title: t("Switch note tab"), detail: t("Tabs"), icon: ArrowLeftRight, run: () => switchNoteTab(), keywords: 'recent toggle cycle' },
       { id: 'next-tab', title: t("Next note tab"), detail: t("Tabs"), icon: ArrowRight, run: () => switchNoteTab(1) },
       { id: 'previous-tab', title: t("Previous note tab"), detail: t("Tabs"), icon: ArrowLeftRight, run: () => switchNoteTab(-1) },
     );
-    add(busy ?? (pane.closed.length ? undefined : 'No closed tabs in the active pane.'),
+    add(busy ?? (pane.closed.length ? undefined : t('No closed tabs in the active pane.')),
       { id: 'reopen-tab', title: t("Reopen closed tab"), detail: t("Tabs"), icon: History, run: () => reopenTab() });
     add(busy,
       { id: 'new-tab', title: t("New tab"), detail: t("Tabs"), icon: Plus,
@@ -9530,18 +9582,18 @@
         keywords: 'browse recent saved modified files', run: () => openPalette('recent-edits') },
       ...Array.from({ length: openTabLimit }, (_, index): PaletteEntry => ({
         id: `go-to-tab-${index + 1}`, title: t('Go to tab {number}', { number: index + 1 }), category: t("Tabs"),
-        detail: pane.tabs[index]?.path ?? 'Tabs', icon: ArrowRight, keywords: 'jump switch tab by number',
-        unavailable: pane.tabs[index] ? undefined : 'There is no tab at that position in the active pane.',
+        detail: pane.tabs[index]?.path ?? t('Tabs'), icon: ArrowRight, keywords: 'jump switch tab by number',
+        unavailable: pane.tabs[index] ? undefined : t('There is no tab at that position in the active pane.'),
         run: () => goToTab(index + 1),
       })),
     );
     for (const [direction, label, icon] of [[-1, 'left', ChevronLeft], [1, 'right', ChevronRight]] as const) {
-      add(busy ?? (reorderTab(pane, direction) === pane ? `The active tab cannot move ${label} within its pin group.` : undefined),
+      add(busy ?? (reorderTab(pane, direction) === pane ? direction < 0 ? t('The active tab cannot move left within its pin group.') : t('The active tab cannot move right within its pin group.') : undefined),
         { id: `move-tab-${label}`, title: direction < 0 ? t('Move tab left') : t('Move tab right'), detail: t("Tabs"), icon,
           keywords: 'reorder current tab', run: () => setPane(focusedPane, reorderTab(pane, direction)) });
     }
     for (const [mode, title] of [['other', t('Close other tabs')], ['right', t('Close tabs to the right')], ['unpinned', t('Close unpinned tabs')]] as const) {
-      add(busy ?? (closeTabs(pane, mode) === pane ? 'No matching unpinned tabs in the active pane.' : undefined),
+      add(busy ?? (closeTabs(pane, mode) === pane ? t('No matching unpinned tabs in the active pane.') : undefined),
         { id: `close-tabs-${mode}`, title, detail: t("Tabs"), icon: X, keywords: 'close multiple tabs active pane',
           run: async () => { await activateTabs(closeTabs(pane, mode)); } });
     }
@@ -9551,7 +9603,7 @@
       { id: 'jump-to-sibling-folder', title: t('Jump to sibling folder'), detail: t('Files'), icon: FolderOpen,
         keywords: 'go to directory next to current folder', run: () => goToProjectPath(true) },
     );
-    add(file ?? (!containingFolderNote ? 'There is no containing folder note.' : undefined),
+    add(file ?? (!containingFolderNote ? t('There is no containing folder note.') : undefined),
       { id: 'open-containing-folder-note', title: t("Open containing folder note"), detail: t("Files"), icon: FolderOpen,
         keywords: 'parent directory overview index', run: () => containingFolderNote && selectFromTree(containingFolderNote) });
     add(file,
@@ -9590,10 +9642,10 @@
         keywords: 'browse images photos thumbnails grid storage', run: () => openFileInfo('', true, true) });
     const otherHasFile = panes[nextPaneIndex(focusedPane)]?.tabs.some(({ path }) => path === activeItem);
     add(file ?? (!otherHasFile && panes.reduce((total, current) => total + current.tabs.length, 0) >= openTabLimit
-      ? 'Close a tab to make room for the duplicate.' : undefined),
+      ? t('Close a tab to make room for the duplicate.') : undefined),
       { id: 'duplicate-tab-into-split', title: t("Duplicate tab into split"), detail: t("Tabs"), icon: Columns2,
         keywords: 'copy current tab other pane side by side', run: async () => { await openInOtherPane(activeItem); } });
-    add(mobileApp ? 'Available on desktop or in a browser.' : file ?? (recordingPhase ? 'Finish recording first.' : undefined),
+    add(mobileApp ? t('Available on desktop or in a browser.') : file ?? (recordingPhase ? t('Finish recording first.') : undefined),
       { id: 'detach-note-tab', title: t("Move current tab to new window"), detail: t("Workspace"), icon: ExternalLink,
         run: () => detachNoteTab(activeItem), keywords: 'detach pop out tab' });
     add(editor, { id: 'bookmark-block', title: t("Bookmark block under cursor"), detail: t("Note"), icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
@@ -9613,7 +9665,7 @@
       { id: 'copy-note-link', title: t("Copy note link"), detail: t("Note"), icon: Link2,
         run: () => copyNoteLink(activePath), keywords: 'clipboard internal markdown reference' },
       { id: 'find-unlinked-mentions', title: t("Find unlinked mentions"), detail: t("Note sidebar"), icon: Link2,
-        unavailable: model.indexing ? 'Wait for the project search index to finish.' : undefined,
+        unavailable: model.indexing ? t('Wait for the project search index to finish.') : undefined,
         run: findUnlinkedMentions, keywords: 'backlinks unlinked references scan' },
       ...noteScrollActions.map(({ id, title }) => ({ id, title: commandLabel(title), aliases: [title], detail: t("Note"), icon: FileText, run: () => { scrollNote(id); } })),
       { id: 'local-graph', title: t("Show local graph"), detail: t("Note sidebar"), icon: Network, run: showLocalGraph,
@@ -9623,7 +9675,7 @@
       { id: 'add-note-property', title: t("Add property"), detail: t("Note properties"), icon: List,
         run: () => showModal('properties'), keywords: 'new yaml frontmatter metadata field' },
       { id: 'add-yaml', title: t("Add YAML"), detail: t("Note properties"), icon: List,
-        unavailable: note?.outsideVersion !== undefined ? 'Resolve the external note change first.' : undefined,
+        unavailable: note?.outsideVersion !== undefined ? t('Resolve the external note change first.') : undefined,
         run: () => openAddYaml(), keywords: 'insert frontmatter common metadata fields' },
       { id: 'add-note-alias', title: t("Add alias"), detail: t("Note properties"), icon: List,
         run: () => showModal('add-alias'), keywords: 'alternate note title yaml frontmatter aliases' },
@@ -9637,68 +9689,68 @@
       ...views.map((mode) => ({ id: mode.id, title: t('Switch to {mode}', { mode: mode.title }), detail: t('Note view'), icon: mode.icon,
         unavailable: view === mode.id ? t('The active pane already uses {mode}.', { mode: mode.title }) : undefined, run: () => setView(mode.id) })),
     );
-    add(markdown ?? project ?? (vault?.storageCapabilities.recordAudio === false ? 'Recording audio requires a local project folder.'
-      : !audioRecordingAvailable ? 'Audio recording is unavailable on this device.' : recordingPhase ? 'Finish recording first.' : undefined),
+    add(markdown ?? project ?? (vault?.storageCapabilities.recordAudio === false ? t('Recording audio requires a local project folder.')
+      : !audioRecordingAvailable ? t('Audio recording is unavailable on this device.') : recordingPhase ? t('Finish recording first.') : undefined),
       { id: 'record-audio', title: t("Record audio"), detail: t("Note"), icon: Mic, run: startRecording, keywords: 'microphone voice attachment' });
-    add(markdown ?? (exportBusy ? 'Wait for the current export to finish.' : undefined),
+    add(markdown ?? (exportBusy ? t('Wait for the current export to finish.') : undefined),
       { id: 'export-note', title: t("Print and export"), detail: t("Export"), icon: Printer, run: openExport, keywords: 'pdf html slides' },
       { id: 'export-html', title: t("Export note as HTML"), detail: activePath || t('Export'), category: t("Export"), icon: Globe,
         run: () => exportCurrentNote('html'), keywords: 'save standalone web page' },
       { id: 'export-pdf', title: t("Export note as PDF"), detail: activePath || t('Export'), category: t("Export"), icon: Printer,
         run: () => mobileApp ? exportCurrentNote('pdf') : openExport(), keywords: 'save print document' },
     );
-    addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
+    addNameable(wordLookup.installed ? undefined : t('Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.'), {
       id: 'word-lookup', title: t("Open lookup panel"), detail: t("Dictionary & Thesaurus"), category: t("Official plugins"), icon: BookOpen,
       run: openLookupPanel, keywords: 'define dictionary lookup thesaurus synonyms panel',
     });
     entries.push(...editorPaletteCommands(editor, project));
     entries.push(...headingEditCommands(editor));
     const task = editor ? undefined : activeEditor?.taskCommandTarget();
-    add(editor ?? (!task?.checkbox ? 'Place the cursor on a Markdown task.' : undefined),
+    add(editor ?? (!task?.checkbox ? t('Place the cursor on a Markdown task.') : undefined),
       { id: 'task-toggle-status', title: t("Toggle task status"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'check uncheck complete reopen checkbox', run: () => runTaskCommand('toggle') },
       { id: 'task-cycle-status', title: t("Cycle task status"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'checkbox todo doing done in progress', run: () => runTaskCommand('cycle') });
-    add(editor ?? (!task || task.checkbox ? 'Place the cursor on a list item without a checkbox.' : undefined),
+    add(editor ?? (!task || task.checkbox ? t('Place the cursor on a list item without a checkbox.') : undefined),
       { id: 'task-convert-list-item', title: t("Convert list item to task"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'bullet ordered list add checkbox', run: () => runTaskCommand('convert') });
 
     const attachmentPath = attachment;
     const attachmentReason = project ?? (model.entries.some(({ kind, path }) => kind === 'attachment' && path === attachmentPath)
-      ? undefined : 'Open a project attachment in the active pane.');
+      ? undefined : t('Open a project attachment in the active pane.'));
     add(attachmentReason, { id: 'copy-attachment-file', title: t("Save a copy of attachment"), detail: attachmentPath || t('Attachment'),
       category: t("Attachments"), icon: Save, run: () => vault ? saveAttachmentCopy(vault, attachmentPath) : undefined, keywords: 'export download save as file' });
     const externalAttachmentReason = desktopOnly ?? localFiles ?? attachmentReason
       ?? (supportsExternalAttachment(attachmentPath) ? undefined : t('Open a supported attachment in the active pane.'));
     add(externalAttachmentReason,
       { id: 'open-attachment-system-viewer', title: t('Open in default app'), detail: attachmentPath || t('Attachment'), category: t('Attachments'),
-        aliases: ['Open attachment in system viewer'], icon: ExternalLink,
+        aliases: [t('Open attachment in system viewer')], icon: ExternalLink,
         run: () => vault?.openAttachmentExternally(attachmentPath), keywords: 'external file system viewer' });
     if (windowsDesktop) add(externalAttachmentReason,
       { id: 'open-attachment-with', title: t('Open with…'), detail: attachmentPath || t('Attachment'), category: t('Attachments'),
         icon: ExternalLink, run: () => vault?.openAttachmentExternally(attachmentPath, true), keywords: 'choose external app Windows' });
     add(project,
       { id: 'rename-tag', title: t("Rename tag across project"), detail: t("Project tags"), icon: Tag,
-        unavailable: model.tagBranches.size ? undefined : 'The project has no indexed tags.',
+        unavailable: model.tagBranches.size ? undefined : t('The project has no indexed tags.'),
         run: () => openPalette('rename-tag'), keywords: 'rename tag hashtag frontmatter bulk' },
       { id: 'format-markdown', title: t("Format Markdown"), detail: selectedFiles?.size ? t('Selected notes') : t('Current note'),
         category: t("Editor"), icon: ListChecks, run: () => openMarkdownFormatting(), keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
-        unavailable: selectedFiles?.size ? (selectedMarkdownPaths.length ? undefined : 'Select at least one Markdown file.') : markdown },
+        unavailable: selectedFiles?.size ? (selectedMarkdownPaths.length ? undefined : t('Select at least one Markdown file.')) : markdown },
       { id: 'format-project-markdown', title: t("Format project Markdown"), detail: t("All project notes"), category: t("Editor"), icon: ListChecks,
         run: () => openMarkdownFormatting('project'), keywords: 'bulk lint format all notes whitespace preview',
-        unavailable: model.notes.length ? undefined : 'The project has no Markdown notes.' },
+        unavailable: model.notes.length ? undefined : t('The project has no Markdown notes.') },
     );
     for (const installed of community.plugins) {
       const category = installed.official ? t('Official plugins') : t('Community plugins');
       const name = localizePluginLabel(installed.manifest.name, !!installed.official);
       const terminal = installed.manifest.permissions.includes('terminal:open');
       const reason = !supportsPluginApi(installed.manifest) ? community.diagnostic(installed, vaultKey)
-        : (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
-        : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
-        community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
-        !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
+        : (!supportsPluginPlatform(installed) ? t('Unavailable on this platform.')
+        : terminal && !terminalAvailable ? t('Open the terminal from a project window.') : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? t('This plugin is blocked.') :
+        community.settings?.safeMode ? t('Downloaded plugins are disabled in safe mode.') :
+        !community.enabledFor(!!installed.official) ? t('Enable community plugins in Settings.') :
         (terminal ? localFiles : project) ?? (!community.active(installed, vaultKey) ? t('Allow this plugin in the current project.') :
-          terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
+          terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? t('Allow terminal access for this project.') : undefined));
       addNameable(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
           id: `community:${installed.manifest.id}:${command.id}`, title: localizePluginLabel(command.title, !!installed.official), aliases: [command.title, installed.manifest.name], category,
@@ -9733,7 +9785,7 @@
           id: command.id, title: localizePluginLabel(command.title, !!official), detail: localizePluginLabel(manifest.name, !!official),
           aliases: [command.title, manifest.name], icon: Command, keywords: command.keywords,
           category: official ? t('Official plugins') : t('Community plugins'),
-          unavailable: availability === true ? undefined : availability || 'Unavailable in this context.',
+          unavailable: availability === true ? undefined : availability || t('Unavailable in this context.'),
           run: () => {
             if (model.busy || !model.vault) return;
             const target = pluginActionContext('command', activeItem);
@@ -9747,14 +9799,14 @@
     add(project,
       { id: 'new', title: t("New note"), detail: t("Project"), icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file', nameable: 'project' },
       { id: 'new-base', title: t("Create base"), detail: t("Project"), icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties',
-        unavailable: vault?.storageCapabilities.writeBases === false ? 'Creating bases requires a local project folder.' : undefined },
+        unavailable: vault?.storageCapabilities.writeBases === false ? t('Creating bases requires a local project folder.') : undefined },
       { id: 'undo-vault-change', title: t("Undo last project change"), detail: t("Project"), icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
       { id: 'redo-vault-change', title: t("Redo project change"), detail: t("Project"), icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
       { id: 'repair-vault-links', title: t("Repair broken links"), detail: t("Project"), icon: Link2,
         run: () => openVaultMaintenance('repair-vault-links'), keywords: 'fix broken embeds Markdown Canvas replace destination' },
       { id: 'consolidate-attachments', title: t("Consolidate duplicate attachments"), detail: t("Project"), icon: Paperclip,
         run: () => openVaultMaintenance('consolidate-attachments'), keywords: 'deduplicate identical files images audio attachments',
-        unavailable: vault?.storageCapabilities.fingerprintAttachments === false ? 'Consolidating attachments requires a local project folder.' : undefined },
+        unavailable: vault?.storageCapabilities.fingerprintAttachments === false ? t('Consolidating attachments requires a local project folder.') : undefined },
       { id: 'project-health', title: t("Run project health check"), detail: t("Project"), icon: ListChecks,
         run: () => showModal('project-health'), keywords: 'audit broken links unused orphan duplicate attachments repair scan' },
       { id: 'import-pdf', title: t("Import PDF"), detail: t("Create a Markdown note"), category: t("Import"), icon: FileText,
@@ -9792,32 +9844,32 @@
         run: () => openAppendNote(kind), keywords: `capture add ${kind} journal text selection`,
       })),
     );
-    add(project ?? (model.notes.length ? undefined : 'Create a note in this project first.'),
+    add(project ?? (model.notes.length ? undefined : t('Create a note in this project first.')),
       { id: 'append-note', title: t("Append to a note"), detail: t("Note composer"), icon: PenLine,
         run: () => openAppendNote(), keywords: 'append to heading capture add chosen destination Markdown text selection' });
     for (const kind of journalKinds) {
-      add(journal ?? (journalDates.get(kind) ? undefined : `Open a ${kind} note in the active pane.`),
+      add(journal ?? (journalDates.get(kind) ? undefined : t('Open a {kind} note in the active pane.', { kind: journalKindLabels[kind] })),
         { id: `previous-${kind}`, title: t('Previous {kind} note', { kind: journalKindLabels[kind] }), detail: t("Journal"), icon: ChevronLeft, run: () => stepJournalNote(kind, -1) },
         { id: `next-${kind}`, title: t('Next {kind} note', { kind: journalKindLabels[kind] }), detail: t("Journal"), icon: ChevronRight, run: () => stepJournalNote(kind, 1) },
       );
     }
-    const batchUnavailable = project ?? (!batchFilePaths.length ? 'Select files or open a file in the active pane.' : undefined);
+    const batchUnavailable = project ?? (!batchFilePaths.length ? t('Select files or open a file in the active pane.') : undefined);
     add(batchUnavailable, { id: 'move-selected-files', title: t("Move selected files"), detail: t("Project"), icon: FolderOpen,
       run: () => openMoveDialog(batchFilePaths), keywords: 'bulk relocate folder destination collision preview' });
-    add(batchUnavailable ?? (batchFilePaths.some((path) => !paletteFiles.get(path)?.file) ? 'Select files only.' : undefined),
+    add(batchUnavailable ?? (batchFilePaths.some((path) => !paletteFiles.get(path)?.file) ? t('Select files only.') : undefined),
       { id: 'rename-pattern', title: t("Rename files by pattern"), detail: t("Project"), icon: Pencil,
         run: () => openMoveDialog(batchFilePaths, 'rename-pattern'), keywords: 'bulk filename prefix suffix numbering preview' },
       { id: 'archive-files', title: t("Archive files"), detail: t("Project"), icon: FolderOpen,
         run: () => openMoveDialog(batchFilePaths, 'archive-files'), keywords: 'bulk move Archive folder selected files preview' });
-    add(busy ?? (model.notes.length < 2 ? 'Open a project with at least two notes.' : undefined),
+    add(busy ?? (model.notes.length < 2 ? t('Open a project with at least two notes.') : undefined),
       { id: 'compare-notes', title: t("Compare two notes"), detail: t("Project"), icon: Columns2,
         run: () => showModal('compare-notes'), keywords: 'diff compare side by side Markdown' });
     add(project ?? markdown, ...fileCommands(activePath),
-      { id: 'compare-recovery', title: t("Compare current note with recovery snapshot"), detail: activePath || 'Note', category: t("Note"), icon: Columns2,
+      { id: 'compare-recovery', title: t("Compare current note with recovery snapshot"), detail: activePath || t('Note'), category: t("Note"), icon: Columns2,
         run: () => showModal('compare-recovery'), keywords: 'diff versions compare backup history' },
-      { id: 'recovery-current-note', title: t("File Recovery for current note"), detail: activePath || 'Note', category: t("Note"), icon: History,
+      { id: 'recovery-current-note', title: t("File Recovery for current note"), detail: activePath || t('Note'), category: t("Note"), icon: History,
         run: () => openRecovery(activePath), keywords: 'restore snapshots backups draft versions' },
-      { id: 'reload-note', title: t("Reload note from disk"), detail: activePath || 'Note', category: t("Note"), icon: RefreshCw,
+      { id: 'reload-note', title: t("Reload note from disk"), detail: activePath || t('Note'), category: t("Note"), icon: RefreshCw,
         run: () => note && reload(note), keywords: 'refresh reread revert discard edits' },
     );
     // Selection counts are reactive. Read the actual range again when executing.
@@ -9828,10 +9880,10 @@
         editorOnly: true, run: () => activeEditor?.trimTableSelection() });
     }
     add(editor,
-      ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, title: commandLabel(entry.title), aliases: [entry.title], icon: Type, editorOnly: true,
-        unavailable: selection || activeEditor?.hasTableTransform(entry.id) ? undefined : 'Select text in the active editor.',
+      ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, title: commandLabel(entry.title), detail: commandLabel(entry.detail), aliases: [entry.title], icon: Type, editorOnly: true,
+        unavailable: selection || activeEditor?.hasTableTransform(entry.id) ? undefined : t('Select text in the active editor.'),
         run: () => activeEditor?.transformSelection(edit, entry.id) })));
-    add(editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
+    add(editor ?? (selectedMarkdown ? undefined : t('Select Markdown text in the active editor.')),
       { id: 'move-note-selection', title: t("Move selection to another note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'move selected text existing note destination append leave link', run: () => openSelectionTransfer('move') },
       { id: 'copy-note-selection', title: t("Copy selection to another note"), detail: t("Note composer"), icon: Copy,
@@ -9840,7 +9892,7 @@
         keywords: 'copy selected text existing note destination end bottom', run: () => openSelectionTransfer('copy', 'append') },
       { id: 'prepend-note-selection', title: t("Prepend selection to another note"), detail: t("Note composer"), icon: Copy,
         keywords: 'copy selected text existing note destination start top', run: () => openSelectionTransfer('copy', 'prepend') });
-    add(project ?? editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
+    add(project ?? editor ?? (selectedMarkdown ? undefined : t('Select Markdown text in the active editor.')),
       { id: 'extract-selection', title: t("Extract selection to a new note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'split selected text separate', run: () => openExtraction(activeEditor?.selectedRange()) },
       { id: 'extract-list-notes', title: t('Turn list items into linked notes'), detail: t('Note composer'), icon: Scissors,
@@ -9855,10 +9907,18 @@
       id: `create-from-template:${path}`, title: t('New note from template · {name}', { name: path.slice(templateFolder.length + 1).replace(/\.md$/i, '') }),
       detail: t("Templates"), icon: FileText, keywords: path, run: () => openNamedNoteFromTemplate(path), nameable: 'project',
     })));
-    add(project ?? markdown ?? (sections[currentHeading] ? undefined : 'Place the cursor in a heading section.'),
+    add(project ?? markdown ?? (sections[currentHeading] ? undefined : t('Place the cursor in a heading section.')),
       { id: 'extract-section', title: t("Extract current heading section"), detail: t("Note composer"), icon: Scissors,
         keywords: 'split heading outline separate', run: () => extractSection(sections[currentHeading]) });
     const visibleNames = namedCommands.filter(({ project }) => project === undefined || project === vaultKey);
+    for (const { title, template, action } of library?.data.commands ?? []) {
+      if (visibleNames.some(command => command.title === title)) continue;
+      const path = templateFolder + '/' + template;
+      if (!availableTemplates.includes(path)) continue;
+      const source = (action === 'create' ? 'create-from-template:' : 'insert-template:') + path;
+      const entry = entries.find(item => item.id === source);
+      if (entry) add(entry.unavailable, { ...entry, id: 'library:' + title, title, nameable: undefined });
+    }
     if (visibleNames.length) {
       const sources = new Map([...entries, ...paletteBookmarks, ...paletteProjects]
         .filter(({ nameable }) => nameable).map((entry) => [entry.id, entry]));
@@ -9874,7 +9934,7 @@
     const repeat = last && entries.find(({ id }) => id === last.id);
     entries.push({ id: 'repeat-last-command', title: t("Repeat last command"), detail: repeat?.title ?? last?.title ?? t('Command palette'),
       category: t("Command palette"), icon: History, keywords: 'again rerun recent history',
-      unavailable: repeat?.unavailable ?? (!last ? 'Run a command first.' : !repeat ? 'The last command is unavailable here.' : undefined),
+      unavailable: repeat?.unavailable ?? (!last ? t('Run a command first.') : !repeat ? t('The last command is unavailable here.') : undefined),
       run: () => repeat && executePaletteCommand(repeat),
     });
     return entries.map((entry) => ({ ...entry, category: entry.category ?? entry.detail, shortcut: shortcutLabel(keyboard, entry.id) ?? entry.shortcut }));
@@ -9950,12 +10010,12 @@
         : entry.category === 'Official plugins' || entry.category === 'Community plugins' ? entry.category
         : 'Commands' }]));
   const shortcutsByKey = $derived(shortcutMap(keyboard, additionalShortcuts));
-  const pluginHotkeyScopes = { editor: 'Markdown editor', reading: 'Reading view', 'file-tree': 'Files', workspace: 'Workspace' };
+  const pluginHotkeyScopes = $derived({ editor: t('Markdown editor'), reading: t('Reading view'), 'file-tree': t('Files'), workspace: t('Workspace') });
   const contextualPluginShortcuts = $derived([
     ...(paletteCommands.some(({ id, unavailable }) => id === `community:${terminalPluginId}:open` && !unavailable)
-      ? [{ title: 'Close Project Terminal', group: 'Project Terminal', keys: ['Shift+Escape'] }] : []),
+      ? [{ title: t('Close Project Terminal'), group: t('Project Terminal'), keys: ['Shift+Escape'] }] : []),
     ...trustedPlugins.hotkeys.map(({ key, scope, pluginName }) => ({
-      title: pluginName, group: typeof scope === 'object' ? `Plugin view · ${scope.view.slice(scope.view.lastIndexOf('/') + 1)}` : pluginHotkeyScopes[scope],
+      title: pluginName, group: typeof scope === 'object' ? t("Plugin view · {view}", { view: scope.view.slice(scope.view.lastIndexOf('/') + 1) }) : pluginHotkeyScopes[scope],
       keys: [key],
     })),
   ]);
@@ -9974,7 +10034,7 @@
     const vault = model.vault;
     const raw = await model.previewNote(path, vault, signal) ?? (!signal.aborted ? await model.previewNote(path, vault) : undefined);
     signal.throwIfAborted();
-    if (vault !== model.vault || raw === undefined) throw new Error('The note could not be read.');
+    if (vault !== model.vault || raw === undefined) throw new Error(t('The note could not be read.'));
     const { noteInlineSymbols } = await import('./lib/note-links');
     signal.throwIfAborted();
     const source = editorText(raw);
@@ -10004,7 +10064,7 @@
       if (request.signal.aborted) return;
       linkedNotes = neighbors.flatMap(({ path, direction }) => {
         const entry = paletteFiles.get(path);
-        const label = direction === 'both' ? 'Links both ways' : direction === 'incoming' ? 'Incoming link' : 'Outgoing link';
+        const label = direction === 'both' ? t('Links both ways') : direction === 'incoming' ? t('Incoming link') : t('Outgoing link');
         return entry ? [{ ...entry, detail: `${label} · ${path}` }] : [];
       });
       linkedNotesStatus = skipped ? t('Some project files could not be indexed.') : '';
@@ -10077,7 +10137,7 @@
     for (const { path, kind } of model.entries) {
       files.set(path, {
         id: path, title: kind === 'note' ? noteTitle(path) : fileName(path),
-        detail: parentPath(path) || model.vault?.name || 'Sample project',
+        detail: parentPath(path) || model.vault?.name || t('Sample project'),
         icon: kind === 'note' ? FileText : kind === 'folder' ? FolderOpen : Paperclip,
         aliases: kind === 'note' ? model.noteAliases(path, true) : undefined,
         recency: fileRecency.get(path),
@@ -10089,23 +10149,23 @@
   });
 
   const paletteProjects = $derived.by((): PaletteEntry[] => {
-    const busy = model.busy || mobileProjectBusy ? 'Wait for the current project operation to finish.' : undefined;
-    const switching = busy ?? (recordingPhase ? 'Finish recording first.' : undefined);
+    const busy = model.busy || mobileProjectBusy ? t('Wait for the current project operation to finish.') : undefined;
+    const switching = busy ?? (recordingPhase ? t('Finish recording first.') : undefined);
     const roots = new Set([...recentVaults, ...savedWorkspaces.flatMap(({ vault }) => vault ? [vault] : []), ...(vaultKey ? [vaultKey] : [])]);
     const names = mobileApp ? mobileProjects : desktop ? [...roots] : [];
     const projectEntries = names.map((key): PaletteEntry => {
       const title = mobileApp ? key : new DesktopVault(key).name;
       const active = mobileApp ? model.vault?.name === key : vaultKey === key;
-      return { id: `project:${key}`, title, detail: mobileApp ? 'Local project' : key, icon: FolderOpen,
-        keywords: 'open switch project vault', unavailable: active ? 'This project is already open.' : switching,
+      return { id: `project:${key}`, title, detail: mobileApp ? t('Local project') : key, icon: FolderOpen,
+        keywords: 'open switch project vault', unavailable: active ? t('This project is already open.') : switching,
         run: () => mobileApp ? manageMobileProject('open', key) : switchVault(key) };
     });
     const workspaceEntries = savedWorkspaces.flatMap((workspace): PaletteEntry[] => {
       const { vault: root, name } = workspace;
-      const project = root ? new DesktopVault(root).name : 'Sample project';
+      const project = root ? new DesktopVault(root).name : t('Sample project');
       if (root !== vaultKey && (!root || !desktop || mobileApp && !mobileProjects.includes(project))) return [];
       return [{ id: `project-workspace:${JSON.stringify([root, name])}`, title: name,
-        detail: `Saved workspace · ${root ?? project}`, icon: Layers, keywords: 'load open restore layout',
+        detail: t("Saved workspace · {project}", { project: root ?? project }), icon: Layers, keywords: 'load open restore layout',
         nameable: root === vaultKey ? 'project' : undefined,
         unavailable: root === vaultKey ? busy : switching, run: () => openPaletteWorkspace(workspace) }];
     });
@@ -10119,7 +10179,8 @@
           const entry = paletteFiles.get(path);
           if (!entry?.file) return [];
           return [{ ...entry, id: JSON.stringify([index, path]), file: { path, pane: index },
-            detail: `Pane ${index + 1} · ${key === 'tabs' ? `Tab ${position + 1} · ` : ''}${entry.detail}`,
+            detail: key === 'tabs' ? t('Pane {pane} · Tab {tab} · {detail}', { pane: index + 1, tab: position + 1, detail: entry.detail })
+              : t('Pane {pane} · {detail}', { pane: index + 1, detail: entry.detail }),
             recency: undefined }];
         }));
     }
@@ -10181,7 +10242,7 @@
         : location?.kind === 'heading' ? noteOutline(source).find(({ id }) => id === location.id)?.from
         : location?.kind === 'block' ? noteFragment(source, `^${location.id}`)?.from : undefined;
       const text = previewExcerpt(source, query, from, frontmatter(source)?.end);
-      return { kind: 'text', text: text || 'This note is empty.' };
+      return { kind: 'text', text: text || t('This note is empty.') };
     }
     if (!vault) return;
     const type = imageType(path);
@@ -10198,7 +10259,7 @@
       const passages = model.indexedAttachmentPassages(path);
       const term = query.toLowerCase();
       const passage = (term && passages?.find(({ text }) => text.toLowerCase().includes(term))) || passages?.[0];
-      if (passage?.location.kind === 'pdf') return { kind: 'text', text: `Page ${passage.location.page}\n\n${previewExcerpt(passage.text, query)}` };
+      if (passage?.location.kind === 'pdf') return { kind: 'text', text: t('Page {page}', { page: passage.location.page }) + '\n\n' + previewExcerpt(passage.text, query) };
     }
   }
 
@@ -10234,17 +10295,17 @@
   }
 
   async function paletteLink(entry: PaletteEntry) {
-    if (!entry.file) throw new Error('Choose a file result to copy a link.');
+    if (!entry.file) throw new Error(t('Choose a file result to copy a link.'));
     const { path, location } = entry.file;
     if (!location) return noteLink(path);
-    if (location.kind === 'symbol') throw new Error('Choose a heading or block to copy a link to a location.');
+    if (location.kind === 'symbol') throw new Error(t('Choose a heading or block to copy a link to a location.'));
     if (location.kind === 'block') return noteLink(path, `^${location.id}`, entry.title);
     const source = await model.previewNote(path, model.vault);
-    if (source === undefined) throw new Error('The note is missing.');
+    if (source === undefined) throw new Error(t('The note is missing.'));
     const outline = noteOutline(source);
     const section = outline.find(({ id }) => id === location.id);
     const fragment = section && sectionFragment(source, outline, section);
-    if (!fragment) throw new Error(`The heading “${entry.title}” has no unique link.`);
+    if (!fragment) throw new Error(t("The heading “{title}” has no unique link.", { title: entry.title }));
     return noteLink(path, fragment, entry.title);
   }
 
@@ -10321,7 +10382,7 @@
     const needed = files.filter(({ path }) => !tabPanes.has(path)).length;
     const total = panes.reduce((count, current) => count + current.tabs.length, 0);
     if (total + needed > openTabLimit) {
-      throw new Error(`Only ${openTabLimit} tabs can be open. Close tabs or select fewer files.`);
+      throw new Error(t("Only {openTabLimit} tabs can be open. Close tabs or select fewer files.", { openTabLimit }));
     }
     let next = panes;
     for (const { path, location } of files) {
@@ -10329,7 +10390,7 @@
       const index = existing ?? focusedPane;
       if (existing === undefined) {
         const opened = openTabInPanes(next, index, path, true);
-        if (!opened) throw new Error('Could not make room for the selected tabs.');
+        if (!opened) throw new Error(t('Could not make room for the selected tabs.'));
         next = opened;
       }
       if (location) {
@@ -10341,7 +10402,7 @@
     const first = files[0].path;
     const focus = tabPanes.get(first) ?? focusedPane;
     next = next.map((current, index) => index === focus ? openTab(current, first) : current);
-    if (!(await changePanes(next, focus))) throw new Error(model.error || 'Could not open the selected files.');
+    if (!(await changePanes(next, focus))) throw new Error(model.error || t('Could not open the selected files.'));
     if (compact) drawer = undefined;
     closeModal();
     await tick();
@@ -10372,7 +10433,7 @@
     const { id, title } = command;
     if (namedCommands.some((other) => other.id !== id && other.title.toLowerCase() === title.toLowerCase() &&
       (command.project === undefined || other.project === undefined || command.project === other.project))) {
-      modalError = 'A named command already uses this name.';
+      modalError = t('A named command already uses this name.');
       return;
     }
     const next = namedCommands.some((other) => other.id === id)
@@ -10396,8 +10457,8 @@
   }
 
   async function removeNamedCommand(command: NamedCommand) {
-    const prompt = `Remove the named command “${command.title}” and its shortcut?`;
-    if (!await confirm(prompt, { title: 'Remove named command', okLabel: 'Remove' })) return;
+    const prompt = t("Remove the named command “{title}” and its shortcut?", { title: command.title });
+    if (!await confirm(prompt, { title: t('Remove named command'), okLabel: t('Remove') })) return;
     const next = namedCommands.filter(({ id }) => id !== command.id);
     saveNamedCommands(next);
     namedCommands = next;
@@ -10420,7 +10481,7 @@
 
   function assignPaletteShortcut(entry: PaletteEntry, binding: string) {
     if (!builtInShortcuts.has(entry.id) && !additionalShortcuts.some(({ id }) => id === entry.id)) {
-      return 'This command is no longer eligible for a shortcut.';
+      return t('This command is no longer eligible for a shortcut.');
     }
     const result = changeShortcut(keyboard, entry.id, binding, additionalShortcuts);
     if (!result.settings) return result.error;
@@ -10428,21 +10489,21 @@
   }
 
   function destinationReason({ path }: ResultFile, destination: ResultDestination) {
-    if (model.busy) return 'Wait for the current project operation.';
+    if (model.busy) return t('Wait for the current project operation.');
     if (destination === 'new-window') {
-      if (mobileApp) return 'Available on desktop or in a browser.';
-      if (recordingPhase) return 'Finish recording first.';
+      if (mobileApp) return t('Available on desktop or in a browser.');
+      if (recordingPhase) return t('Finish recording first.');
     }
     if (destination === 'current' && activeItem !== path && pane.tabs.some((tab) => tab.path === activeItem && tab.pinned)) {
-      return 'The active tab is pinned.';
+      return t('The active tab is pinned.');
     }
-    if (destination === 'background' && activeItem === path) return 'This file is already active.';
+    if (destination === 'background' && activeItem === path) return t('This file is already active.');
   }
 
   async function openPaletteFile(file: ResultFile, destination: ResultDestination) {
     const { path, location } = file;
     if (!model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')) {
-      notify('This file is missing. Refresh the project if it was restored.');
+      notify(t('This file is missing. Refresh the project if it was restored.'));
       return;
     }
     if (destination === 'new-window') {
@@ -10457,7 +10518,7 @@
       ? file.pane : focusedPane;
     if (destination === 'background') {
       const opened = openTabInPanes(panes, index, path, true);
-      if (!opened) { notify('Close a tab to make room for a background tab.'); return; }
+      if (!opened) { notify(t('Close a tab to make room for a background tab.')); return; }
       panes = opened;
       if (location) {
         const current = panes[index];
@@ -10590,7 +10651,7 @@
     {@const command = panelCommands.get(button.command.id)}
     {@const Icon = command?.icon ?? Command}
     {@const label = commandButtonLabel(button)}
-    {@const unavailable = command ? command.unavailable : 'Command unavailable in this workspace.'}
+    {@const unavailable = command ? command.unavailable : t('Command unavailable in this workspace.')}
     {@const hint = command?.shortcut ? `${label} (${command.shortcut})` : label}
     <button type="button" class={location === 'status' ? 'plugin-status-button' : 'icon-button'} aria-label={label}
       data-tooltip={unavailable ? `${hint} · ${unavailable}` : hint} disabled={workspaceBusy || settingsTransferBusy || !!unavailable}
@@ -10889,7 +10950,7 @@
       <aside class="community-dock" data-side={side} aria-label={session.title}>
         <header>
           <strong>{session.title}</strong>
-          <button class="icon-button small" aria-label={`Close ${session.title}`} onclick={() => setCommunityDock(side)}><X size={16} /></button>
+          <button class="icon-button small" aria-label={t('Close {title}', { title: session.title })} onclick={() => setCommunityDock(side)}><X size={16} /></button>
         </header>
         {#key session}<CommunityPanel run={session.run} onrender={session.onrender} />{/key}
       </aside>
@@ -10923,7 +10984,7 @@
     {#if importingAttachments}<div class="notice" role="status">{t('Saving attachments…')}</div>{/if}
     {#if recordingPhase}
       <div class="notice">
-        <span role="status">{recordingPhase === 'permission' ? 'Requesting microphone access…' : recordingPhase === 'saving' ? 'Saving audio recording…' : `Recording audio for ${noteTitle(recordingNote)}…`}</span>
+        <span role="status">{recordingPhase === 'permission' ? t('Requesting microphone access…') : recordingPhase === 'saving' ? t('Saving audio recording…') : t('Recording audio for {note}…', { note: noteTitle(recordingNote) })}</span>
         {#if recordingPhase === 'recording'}<button onclick={() => recording?.stop()}>{t('Stop recording')}</button>{/if}
       </div>
     {/if}
@@ -11266,7 +11327,7 @@
                     <button class="secondary" disabled={workspaceBusy || mobileProjectBusy} onclick={openSampleProject}>{t("Open sample project")}</button>
                   </div>
                 {:else if !current.active}
-                  <h1>{model.vault && !model.notes.length ? 'No notes in this project' : 'Open a note'}</h1>
+                  <h1>{model.vault && !model.notes.length ? t('No notes in this project') : t('Open a note')}</h1>
                   <div class="empty-state-actions">
                     {#if model.vault}
                       <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>{t("New note")}</button>
@@ -11492,7 +11553,7 @@
           {#if view !== 'read' && (detailed || caretPreferences.overwrite)}
             {@const overwriteShortcut = shortcutLabel(keyboard, 'overwrite')}
             <span class="status-typing" class:status-warning={caretPreferences.overwrite}
-              title={overwriteShortcut ? t('Toggle overwrite ({shortcut})', { shortcut: overwriteShortcut }) : t('Typing mode')}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
+              title={overwriteShortcut ? t('Toggle overwrite ({shortcut})', { shortcut: overwriteShortcut }) : t('Typing mode')}>{caretPreferences.overwrite ? t('Overwrite') : t('Insert')}</span>
           {/if}
           {#if statusWords !== undefined}
             <button type="button" class="status-word-count" class:status-selection={selectionSize !== undefined}
@@ -11502,7 +11563,7 @@
                 ? ` · ${countFormat.format(selectionSize.characters)} ${selectionSize.characters === 1 ? 'char' : 'chars'} selected` : ''}
             </button>
             {#if statusWords > 0 && layout.statusWritingStats.includes('readingTime')}
-              <span class="status-reading" title={`Estimated ${selectionSize ? 'selection ' : ''}reading time at ${readingWordsPerMinute} words per minute`}>{statusWords < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(statusWords / readingWordsPerMinute))} {t("min read")}</span>
+              <span class="status-reading" title={selectionSize ? t('Estimated selection reading time at {rate} words per minute', { rate: readingWordsPerMinute }) : t('Estimated reading time at {rate} words per minute', { rate: readingWordsPerMinute })}>{statusWords < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(statusWords / readingWordsPerMinute))} {t("min read")}</span>
             {/if}
           {/if}
           {#if detailed}
@@ -11518,7 +11579,7 @@
               {/if}
             {/if}
             {#if note.lastSavedAt !== undefined}
-              <time class="status-save-time" datetime={new Date(note.lastSavedAt).toISOString()} title={'Last saved ' + fullSaveTime.format(note.lastSavedAt)}>
+              <time class="status-save-time" datetime={new Date(note.lastSavedAt).toISOString()} title={t('Last saved {time}', { time: fullSaveTime.format(note.lastSavedAt) })}>
                 {t("Last saved")} {shortSaveTime.format(note.lastSavedAt)}
               </time>
             {/if}
@@ -11930,7 +11991,7 @@
   {:else if currentModal === 'add-alias' || currentModal === 'add-tag'}
     {@const kind = currentModal === 'add-alias' ? 'alias' : 'tag'}
     <form class="modal-form" onsubmit={(event) => submitNoteMetadata(event, kind)}>
-      <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
+      <label>{kind === 'alias' ? t('Alias') : t('Tag')}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>{t("Add")} {kind}</button>
     </form>
   {:else if currentModal === 'project-link-alias' && model.vault}
@@ -12116,7 +12177,7 @@
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
           onclick={() => exportProjectArchive()}>{t("Export current project as ZIP")}</button>
       {/if}
-      {#if mobileProjectBusy || exportBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy || exportBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
+      {#if mobileProjectBusy || exportBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy || exportBusy ? t('Working…') : mobileProjectStatus}</p>{/if}
       {#if mobileDeviceExport}
         {#each mobileDeviceExport.attachmentWarnings as warning}
           <p class="muted">{warning}</p>
@@ -12138,14 +12199,14 @@
             {@const count = Math.min(openTabLimit, workspace.panes.reduce((total, item) => total + item.tabs.length, 0))}
             {@const panels = workspace.layout?.panels}
             {@const sidebars = panels?.explorer.visible
-              ? (panels.details.visible ? 'Both sidebars' : 'Project sidebar')
-              : (panels?.details.visible ? 'Note sidebar' : 'Sidebars hidden')}
+              ? (panels.details.visible ? t('Both sidebars') : t('Project sidebar'))
+              : (panels?.details.visible ? t('Note sidebar') : t('Sidebars hidden'))}
             <li class="saved-workspace-row">
               <button class="backlink" disabled={model.busy} onclick={() => loadWorkspace(workspace)} oncontextmenu={(event) => workspaceContextMenu(event, workspace)}>
-                <Layers size={16} /><span><strong>{workspace.name}</strong><small>{count} {count === 1 ? 'tab' : 'tabs'}{workspace.panes.length > 1 ? ` · ${workspace.panes.length} panes` : ''}{panels ? ' · ' + sidebars : ''}</small></span><ArrowRight size={15} />
+                <Layers size={16} /><span><strong>{workspace.name}</strong><small>{count === 1 ? t('1 tab') : t('{count} tabs', { count })}{#if workspace.panes.length > 1} · {t('{count} panes', { count: workspace.panes.length })}{/if}{panels ? ' · ' + sidebars : ''}</small></span><ArrowRight size={15} />
               </button>
               <button class="icon-button workspace-delete" type="button" disabled={model.busy} title={t("Delete workspace")}
-                aria-label={`Delete workspace ${workspace.name}`} onclick={() => requestWorkspaceDeletion(workspace)}><Trash2 size={17} /></button>
+                aria-label={t('Delete workspace {name}', { name: workspace.name })} onclick={() => requestWorkspaceDeletion(workspace)}><Trash2 size={17} /></button>
             </li>
           {/each}
         </ul>
@@ -12158,7 +12219,7 @@
       <p class="muted">{t("Includes open tabs, note views, and sidebars.")}</p>
       <label for="workspace-name">{t("Workspace name")}</label>
       <input id="workspace-name" bind:this={field} bind:value={workspaceName} maxlength="80" required autocomplete="off" disabled={model.busy} />
-      <button class="primary" type="submit" disabled={model.busy || !workspaceName.trim()}><Save size={16} />{existingWorkspace ? 'Update workspace' : 'Save workspace'}</button>
+      <button class="primary" type="submit" disabled={model.busy || !workspaceName.trim()}><Save size={16} />{existingWorkspace ? t('Update workspace') : t('Save workspace')}</button>
     </form>
     <dialog class="workspace-delete-dialog" data-lode-part="dialog" data-dialog="delete-workspace" bind:this={workspaceDeleteDialog}
       use:dismissOnBackdrop aria-labelledby="workspace-delete-title" aria-describedby="workspace-delete-description"
@@ -12305,6 +12366,15 @@
             </p>
             {#if projectSettingsError}<p class="modal-error" role="alert">{projectSettingsError}</p>{/if}
           </div>
+          {#if library?.defaults && !projectSettings}
+            <button class="secondary" onclick={() => {
+              if (!library?.data.settings) return;
+              localStorage.removeItem('lode.library-overrides.v1:' + vaultKey);
+              const defaults = decodeProjectSettings(library.data.settings);
+              library = { ...library, defaults };
+              useDeviceSettings(false);
+            }}>{t('Restore shared library settings')}</button>
+          {/if}
           {#if projectSettings}
             <label>
               <input type="checkbox" checked={useProfileSettings} disabled={projectSettingsWriting}
@@ -12415,18 +12485,18 @@
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile {writingDefaults} deviceNoteView={layout.view} {deviceMarkdownLint}
         editing={mobileSyncEditing || mobileSyncWorking} onreviewsignout={async () => {
-        if (model.vault?.synced && !await model.flush()) throw 'Save or resolve your open note changes before signing out.';
+        if (model.vault?.synced && !await model.flush()) throw t('Save or resolve your open note changes before signing out.');
       }} onbeforesignout={async () => {
         if (!model.vault?.synced) return;
         await openSampleProject();
-        if (model.vault?.synced) throw new Error('Save your changes and switch projects before signing out.');
+        if (model.vault?.synced) throw new Error(t('Save your changes and switch projects before signing out.'));
       }}>
         <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} initialHistoryItem={model.entries.find(({ path }) => path === syncHistoryPath)?.syncItem} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
            {showPasteOptions} {previewTablePastes} {namePastedImages} onpasteoptionschange={setShowPasteOptions}
           onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
             await switchVault(undefined, undefined, root);
-            if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';
+            if (model.vault?.root !== root) throw model.error || t('Could not open the recovered project. Find it in the Projects picker.');
             closeModal();
           }} onediting={(editing) => { mobileSyncEditing = editing; }} onbusy={(busy) => { mobileSyncWorking = busy; }} onofflinechange={(project) => {
             if (model.vault?.root === MobileSyncVault.rootFor(project)) void model.refreshTree();
@@ -12444,7 +12514,7 @@
         onrename={(path, kind) => { void openRenameDialog(kind === 'folder' ? 'rename-folder' : kind === 'note' ? 'rename' : 'rename-attachment', path); }}
         onopen={async (root) => {
         await switchVault(undefined, undefined, root);
-        if (model.vault?.root !== root) throw model.error || 'Could not open the synced project. Try opening the folder again.';
+        if (model.vault?.root !== root) throw model.error || t('Could not open the synced project. Try opening the folder again.');
         closeModal();
       }} />
     {:else if desktop && syncBeta === undefined}
@@ -12510,7 +12580,7 @@
           </div>
         {/if}
       {:else if !modalError}
-        <p class="muted">{recoveryPath ? 'No recovery copies for this note.' : 'No recovery copies for this project.'}</p>
+        <p class="muted">{recoveryPath ? t('No recovery copies for this note.') : t('No recovery copies for this project.')}</p>
       {/if}
     </div>
   {:else if currentModal === 'extract-note' && extraction}
@@ -12541,8 +12611,8 @@
           <option value="prepend">{t("Prepend to destination")}</option>
         </select></label>
       {/if}
-      <button class="primary" type="submit" disabled={model.busy} data-selection-transfer-focus>{selectionTransfer.mode === 'move' ? 'Move selection'
-        : selectionTransfer.placement === 'append' ? 'Append selection' : selectionTransfer.placement === 'prepend' ? 'Prepend selection' : 'Copy selection'}</button>
+      <button class="primary" type="submit" disabled={model.busy} data-selection-transfer-focus>{selectionTransfer.mode === 'move' ? t('Move selection')
+        : selectionTransfer.placement === 'append' ? t('Append selection') : selectionTransfer.placement === 'prepend' ? t('Prepend selection') : t('Copy selection')}</button>
     </form>
   {:else if currentModal === 'merge-notes'}
     <form class="modal-form" onsubmit={submitMerge}>
@@ -12573,16 +12643,16 @@
     </form>
   {:else if currentModal === 'new-folder' || currentModal === 'duplicate'}
     <form class="modal-form" onsubmit={createVaultItem}>
-      <label for="vault-item-name">{currentModal === 'new-folder' ? 'Folder name' : 'File name'}</label>
+      <label for="vault-item-name">{currentModal === 'new-folder' ? t('Folder name') : t('File name')}</label>
       <input id="vault-item-name" bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" />
       <p class="muted">{t("Create in")} {(currentModal === 'new-folder' ? managedPath : parentPath(managedPath)) || 'the project root'}.</p>
-      <button class="primary" type="submit" disabled={model.busy}>{currentModal === 'new-folder' ? 'Create folder' : 'Duplicate note'}</button>
+      <button class="primary" type="submit" disabled={model.busy}>{currentModal === 'new-folder' ? t('Create folder') : t('Duplicate note')}</button>
     </form>
   {:else if currentModal === 'rename' || currentModal === 'rename-folder' || currentModal === 'rename-attachment' || currentModal === 'move' || currentModal === 'rename-pattern' || currentModal === 'archive-files'}
     {@const batch = currentModal === 'move' || currentModal === 'rename-pattern' || currentModal === 'archive-files'}
     <form class="modal-form" onsubmit={changeVaultPaths}>
       {#if !batch}
-        <label for="rename-title">{currentModal === 'rename-folder' ? 'Folder name' : 'File name'}</label>
+        <label for="rename-title">{currentModal === 'rename-folder' ? t('Folder name') : t('File name')}</label>
         <input id="rename-title" bind:this={field} bind:value={newTitle} disabled={model.busy} required autocomplete="off" />
       {:else if currentModal === 'move'}
         <p class="muted">{movePaths.length === 1 ? fileName(movePaths[0]) : t('{count} items selected', { count: movePaths.length })}</p>
@@ -12604,7 +12674,7 @@
         <label for="rename-pattern">{t("Filename pattern")}</label>
         <input id="rename-pattern" bind:this={field} bind:value={renamePattern} placeholder={'{n} - {name}'}
           aria-describedby="rename-pattern-help" disabled={model.busy} required autocomplete="off" />
-        <p id="rename-pattern-help" class="muted">{'Use {name} for the original name and {n} for its number in path order. Lode keeps the extension.'}</p>
+        <p id="rename-pattern-help" class="muted">{t('Use {name} for the original name and {n} for its number in path order. Lode keeps the extension.')}</p>
       {:else}
         <p class="muted">{t("Move these files into the project’s Archive folder.")}{movePreview?.createArchive ? ' Lode will create the folder.' : ''}</p>
       {/if}
@@ -12619,7 +12689,7 @@
         {#if movePreview.error}<p class="modal-error" role="status">{movePreview.error}</p>{/if}
       {/if}
       <button class="primary" disabled={model.busy || (batch && !movePreview?.count)} type="submit">
-        {currentModal === 'move' ? 'Move' : currentModal === 'archive-files' ? 'Archive' : 'Rename'}
+        {currentModal === 'move' ? t('Move') : currentModal === 'archive-files' ? t('Archive') : t('Rename')}
       </button>
       {#if resumePalette}<button class="secondary" disabled={model.busy} type="button" onclick={closeModal}>{t("Back to palette")}</button>{/if}
     </form>
@@ -12643,7 +12713,7 @@
       fixedName={!!templateFolderNotePath} fixedSource={templateNoteSource} initialPath={initialTemplatePath}
       oncreate={templateNoteSource === undefined ? openTemplateFromPicker : undefined} apply={createNoteFromTemplate} />
   {:else if currentModal === 'daily-template' && journalTemplate}
-    <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
+    <TemplateForm fixedSource={journalTemplate.markdown} submitLabel={t('Create note')} busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'note-feed' && noteFeed && noteFeed.vault === model.vault}
     {@const feed = noteFeed}
     {#key feed}
@@ -12664,7 +12734,7 @@
   {:else if currentModal === 'journal-date'}
     <form class="modal-form" onsubmit={submitJournalDate}>
       <label for="journal-date">{t("Date")}</label>
-      <input id="journal-date" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder={`${journalDateExamples[journalDateKind]} or yesterday`} />
+      <input id="journal-date" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder={t('{example} or yesterday', { example: journalDateExamples[journalDateKind] })} />
       <label for="journal-date-kind">{t("Note type")}</label>
       <select id="journal-date-kind" bind:value={journalDateKind}>
         {#each journalKinds as kind (kind)}
@@ -12710,7 +12780,7 @@
         <label for="template-markdown">{t("Template Markdown")}</label>
         <textarea id="template-markdown" bind:value={templateDraft} rows="8" spellcheck="false" disabled={model.busy}></textarea>
       {/if}
-      <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
+      <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? t('Create template') : t('Create note')}</button>
       {#if currentModal === 'new-template' && creatingTemplateFromPicker}
         <button class="secondary" type="button" disabled={model.busy} onclick={() => showModal('note-from-template')}>{t("Back to templates")}</button>
       {/if}
@@ -12873,7 +12943,7 @@
             {/if}
             {#if pdfOcr}<button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={() => { setPdfOcr(); ocrSetupStatus = ''; }}>{t("Turn OCR off")}</button>{/if}
           </div>
-          <p class="muted">{pdfOcr ? `OCR is on (${pdfOcr.mode === 'native' ? `local Tesseract: ${pdfOcr.language}` : ocrLanguages[pdfOcr.language]}).` : 'OCR is off.'}</p>
+          <p class="muted">{pdfOcr ? pdfOcr.mode === 'native' ? t('OCR is on (local Tesseract: {language}).', { language: pdfOcr.language }) : t('OCR is on ({language}).', { language: ocrLanguages[pdfOcr.language] }) : t('OCR is off.')}</p>
           {#if ocrSetupStatus}<p role="status">{ocrSetupStatus}</p>{/if}
            <details>
              <summary>{t("Advanced OCR options")}</summary>
@@ -12890,7 +12960,7 @@
         </fieldset>
       {/if}
       <textarea bind:this={field} bind:value={pasteResult} readonly={!!pdfProgress} aria-label={t("Paste or edit Markdown")} placeholder={t("Paste rich text or a PDF file here")} rows="9"></textarea>
-      <button class="primary" disabled={!pasteResult} onclick={() => copy(pasteResult)}><ClipboardPaste size={16} /> {feedback === 'Copied to clipboard' ? 'Copied' : 'Copy Markdown'}</button>
+      <button class="primary" disabled={!pasteResult} onclick={() => copy(pasteResult)}><ClipboardPaste size={16} /> {feedback === t('Copied to clipboard') ? t('Copied') : t('Copy Markdown')}</button>
     </div>
   {/if}
   {/if}
@@ -12898,5 +12968,5 @@
 
 {#if presentation}
    <SlidePresentation source={presentation} desktop={desktopWindow} onclose={() => presentation = undefined} onnavigate={(link) => navigate(link)}
-    onerror={(error) => uiError = `Could not restore the window. ${message(error)}`} />
+    onerror={(error) => uiError = t('Could not restore the window. {reason}', { reason: message(error) })} />
 {/if}

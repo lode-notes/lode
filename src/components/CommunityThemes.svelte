@@ -59,9 +59,9 @@
       return { label: t('Installed from another source'), disabled: true };
     }
     const version = compareStyleVersions(entry.version, installed.theme.version);
-    if (version > 0) return { label: `Update to ${entry.version}`, disabled: false };
+    if (version > 0) return { label: t('Update to {version}', { version: entry.version }), disabled: false };
     if (version === 0 && (origin.sha256 !== entry.sha256 || (origin.tier ?? 'advanced') !== entry.tier)) {
-      return { label: `Reinstall ${entry.version}`, disabled: false };
+      return { label: t('Reinstall {version}', { version: entry.version }), disabled: false };
     }
   return { label: t('Installed'), disabled: true };
   }

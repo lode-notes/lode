@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { Parser } from 'marked';
 import type { MarkedExtension, MarkedOptions, Token, Tokens } from 'marked';
 import type { FootnotePlacement } from './footnote-placement';
@@ -190,7 +191,7 @@ export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<st
             group.push(entry);
           }
           const id = `${scope}-${entry.number}`;
-          return `<sup><a class="footnote-ref" id="${id}-ref-${++entry.references}" href="#${id}" aria-label="Footnote ${entry.number}">${entry.number}</a></sup>`;
+          return `<sup><a class="footnote-ref" id="${id}-ref-${++entry.references}" href="#${id}" aria-label="${escape(t('Footnote {number}', { number: entry.number }))}">${entry.number}</a></sup>`;
         },
       },
     },
@@ -212,11 +213,12 @@ export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<st
       const id = `${scope}-${number}`;
       const value = index && number !== notes[index - 1].number + 1 ? ` value="${number}"` : '';
       const links = Array.from({ length: references }, (_, index) =>
-        `<a href="#${id}-ref-${index + 1}" aria-label="Back to reference ${index + 1} for footnote ${number}">↩${references > 1 ? index + 1 : ''}</a>`);
+        `<a href="#${id}-ref-${index + 1}" aria-label="${escape(t('Back to reference {reference} for footnote {number}', { reference: index + 1, number }))}">↩${references > 1 ? index + 1 : ''}</a>`);
       return `<li id="${id}"${value}>${body} <span class="footnote-backlinks">${links.join(' ')}</span></li>`;
     });
     const start = notes[0].number === 1 ? '' : ` start="${notes[0].number}"`;
-    return `<section class="footnotes" aria-label="Footnotes"><div class="footnotes-title">Footnotes</div><ol${start}>${items.join('')}</ol></section>\n`;
+    const title = escape(t('Footnotes'));
+    return `<section class="footnotes" aria-label="${title}"><div class="footnotes-title">${title}</div><ol${start}>${items.join('')}</ol></section>\n`;
   }
 
   const html = sections.map(({ notes }, index) => sectionsHtml[index] + (notes === endnotes ? '' : renderGroup(notes))).join('');

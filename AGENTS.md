@@ -10,6 +10,7 @@ Lode is an offline-first desktop editor. A project is a local folder of UTF-8 Ma
 - Start with the row that matches the behavior being changed. Search for the feature name, UI label, or symbol in those files and follow the relevant imports or callers. Search within large files such as `src/App.svelte` before reading surrounding code. Widen the search when a caller, failing check, or shared contract points to another area.
 - For ordinary editor, workspace, or UI work, start in `src/components/` and `src/lib/`. Skip `plugins/`, `packages/plugin-sdk/`, `templates/`, and unrelated `src/plugins/` features unless the change affects their behavior or API. Importing an SDK type in core code does not by itself make the task plugin work.
 - Wrap all app-authored, user-facing UI copy in `t('English text')`, including labels, menus, dialog titles, tooltips, placeholders, accessibility text, notifications, and errors. Use literal, complete messages with named placeholders for dynamic values. Keep IDs, paths, syntax examples, and user content as data. Follow the [translation workflow](docs/localization.md) for locale catalogs and run `npm run i18n:check` after changing interface copy.
+- Add translations for main-app UI to `src/lib/locales/<locale>.json`, one JSON dictionary per language. Every separately packaged plugin must wrap all of its own UI text with its own `t(...)` and ship separate dictionaries under that plugin's `src/locales/<locale>.json`, whether it lives in a standalone repo or a multi-plugin repo. Keep plugin-rendered strings out of the app dictionaries and out of shared plugin dictionaries. Host-rendered official manifest labels use the app dictionaries; `manifest.json` stays plain JSON.
 - When reviewing a release, audit the UI copy added since the last release tag, including text passed to native dialogs and app-authored diagnostics surfaced from workers and native commands. Translate worker and native diagnostics where they enter the UI so the current interface language is used.
 - For a frontend-only change, leave `src-tauri/` out of the initial search. Follow the native boundary when the behavior depends on an `invoke` call, desktop file access, or permissions.
 - Skip dependency, build, and local runtime directories (`node_modules/`, `dist/`, `target/`, `src-tauri/gen/`, `.local/`, `supabase/`, and `Lode-data/`) during source searches. Look at lockfiles, build config, or `.github/workflows/` when working on dependencies, packaging, or CI, or when a failure points there.
@@ -36,6 +37,8 @@ The frontend uses Svelte 5, TypeScript, Vite, and CodeMirror 6. Tauri 2 and Rust
 - Use the authorized private Sync backend checkout for hosted-service work (`docs/staging.md`, `docs/pilot.md`, and `docs/production-ops.md` there). Keep deployment coordinates, dashboard links, billing event IDs, and operational evidence in the private runbooks. Keep credentials and recovery keys in approved secret storage, out of both repos. This public repo documents client behavior, the protocol, and release readiness. The offline app builds and tests without the backend checkout.
 
 ## Plugin ownership
+
+Before editing a bundled or standalone plugin, read and follow its own `AGENTS.md` if present, alongside the owning repository’s instructions.
 
 | Task | Start here | Widen scope when |
 | --- | --- | --- |

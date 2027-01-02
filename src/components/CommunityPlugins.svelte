@@ -1,5 +1,6 @@
 <script lang="ts">
   import { localizePluginLabel } from '../lib/plugin-labels.svelte';
+  import { uiErrorMessage } from '../lib/ui-error-message';
   import { t } from '../lib/i18n.svelte';
   import { mount, onMount, tick, unmount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -194,7 +195,7 @@
     busy = true;
     error = status = '';
     try { await work(); }
-    catch (problem) { error = problem instanceof Error ? problem.message : String(problem); }
+    catch (problem) { error = uiErrorMessage(problem); }
     finally { busy = false; }
   }
 
@@ -250,13 +251,13 @@
     if (!current || !manager.enabled) return;
     let id: string | undefined;
     await act(async () => {
-      const path = await open({ title: 'Watch a local plugin package', filters: [{ name: 'Lode plugin', extensions: ['lode-plugin'] }] });
+      const path = await open({ title: t('Watch a local plugin package'), filters: [{ name: t('Lode plugin'), extensions: ['lode-plugin'] }] });
       if (typeof path !== 'string' || current !== project) return;
-      if (!await confirm('Allow Lode to reload code from this file while this project is open? Sandboxed rebuilds with the same manifest keep this project’s grant. Trusted rebuilds require approval for each new checksum.',
-        { title: 'Watch local plugin', kind: 'warning', okLabel: 'Watch file', cancelLabel: backLabel }) || current !== project) return;
+      if (!await confirm(t('Allow Lode to reload code from this file while this project is open? Sandboxed rebuilds with the same manifest keep this project’s grant. Trusted rebuilds require approval for each new checksum.'),
+        { title: t('Watch local plugin'), kind: 'warning', okLabel: t('Watch file'), cancelLabel: backLabel }) || current !== project) return;
       id = await manager.watchLocal(path, current);
       if (id) await openPlugin(id, '', false);
-      status = 'Watching the package. Rebuild it to reload.';
+      status = t('Watching the package. Rebuild it to reload.');
     });
     if (id && !error) await focusPlugin(id);
   }
@@ -367,10 +368,10 @@
   async function manage(plugin: InstalledPlugin, action: 'remove' | 'rollback') {
     let removed = false;
     await act(async () => {
-      if (action === 'remove' && !await confirm(`Uninstall ${plugin.manifest.name} from this Lode profile?`,
-        { title: 'Uninstall plugin', kind: 'warning', okLabel: 'Uninstall', cancelLabel: backLabel })) return;
+      if (action === 'remove' && !await confirm(t('Uninstall {name} from this Lode profile?', { name: plugin.manifest.name }),
+        { title: t('Uninstall plugin'), kind: 'warning', okLabel: t('Uninstall'), cancelLabel: backLabel })) return;
       await manager.manage(plugin.manifest.id, action);
-      status = action === 'remove' ? 'Plugin uninstalled.' : 'Switched to the previous plugin version.';
+      status = action === 'remove' ? t('Plugin uninstalled.') : t('Switched to the previous plugin version.');
       removed = action === 'remove';
     });
     if (removed && !selected) await backToPlugins();
@@ -402,7 +403,7 @@
         .map(({ id, default: fallback }) => [id, draft[id] ?? plugin.settings[id] ?? fallback]));
       await manager.savePluginSettings(plugin, values, patch);
       draft = {};
-      status = 'Plugin settings saved.';
+      status = t('Plugin settings saved.');
     });
   }
 </script>
@@ -487,7 +488,7 @@
     {@render updates()}
   {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
-  {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
+  {#if status || busy}<p class="notice muted" role="status">{busy ? t('Working…') : status}</p>{/if}
   {#if refreshing}<p class="notice muted" role="status">{t('Loading catalog…')}</p>{/if}
   {#if catalogError}<p class="notice warning" role="alert">{catalogError}</p>{/if}
   {#if catalog?.stale}<p class="notice muted">{t("Showing the saved catalog for")} {catalogRepository}.</p>{/if}
@@ -502,12 +503,12 @@
         {#each fields as field (field.id)}
           {@const value = draft[field.id] ?? plugin.settings[field.id] ?? field.default}
           <label class="setting-field settings-row" data-plugin-setting={field.id}>
-            <span>{field.label}{#if field.description}<small class="muted">{field.description}</small>{/if}</span>
+            <span>{displayLabel(field.label)}{#if field.description}<small class="muted">{displayLabel(field.description)}</small>{/if}</span>
             {#if field.type === 'toggle'}
               <input type="checkbox" class="settings-switch" role="switch" checked={value === true} onchange={(event) => { draft[field.id] = event.currentTarget.checked; }} />
             {:else if field.type === 'select'}
               <select {value} onchange={(event) => { draft[field.id] = event.currentTarget.value; }}>
-                {#each field.options as option (option)}<option value={option}>{option}</option>{/each}
+                {#each field.options as option (option)}<option value={option}>{displayLabel(option)}</option>{/each}
               </select>
             {:else}
               <input type="text" maxlength="256" {value} oninput={(event) => { draft[field.id] = event.currentTarget.value; }} />
@@ -558,7 +559,11 @@
       {/if}
     </div>
     {#if differentSource}
-      <p class="muted setting-description">{t("To install this catalog listing, first uninstall the existing copy")}{installed?.official !== official ? ` in ${installed?.official ? 'Official' : 'Community'} plugins` : ''}.</p>
+      <p class="muted setting-description">{installed?.official === official
+        ? t('To install this catalog listing, first uninstall the existing copy.')
+        : installed?.official
+          ? t('To install this catalog listing, first uninstall the existing copy in Official plugins.')
+          : t('To install this catalog listing, first uninstall the existing copy in Community plugins.')}</p>
     {:else if !compatible && !sameRelease}
       <p class="muted setting-description">{t("This version is incompatible with this release of Lode.")}</p>
     {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
@@ -677,7 +682,7 @@
           <h3>{t('No matching plugins')}</h3>
           <p class="muted">{t('Try another name, author, or keyword.')}</p>
         {:else if filter !== 'all'}
-          <h3>{filter === 'installed' ? 'No plugins installed' : 'No uninstalled plugins'}</h3>
+          <h3>{filter === 'installed' ? t('No plugins installed') : t('No uninstalled plugins')}</h3>
           <button class="secondary" onclick={() => filter = 'all'}>{t('Show all plugins')}</button>
         {:else}
           <h3>{t('No plugins in this catalog')}</h3>

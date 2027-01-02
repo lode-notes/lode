@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import DOMPurify from 'dompurify';
+import { t } from './i18n.svelte';
 import { isMap, parseDocument } from 'yaml';
 import { diagramExportControls } from './mermaid-export';
 
@@ -23,11 +24,11 @@ async function loadEngine(download: boolean) {
   try {
     await new Promise<void>((resolve, reject) => {
       script.onload = () => resolve();
-      script.onerror = () => reject(new Error('Lode could not load the Mermaid renderer. Try again.'));
+      script.onerror = () => reject(new Error(t('Lode could not load the Mermaid renderer. Try again.')));
       document.head.append(script);
     });
     const engine = (globalThis as typeof globalThis & { mermaid?: Engine }).mermaid;
-    if (!engine?.render) throw new Error('The Mermaid renderer did not start.');
+    if (!engine?.render) throw new Error(t('The Mermaid renderer did not start.'));
     engine.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
       htmlLabels: false, maxTextSize: 25_000, maxEdges: 400, theme: 'default' });
     missing = false;
@@ -54,15 +55,15 @@ const layouts = new Set(['dagre', 'elk', 'elk.stress', 'elk.force', 'elk.mrtree'
 // Only forward title and known layout names. Note text cannot override security, enable
 // HTML labels, inject theme CSS, or choose a script to load.
 export function prepareMermaidSource(raw: string) {
-  if (raw.length > 25_000) throw new Error('This diagram is too long to render.');
+  if (raw.length > 25_000) throw new Error(t('This diagram is too long to render.'));
   let source = raw.replace(/\r\n?/g, '\n').trim();
   const header = /^---[ \t]*\n([\s\S]*?)^---[ \t]*(?:\n|$)/m.exec(source);
   let layout: unknown;
   let title: unknown;
   if (source.startsWith('---')) {
-    if (header?.index !== 0) throw new Error('The Mermaid frontmatter is not closed.');
+    if (header?.index !== 0) throw new Error(t('The Mermaid frontmatter is not closed.'));
     const doc = parseDocument(header[1], { logLevel: 'silent' });
-    if (doc.errors.length) throw new Error('The Mermaid frontmatter is invalid.');
+    if (doc.errors.length) throw new Error(t('The Mermaid frontmatter is invalid.'));
     const config = doc.get('config', true);
     const flowchart = isMap(config) ? config.get('flowchart', true) : undefined;
     layout = isMap(config) ? config.get('layout') : undefined;
@@ -77,7 +78,7 @@ export function prepareMermaidSource(raw: string) {
     }
     return '';
   }).trim();
-  if (!source || source.startsWith('---') || source.includes('%%{')) throw new Error('The Mermaid diagram is empty or has invalid configuration.');
+  if (!source || source.startsWith('---') || source.includes('%%{')) throw new Error(t('The Mermaid diagram is empty or has invalid configuration.'));
   const config = [typeof title === 'string' && `title: ${JSON.stringify(title)}`,
     typeof layout === 'string' && layouts.has(layout) && `config:\n  layout: ${layout}`].filter(Boolean).join('\n');
   return config ? `---\n${config}\n---\n${source}` : source;
@@ -95,7 +96,7 @@ async function renderSvg(engine: Engine, source: string) {
     const { svg } = await engine.render(`lode-mermaid-${++nextId}`, markup, stage);
     // An SVG image isolates diagram styles and does not run scripts or load external resources.
     const clean = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['a', 'image'] });
-    if (!clean.startsWith('<svg')) throw new Error('Mermaid did not produce a diagram.');
+    if (!clean.startsWith('<svg')) throw new Error(t('Mermaid did not produce a diagram.'));
     return clean;
   } finally {
     stage.remove();
@@ -118,7 +119,7 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'secondary';
-    button.textContent = 'Download Mermaid';
+    button.textContent = t('Download Mermaid');
     button.hidden = true;
     controls.append(button, status);
     block.prepend(controls);
@@ -133,7 +134,7 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
     async function show(download = false) {
       state.retry = undefined;
       button.hidden = true;
-      status.textContent = download ? 'Downloading Mermaid…' : 'Loading Mermaid…';
+      status.textContent = download ? t('Downloading Mermaid…') : t('Loading Mermaid…');
       onLoaded?.();
       let engine: Engine | undefined;
       try { engine = await getEngine(download); }
@@ -146,7 +147,7 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
       }
       if (!block.isConnected) return;
       if (!engine) {
-        setup(isTauri() ? 'One-time download (5.8 MB). Works offline afterward.' : 'Open Lode desktop to load Mermaid.');
+        setup(isTauri() ? t('One-time download (5.8 MB). Works offline afterward.') : t('Open Lode desktop to load Mermaid.'));
         return;
       }
       try {
@@ -161,7 +162,7 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
         status.textContent = '';
         block.replaceChildren(image, diagramExportControls(svg, status));
       } catch (error) {
-        status.textContent = `Could not render Mermaid: ${(error instanceof Error ? error.message : String(error)).slice(0, 220)}`;
+        status.textContent = t('Could not render Mermaid: {reason}', { reason: (error instanceof Error ? error.message : String(error)).slice(0, 220) });
         onLoaded?.();
       }
     }
@@ -173,7 +174,7 @@ export function hydrateMermaid(root: HTMLElement, onLoaded?: () => void) {
 function diagramImage(svg: string) {
   const image = document.createElement('img');
   const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  image.alt = parsed.querySelector('title')?.textContent || 'Mermaid diagram';
+  image.alt = parsed.querySelector('title')?.textContent || t('Mermaid diagram');
   return image;
 }
 

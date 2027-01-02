@@ -24,8 +24,6 @@
   let mounted = true;
   let remaining = $derived(outgoing?.expiresAt === undefined ? undefined : Math.max(0, Math.ceil((outgoing.expiresAt - now) / 1000)));
   let expired = $derived(remaining === 0);
-  let expectedCode = $derived(unlocked ? 'request' : 'approval');
-  let sentCode = $derived(unlocked ? 'approval' : 'request');
 
   onDestroy(() => { mounted = false; });
 
@@ -69,7 +67,7 @@
       await navigator.clipboard.writeText(current.code);
       if (outgoing === current && !expiresNow()) copied = true;
     } catch {
-      if (outgoing === current) error = 'Select the code to copy it manually.';
+      if (outgoing === current) error = t('Select the code to copy it manually.');
     }
   }
 
@@ -87,7 +85,9 @@
     fingerprint = '';
     if (!pattern.test(value)) {
       incoming = '';
-      error = `That QR code isn’t a Lode device ${expectedCode}. Scan the code shown in Sync on the other device.`;
+      error = unlocked
+        ? t('That QR code isn’t a Lode device request. Scan the code shown in Sync on the other device.')
+        : t('That QR code isn’t a Lode device approval. Scan the code shown in Sync on the other device.');
       return;
     }
     error = '';
@@ -107,29 +107,29 @@
       <label class="choice"><input type="radio" bind:group={transfer} value="text" /> {t("Copy and paste")}</label>
     </fieldset>
     {#if expired}
-      <p role="status">{t("Device setup expired.")} {unlocked ? 'Ask the new device to restart and send you a fresh request.' : 'Restart to create a fresh request, then ask your other device to approve it.'}</p>
+      <p role="status">{t("Device setup expired.")} {unlocked ? t('Ask the new device to restart and send you a fresh request.') : t('Restart to create a fresh request, then ask your other device to approve it.')}</p>
     {:else}
       {#if !unlocked && !outgoing}
         <p>{t('On the device where this project is already unlocked, open Sync and choose')} <strong>{t('Approve a new device')}</strong>{t('. Then create a request here.')}</p>
         <button type="button" class="secondary" disabled={busy || disabled} onclick={() => run('request')}>{t("Create device request")}</button>
       {/if}
       {#if outgoing?.code}
-        <h4>{unlocked ? '2. Return the approval to the new device' : '1. Send the request to your unlocked device'}</h4>
+        <h4>{unlocked ? t('2. Return the approval to the new device') : t('1. Send the request to your unlocked device')}</h4>
         {#if transfer === 'qr'}
-          <p>{t("On the other device, choose")} <strong>{t("Scan a QR code")}</strong> {t("and scan this")} {sentCode}.</p>
+          <p>{unlocked ? t('On the other device, choose “Scan a QR code” and scan this approval.') : t('On the other device, choose “Scan a QR code” and scan this request.')}</p>
           {#await import('qr')}
             <p role="status">{t('Creating the QR code…')}</p>
           {:then { default: encode }}
-            <img class="pairing-qr" alt={`Device ${sentCode} QR code`} src={encode(outgoing.code, 'data-url', { border: 4, scale: 5 })} />
+            <img class="pairing-qr" alt={unlocked ? t('Device approval QR code') : t('Device request QR code')} src={encode(outgoing.code, 'data-url', { border: 4, scale: 5 })} />
           {:catch}
             <p class="modal-error" role="alert">{t('Could not show a QR code. Choose Copy and paste instead.')}</p>
           {/await}
         {:else}
-          <p>{t("Copy this")} {sentCode} {t("and paste it into Sync on the other device.")}</p>
-          <label>{unlocked ? 'Approval code to send' : 'Request code to send'}
+          <p>{unlocked ? t('Copy this approval and paste it into Sync on the other device.') : t('Copy this request and paste it into Sync on the other device.')}</p>
+          <label>{unlocked ? t('Approval code to send') : t('Request code to send')}
             <textarea rows="2" readonly value={outgoing.code} spellcheck="false"></textarea>
           </label>
-          <button type="button" class="secondary" disabled={busy || disabled} onclick={copy}>{copied ? 'Copied' : 'Copy code'}</button>
+          <button type="button" class="secondary" disabled={busy || disabled} onclick={copy}>{copied ? t('Copied') : t('Copy code')}</button>
         {/if}
         <p>{t("Verification code to enter on the other device:")} <strong>{outgoing.fingerprint}</strong></p>
         {#if remaining !== undefined}
@@ -137,18 +137,18 @@
         {/if}
       {/if}
       {#if unlocked ? !outgoing : !!outgoing}
-        <h4>{unlocked ? '1. Receive the request from the new device' : '2. Receive the approval from your unlocked device'}</h4>
+        <h4>{unlocked ? t('1. Receive the request from the new device') : t('2. Receive the approval from your unlocked device')}</h4>
         {#if transfer === 'qr'}
           {#if incoming}
-            <p role="status">{t("Device")} {expectedCode} {t("read. Enter the verification code to continue.")}</p>
+            <p role="status">{unlocked ? t('Device request read. Enter the verification code to continue.') : t('Device approval read. Enter the verification code to continue.')}</p>
             <button type="button" class="secondary" disabled={busy || disabled}
               onclick={() => { incoming = fingerprint = error = ''; }}>{t("Scan a different code")}</button>
           {:else}
-            <p>{t("Scan the")} {expectedCode} {t("QR shown in Sync on the other device.")}</p>
+            <p>{unlocked ? t('Scan the request QR shown in Sync on the other device.') : t('Scan the approval QR shown in Sync on the other device.')}</p>
             <SyncPairingQrScanner disabled={busy || disabled} onscan={scanned} />
           {/if}
         {:else}
-          <label>{unlocked ? 'Request code' : 'Approval code'}
+          <label>{unlocked ? t('Request code') : t('Approval code')}
             <textarea bind:value={incoming} rows="2" maxlength="1100" spellcheck="false" autocomplete="off" disabled={busy || disabled}
               oninput={() => { fingerprint = ''; }}></textarea>
           </label>
@@ -159,7 +159,7 @@
         </label>
         <p class="muted">{t('Read this short code directly from the other device’s Sync screen. It’s different from the code you received by email.')}</p>
         <button type="button" class="secondary" disabled={busy || disabled || !incoming.trim() || !fingerprint.trim()}
-          onclick={() => run(unlocked ? 'approve' : 'accept')}>{unlocked ? 'Create approval code' : 'Unlock this device'}</button>
+          onclick={() => run(unlocked ? 'approve' : 'accept')}>{unlocked ? t('Create approval code') : t('Unlock this device')}</button>
       {/if}
     {/if}
     {#if outgoing || incoming}

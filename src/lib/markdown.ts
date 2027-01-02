@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { Marked, Renderer, Tokenizer } from 'marked';
@@ -336,7 +337,7 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     },
     checkbox(token) {
       if (!('taskOffset' in token) || typeof token.taskOffset !== 'number') return false;
-      return `<input type="checkbox" aria-label="Task complete" data-task-offset="${token.taskOffset}"${token.checked ? ' checked' : ''}> `;
+      return `<input type="checkbox" aria-label="${escape(t('Task complete'))}" data-task-offset="${token.taskOffset}"${token.checked ? ' checked' : ''}> `;
     },
     paragraph(paragraph: ImageParagraph) {
       const standalone = standaloneImage(paragraph);
@@ -603,7 +604,7 @@ export function stripMarkdownFormatting(source: string) {
 
 function tokenHeading(token: Token) {
   if (token.type === 'heading' && Array.isArray(token.tokens) && typeof token.depth === 'number') {
-    return inlineText(token.tokens).trim() || 'Untitled heading';
+    return inlineText(token.tokens).trim() || t('Untitled heading');
   }
 }
 
@@ -763,7 +764,7 @@ function indexedMarkdownNote(source: string) {
 export function replaceEmbeddedBlock(source: string, id: string, expected: string, markdown: string) {
   const current = indexedMarkdownNote(source).block(id);
   if (!current || source.slice(current.from, current.to).replace(/\r\n?/g, '\n') !== expected.replace(/\r\n?/g, '\n')) {
-    throw new Error('This block changed in the source note. Refresh the note before trying again.');
+    throw new Error(t('This block changed in the source note. Refresh the note before trying again.'));
   }
   const original = source.slice(current.from, current.to);
   const normalized = markdown.replace(/\r\n?/g, '\n').trimEnd();
@@ -773,7 +774,7 @@ export function replaceEmbeddedBlock(source: string, id: string, expected: strin
   const next = source.slice(0, current.from) + replacement + source.slice(current.to);
   const block = indexedMarkdownNote(next).block(id);
   if (!block || block.from !== current.from || block.to !== current.from + replacement.length) {
-    throw new Error(`Keep the Markdown in a single block with its children and preserve ^${id}.`);
+    throw new Error(t('Keep the Markdown in a single block with its children and preserve ^{id}.', { id }));
   }
   return next;
 }
@@ -877,7 +878,7 @@ export function noteBlockAt(source: string, cursor: number, newId: () => string)
       inline = true;
     });
     const existing = [...blocks].find(([, block]) => block.from === start);
-    const title = text.slice(start, to).split('\n', 1)[0].trim().replace(/\s+\^[a-z\d-]+$/i, '').slice(0, 80) || 'Bookmarked block';
+    const title = text.slice(start, to).split('\n', 1)[0].trim().replace(/\s+\^[a-z\d-]+$/i, '').slice(0, 80) || t('Bookmarked block');
     if (existing) return { block: existing[0], title };
 
     const block = newId();

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { findBaseView } from '../lib/plugin-bases';
   import { fileName } from '../lib/paths';
   import { parseBase } from '../lib/bases/model';
   import { parseDataview } from '../lib/bases/dataview';
@@ -59,7 +60,7 @@
   {/if}
   {#if readError || parsed?.error}<p role="alert" class="modal-error">{readError || parsed?.error}</p>
   {:else if parsed?.base && view}
-    {@const pluginView = context.liveViews?.find(({ type }) => type === view.type)}
+    {@const pluginView = findBaseView(context.liveViews, view.type)}
     {#key view.name}
       <BaseResults model={context.model} base={parsed.base} {view} {pluginView} functions={context.functions}
         path={file} {embedPath} onopen={(path) => context.open(path)} />

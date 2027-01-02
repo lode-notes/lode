@@ -7,6 +7,26 @@ export function commandLabel(source: string): string {
   if (heading) return t('Set heading level {number}', { number: Number(heading[1]) });
 
   switch (source) {
+    case "Gold": return t("Gold");
+    case "Peach": return t("Peach");
+    case "Maroon": return t("Maroon");
+    case "Brown": return t("Brown");
+    case "Lavender": return t("Lavender");
+    case "Navy": return t("Navy");
+    case "Sky blue": return t("Sky blue");
+    case "Forest green": return t("Forest green");
+    case "Olive": return t("Olive");
+    case "Mint": return t("Mint");
+    case "White": return t("White");
+    case "Very light gray": return t("Very light gray");
+    case "Light gray": return t("Light gray");
+    case "Silver": return t("Silver");
+    case "Medium light gray": return t("Medium light gray");
+    case "Dark gray": return t("Dark gray");
+    case "Charcoal": return t("Charcoal");
+    case "Near black": return t("Near black");
+    case "Black": return t("Black");
+    case "Teal": return t("Teal");
     case 'Focus note pane left': return t('Focus note pane left');
     case 'Focus note pane right': return t('Focus note pane right');
     case 'Focus note pane up': return t('Focus note pane up');

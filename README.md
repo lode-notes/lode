@@ -148,6 +148,8 @@ See [mobile setup and builds](docs/mobile.md) for prerequisites, device workflow
 
 Every English string users can see in the interface must be wrapped at the point it is rendered with a literal `t('English text')` call so the translation extractor can find it. This includes buttons, labels, menus, tooltips, accessibility labels, status text, errors, and empty states. For changing values, use named placeholders, such as `t('Open {project}', { project })`. Don’t pass a variable as the message argument; keep user-authored note content, filenames, IDs, and third-party plugin text out of app translation calls. See the [localization guide](docs/localization.md) for catalog checks and translation updates.
 
+Add app translations to `src/lib/locales/<locale>.json`, one JSON file per language. Each separately packaged plugin wraps its own UI text with its own `t(...)` and ships its own `src/locales/<locale>.json` files inside that plugin’s folder or repository. See the [plugin starter localization guide](templates/github-plugin/README.md#localize-your-plugin-interface).
+
 - [Contributing guide](CONTRIBUTING.md) and [Windows smoke check](docs/user-guide.md#windows-smoke-check)
 - [Theme authoring](docs/theme-authoring.md) and [documentation site](docs/site/README.md)
 

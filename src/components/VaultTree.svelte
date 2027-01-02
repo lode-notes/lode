@@ -286,7 +286,7 @@
 
 {#snippet rowBadges(path: string, availableOffline?: boolean)}
   {#if availableOffline !== undefined}
-    <span class="tree-plugin-badge">{availableOffline ? 'Available offline' : 'Needs internet'}</span>
+    <span class="tree-plugin-badge">{availableOffline ? t('Available offline') : t('Needs internet')}</span>
   {/if}
   {#each badges?.get(path) ?? [] as badge}
     <span class="tree-plugin-badge" class:accent={badge.tone === 'accent'} title={badge.tooltip}>{badge.text}</span>

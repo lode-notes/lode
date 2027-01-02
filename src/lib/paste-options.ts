@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { Prec, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, repositionTooltips, showTooltip } from '@codemirror/view';
 import type { TooltipView } from '@codemirror/view';
@@ -85,8 +86,10 @@ export function pasteOptionsMenu(
       next.scrollIntoView({ block: 'nearest' });
     }
 
-    const primary = list('Paste options');
-    primary.append(button('Keep current format', () => select(), true));
+    const kind = { URL: 'URL', JSON: 'JSON', PDFs: t('PDFs'), text: t('text'), 'rich text': t('rich text'),
+      tables: t('tables'), attachments: t('attachments') }[options.kind];
+    const primary = list(t('Paste options'));
+    primary.append(button(t('Keep current format'), () => select(), true));
     for (const choice of options.choices.filter((choice) => !choice.advanced && (choice.id !== 'normal' || options.format !== 'normal'))) {
       primary.append(button(choice.label, () => select(choice), true));
     }
@@ -94,7 +97,7 @@ export function pasteOptionsMenu(
     advanced.className = 'paste-options-advanced';
     advanced.id = `${id}-advanced`;
     advanced.hidden = true;
-    const disclosure = button('Advanced', () => {
+    const disclosure = button(t('Advanced'), () => {
       advanced.hidden = !advanced.hidden;
       disclosure.setAttribute('aria-expanded', String(!advanced.hidden));
       if (advanced.hidden && selected && advanced.contains(selected)) highlight(disclosure);
@@ -107,7 +110,7 @@ export function pasteOptionsMenu(
     arrow.textContent = '▸';
     arrow.setAttribute('aria-hidden', 'true');
     disclosure.prepend(arrow);
-    const alternatives = list('Advanced paste formats');
+    const alternatives = list(t('Advanced paste formats'));
     for (const choice of options.choices.filter((choice) => choice.advanced)) {
       alternatives.append(button(choice.label, () => select(choice), true));
     }
@@ -115,22 +118,22 @@ export function pasteOptionsMenu(
     const footer = document.createElement('div');
     footer.className = 'paste-options-footer';
     if (options.choices.some((choice) => 'markdown' in choice && choice.id !== 'normal')) {
-      const rememberChoice = button(`Remember next format for ${options.kind}`, () => {
+      const rememberChoice = button(t('Remember next format for {kind}', { kind }), () => {
         remember = !remember;
         rememberChoice.setAttribute('aria-pressed', String(remember));
       });
       rememberChoice.setAttribute('aria-pressed', 'false');
-      rememberChoice.title = 'Applies to text formats only';
+      rememberChoice.title = t('Applies to text formats only');
       footer.append(rememberChoice);
     }
-    if (preferredPasteFormat(options.kind)) footer.append(button(`Reset default for ${options.kind}`, () => {
+    if (preferredPasteFormat(options.kind)) footer.append(button(t('Reset default for {kind}', { kind }), () => {
       savePasteFormat(options.kind);
       dismiss(view);
     }));
     const note = document.createElement('p');
     const enabled = popupEnabled();
-    note.textContent = enabled ? 'This popup opens after normal paste.' : 'Automatic paste options are off.';
-    footer.append(note, button(enabled ? 'Turn off paste popup' : 'Turn on paste popup', () => {
+    note.textContent = enabled ? t('This popup opens after normal paste.') : t('Automatic paste options are off.');
+    footer.append(note, button(enabled ? t('Turn off paste popup') : t('Turn on paste popup'), () => {
       dismiss(view);
       setPopupEnabled(!enabled);
     }));

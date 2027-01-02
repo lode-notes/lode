@@ -2,6 +2,10 @@
 
 Start with the [README](README.md) to build and install the starter. Use [`sdk/index.d.ts`](sdk/index.d.ts) as the API reference while editing [`manifest.json`](manifest.json) and [`src/index.ts`](src/index.ts). Sandboxed hooks run in QuickJS. Use the host context for filesystem, network, and editor operations. Browser and Node globals such as `document` and `process`, and the `Intl` API, are unavailable there.
 
+## Localize all plugin UI
+
+Use the plugin's `t(...)` for every plugin-authored UI string, including commands, dialogs, accessibility labels, notices, and errors. Use complete English keys and named placeholders. Add the translations to this plugin's `src/locales/<locale>.json`, one file per language. Bundle those files with the plugin; each package owns its own catalogs. For a working example and English fallback behavior, see [Localize your plugin interface](README.md#localize-your-plugin-interface).
+
 ## Match the manifest to your code
 
 Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (segments up to 48 characters, total up to 96; `lode.` is reserved). Use a `major.minor.patch` version, a name, author, and short description. Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV15`. In your module’s default export:
@@ -39,6 +43,23 @@ Commands and panels share the host APIs below. Only commands can call `ai.open`.
 Use project-relative `.md` paths with `/`. Absolute paths, hidden files, symbolic links, and trash paths aren’t supported by the note methods. Paste transforms have no host access even when another hook in the same plugin has permissions. Every invocation starts fresh; `await` host calls and handle rejections rather than retaining a context between calls.
 
 Stay well below 150 ms for paste or 5 s for commands and panels. Paste input/output, note text, and editor selections are limited to 256 KiB of UTF-8; a serialized host request or reply can be up to 1 MiB. Commands and panels can make up to 64 host requests per invocation. Storage keys are lowercase slugs of up to 48 characters; each project can store up to 128 keys per plugin, 16 KiB per string and 64 KiB total including serialization.
+
+## Extend Markdown tables
+
+Trusted v15 plugins on desktop and mobile can feature-detect `api.tables`. `registerLiveTable` mounts once per Live Preview widget, including widgets already open. Use `viewKey` for temporary state across widget replacements at the same note and table ordinal. Feature-detect `parseGrid(text)` for pasted Markdown or delimited text and `replaceGrid(revision, rows)` for one undoable rectangular replacement including the header. Replacement preserves alignment by index and rejects stale, filtered, read-only or formula tables. Coordinates are zero-based; row 0 is the header. `read()` returns Markdown values, including hidden rows, and `totals` sums visible numeric body cells per column (null if none). `onChange` coalesces content, visibility and selection notifications. Re-read after changes.
+
+```js
+api.tables?.registerLiveTable(table => {
+  table.registerAction('Uppercase cell', ({ row, column }) => {
+    const { revision, rows } = table.read();
+    table.edit(revision, [{ row, column, value: rows[row][column].toUpperCase() }]);
+  });
+});
+```
+
+Edits share one undo step. Stale, invalid, hidden, read-only and unchanged batches return false. `setHiddenRows` replaces your filter; filters combine across plugins. Use `decorate` for CSS classes, `registerEditor` to open a custom editor for matching cells, and append controls to `toolbar`. Use the existing commands API for palette commands. Release external resources on `signal` abort or return a cleanup. Registrations end on unmount or plugin unload.
+
+`getViewSetting` and `setViewSetting` use local JSON scoped by plugin, project, note and table ordinal. Pass `undefined` to remove a setting. Keep content in Markdown. `api.tables.registerFormula(name, aggregate)` adds a case-insensitive letters-only range function for TBLFM recalculation. Return a finite number synchronously from the supplied string values. Built-in names are reserved.
 
 ## Transform the editor selection
 
@@ -667,6 +688,11 @@ Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned 
 ### Render hooks and cleanup
 
 `api.notes?.watchIndex(listener)` receives indexed Markdown and the list of project notes after changes. Where available, `api.notes.links?.(path, source)` resolves links and embeds in supplied Markdown against the current project. Use `api.notes.openAt(path, range)` to open a note at a UTF-16 range, optionally with an anchor for shifted text. The note reads, link inspection, and index require `vault:read`. Creating and updating notes use `vault:write` and `vault:modify`, respectively. Updates use the same original-text conflict check as sandboxed writes. `api.journal?.open(kind, date)` opens the project’s configured daily or weekly note.
+
+Feature-detect two optional trusted v15 methods. Both require `vault:read`.
+
+- `api.notes.recentChanges()` returns note events in cursor order from up to 1,024 retained project file changes. Optional `recordedAt` gives the observation time in Unix milliseconds. Disk changes may be coalesced. Filter for current paths and handle moves.
+- `api.notes.registerLibrary({templates, commands, settings})` returns a cleanup function. Map Markdown paths relative to Templates to source strings. Optional commands have a title, a template path and an action of `insert` or `create`. Optional settings contain the text of a portable project settings file. Get user consent before loading a folder or applying preferences. One provider can register at a time. Calling again replaces its data. Local templates, named commands and the project's own settings file take priority. No notes are written by registration.
 
 `api.notes?.watchTags(listener)` receives project tags and their matching note paths with `vault:read`. `api.markdown.parse?.(source)` returns Lode’s syntax tree and the Markdown body’s UTF-16 offset after frontmatter.
 

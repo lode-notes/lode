@@ -57,18 +57,18 @@
       ? { folder, children, files } : null;
   }
 
-  const presets = [
-    { id: 'notes', label: 'Notes only', attachments: false, automatic: false, changes: false,
-      detail: 'Attachments on this device stay here.' },
-    { id: 'new', label: 'Notes and new attachments', attachments: true, automatic: true, changes: false,
-      detail: 'Upload new attachments from the selected folders automatically. Changes to attachments already in Sync stay on this device.' },
-    { id: 'changes', label: 'Also sync attachment moves and deletions', attachments: true, automatic: true, changes: true,
-      detail: 'Upload new attachments automatically. Also send replacements, moves, and moves to Trash for attachments already in Sync.' },
-    { id: 'manual', label: 'Choose attachments one at a time', attachments: true, automatic: false, changes: false,
-      detail: 'Use Attachment uploads to choose which attachments to send.' },
-    { id: 'manual-changes', label: 'Choose attachments one at a time and sync their changes', attachments: true, automatic: false, changes: true,
-      detail: 'Use Attachment uploads to choose what to send. Also sync replacements, moves, and moves to Trash for attachments already in Sync.' },
-  ];
+  const presets = $derived([
+    { id: 'notes', label: t('Notes only'), attachments: false, automatic: false, changes: false,
+      detail: t('Attachments on this device stay here.') },
+    { id: 'new', label: t('Notes and new attachments'), attachments: true, automatic: true, changes: false,
+      detail: t('Upload new attachments from the selected folders automatically. Changes to attachments already in Sync stay on this device.') },
+    { id: 'changes', label: t('Also sync attachment moves and deletions'), attachments: true, automatic: true, changes: true,
+      detail: t('Upload new attachments automatically. Also send replacements, moves, and moves to Trash for attachments already in Sync.') },
+    { id: 'manual', label: t('Choose attachments one at a time'), attachments: true, automatic: false, changes: false,
+      detail: t('Use Attachment uploads to choose which attachments to send.') },
+    { id: 'manual-changes', label: t('Choose attachments one at a time and sync their changes'), attachments: true, automatic: false, changes: true,
+      detail: t('Use Attachment uploads to choose what to send. Also sync replacements, moves, and moves to Trash for attachments already in Sync.') },
+  ]);
   let preset = $derived(presets.find((option) => option.attachments === attachments
     && (!attachments || (option.automatic === automaticAttachments && option.changes === followAttachmentChanges))) ?? presets[0]);
   let tree = $derived(makeTree(entries));
@@ -135,7 +135,9 @@
           </label>
         {:else}
           {file.path.split('/').at(-1)}
-          <span class="muted">· {file.kind === 'note' ? 'Note' : 'Attachment'}{inherited ? '' : ' outside selected folders'}</span>
+          <span class="muted">· {file.kind === 'note'
+            ? (inherited ? t('Note') : t('Note outside selected folders'))
+            : (inherited ? t('Attachment') : t('Attachment outside selected folders'))}</span>
         {/if}
       </li>
     {/each}

@@ -186,18 +186,18 @@
     access: boundProjectId || statusActivity ? access : undefined,
   }));
   let statusDetail = $derived(
-    missingProject ? 'This cloud project is unavailable. Disconnect removes the link on this device and keeps its saved notes and attachments. Set up Sync again and review uploads to sync this folder.'
-    : catalog?.state === 'pending' ? 'Sync setup is incomplete.'
-    : catalog?.state === 'other_account' ? 'This folder is connected to another account or sync service.'
+    missingProject ? t('This cloud project is unavailable. Disconnect removes the link on this device and keeps its saved notes and attachments. Set up Sync again and review uploads to sync this folder.')
+    : catalog?.state === 'pending' ? t('Sync setup is incomplete.')
+    : catalog?.state === 'other_account' ? t('This folder is connected to another account or sync service.')
     : status.kind === 'paused' ? (binding?.recoveryCopy
-      ? 'Resume downloads on this device. Edits to this recovery copy stay here.'
-      : 'Resume Sync on this device. Review what to upload before your edits can sync again.')
-    : status.kind === 'payment' ? 'You can keep editing locally.'
-    : status.kind === 'subscription' ? 'Sync needs an active subscription to upload changes.'
-    : status.kind === 'offline' ? 'Sync will try again when you’re connected.'
-    : status.kind === 'read-only' ? (binding?.recoveryCopy ? 'This recovery copy can download files.' : 'This device can download files. New edits stay here.')
-    : !setup && catalog?.state === 'available' ? (access ? 'An active subscription lets you sync this project.' : 'Set up Sync to access this project on your other devices.')
-    : !vault ? 'Open a cloud project or choose a local project to set up Sync.'
+      ? t('Resume downloads on this device. Edits to this recovery copy stay here.')
+      : t('Resume Sync on this device. Review what to upload before your edits can sync again.'))
+    : status.kind === 'payment' ? t('You can keep editing locally.')
+    : status.kind === 'subscription' ? t('Sync needs an active subscription to upload changes.')
+    : status.kind === 'offline' ? t('Sync will try again when you’re connected.')
+    : status.kind === 'read-only' ? (binding?.recoveryCopy ? t('This recovery copy can download files.') : t('This device can download files. New edits stay here.'))
+    : !setup && catalog?.state === 'available' ? (access ? t('An active subscription lets you sync this project.') : t('Set up Sync to access this project on your other devices.'))
+    : !vault ? t('Open a cloud project or choose a local project to set up Sync.')
     : undefined
   );
 
@@ -347,9 +347,9 @@
       reviewing = undefined;
       await readActivity(root, !resolution);
       if (resolution) {
-        notice = `Queued the cloud copy at “${resolution.path}”. The local note at “${resolution.otherPath}” can sync once the cloud path is clear.`;
+        notice = t('Queued the cloud copy at “{path}”. The local note at “{otherPath}” can sync once the cloud path is clear.', { path: resolution.path, otherPath: resolution.otherPath });
       } else {
-        notice = other === null ? 'The saved copy was kept.' : 'Both copies were kept.';
+        notice = other === null ? t('The saved copy was kept.') : t('Both copies were kept.');
       }
       onsync?.();
     });
@@ -508,7 +508,7 @@
       selectedProject = secret = '';
       linkExclusive = false;
       cancelDeletion();
-      notice = 'Cloud project deleted. Server cleanup queued. Local files kept.';
+      notice = t('Cloud project deleted. Server cleanup queued. Local files kept.');
     });
   }
 
@@ -521,7 +521,7 @@
       catalog = undefined;
       cloudAttachments = attachmentUploads = undefined;
       historyItems = historyPage = undefined;
-      notice = 'Disconnected from the missing cloud project. Local files kept.';
+      notice = t('Disconnected from the missing cloud project. Local files kept.');
     });
   }
 
@@ -531,7 +531,7 @@
         const project = await request<CloudProject>({ type: 'unlock', projectId: selectedProject, secret, recovery });
         cloud = cloud?.map((entry) => entry.projectId === project.projectId ? { ...entry, ...project } : entry);
         if (project.name) folderName = project.name;
-        notice = 'Project key saved securely on this device.';
+        notice = t('Project key saved securely on this device.');
       } finally {
         secret = '';
         showUnlockPassphrase = false;
@@ -622,7 +622,7 @@
     return run(async () => {
       await request({ type: 'rebuild_sync', root });
       confirmingRebuild = false;
-      notice = 'Lode will check the cloud again when Sync next runs. Pending edits are saved.';
+      notice = t('Lode will check the cloud again when Sync next runs. Pending edits are saved.');
     });
   }
 
@@ -761,7 +761,7 @@
     return run(async () => {
       const { path } = await request<{ path: string }>({ type: 'download_attachment', root, itemId, revision });
       recoveredAttachment = originalPath ? path : undefined;
-      notice = `Downloaded to ${path}.`;
+      notice = t('Downloaded to {path}.', { path });
     });
   }
 
@@ -787,7 +787,7 @@
       await request({ type: 'name_project', projectId, name: sharedName });
       cloud = cloud?.map((project) => project.projectId === projectId ? { ...project, name: sharedName.trim() } : project);
       renameProjectId = '';
-      notice = 'Project name shared with your unlocked devices.';
+      notice = t('Project name shared with your unlocked devices.');
     });
   }
 
@@ -802,7 +802,7 @@
     return run(async () => {
       await request({ type: 'resolve_attachment_review', root, itemId, revision, deleteCloud });
       attachmentReviews = await request<AttachmentReview[]>({ type: 'attachment_reviews', root });
-      notice = deleteCloud ? 'Cloud deletion queued.' : 'Review cleared. Files were kept.';
+      notice = deleteCloud ? t('Cloud deletion queued.') : t('Review cleared. Files were kept.');
     });
   }
 
@@ -814,7 +814,7 @@
     return run(async () => {
       const queued = await request<QueuedAttachment>({ type: 'queue_attachment', root, path });
       attachmentUploads = { entries, queued };
-      notice = 'Attachment queued. Interrupted uploads retry automatically.';
+      notice = t('Attachment queued. Interrupted uploads retry automatically.');
     });
   }
 
@@ -829,7 +829,7 @@
       }
       attachmentUploadReview = undefined;
       await readActivity(root);
-      notice = 'The queued attachment is ready to upload.';
+      notice = t('The queued attachment is ready to upload.');
     });
   }
 
@@ -862,7 +862,7 @@
     historyElement?.focus();
     if (!path) return;
     const file = historyItems.find((item) => item.kind === 'note' && item.path === path && !item.deleted);
-    if (!file) { notice = 'This note has no synced versions yet.'; return; }
+    if (!file) { notice = t('This note has no synced versions yet.'); return; }
     historyItemId = file.itemId;
     await readHistory(root, file.itemId, null);
   }
@@ -902,8 +902,8 @@
 
   function versionLabel(version: HistoryRevision) {
     const date = new Date(version.recordedAt).toLocaleString();
-    if (version.revision === historyPage?.currentRevision) return `Current cloud version · ${date}`;
-    return version.deleted ? `Deleted · ${date}` : date;
+    if (version.revision === historyPage?.currentRevision) return t('Current cloud version · {date}', { date });
+    return version.deleted ? t('Deleted · {date}', { date }) : date;
   }
 
   function restoreRevision(revision: string) {
@@ -914,7 +914,7 @@
     return run(async () => {
       await request({ type: 'restore_revision', root, itemId, revision, currentRevision });
       resetHistory();
-      notice = 'Restored as a new cloud revision. Available on the next sync.';
+      notice = t('Restored as a new cloud revision. Available on the next sync.');
     });
   }
 </script>
@@ -947,7 +947,7 @@
         cloud = cloud?.map((entry) => entry.projectId === id ? { ...entry, unlocked: true, name } : entry);
         if (name) folderName = name;
         if (id === boundProjectId) onsync?.();
-        notice = 'Project key saved securely on this device.';
+        notice = t('Project key saved securely on this device.');
       }} />
   {/key}
 {/snippet}
@@ -1000,10 +1000,10 @@
   <ul class="preview" aria-label={t('Upload review')}>
     {#each entries as entry (entry.path)}
       {@const reason = entry.blockedReason ?? (entry.kind === 'attachment' && !automaticAttachments
-        ? 'Queue it in Attachment uploads to sync it.' : null)}
+        ? t('Queue it in Attachment uploads to sync it.') : null)}
       <li>
         {entry.path}{entry.kind === 'folder' ? '/' : ` · ${size(entry.bytes)}`}
-        <strong> · {reason ? 'Stays on this device' : 'Will sync'}</strong>
+        <strong> · {reason ? t('Stays on this device') : t('Will sync')}</strong>
         {#if reason}<span> — {reason}</span>{/if}
       </li>
     {/each}
@@ -1017,14 +1017,14 @@
         <select value={selectedProject} onchange={(event) => selectCloud(event.currentTarget.value)} required disabled={blocked}>
           <option value="">{t('Choose a project')}</option>
           {#each cloud as project (project.projectId)}
-            <option value={project.projectId}>{project.name || `Synced project ${project.projectId.slice(0, 8)}`}</option>
+            <option value={project.projectId}>{project.name || t('Synced project {id}', { id: project.projectId.slice(0, 8) })}</option>
           {/each}
         </select>
       </label>
       {#if selectedCloud && !selectedCloud.unlocked}
         <p class="muted">{t('You’re signed in. Use the passphrase you chose for this project, the recovery key you saved, or approve this device from another device that already has the project unlocked.')}</p>
         <label class="check"><input type="checkbox" bind:checked={recovery} onchange={() => { secret = ''; showUnlockPassphrase = false; }} disabled={blocked} /> {t("Use recovery key instead")}</label>
-        <label>{recovery ? 'Recovery key' : 'Sync passphrase'}
+        <label>{recovery ? t('Recovery key') : t('Sync passphrase')}
           <input type={showUnlockPassphrase ? 'text' : 'password'} bind:value={secret} maxlength="1024" autocomplete="off"
             autocapitalize="off" spellcheck="false" required disabled={blocked} />
         </label>
@@ -1032,7 +1032,7 @@
           <button class="primary" type="submit" disabled={blocked}>{t("Unlock project")}</button>
           {#if !recovery}
             <button class="secondary" type="button" disabled={blocked} onclick={() => { showUnlockPassphrase = !showUnlockPassphrase; }}>
-              {showUnlockPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+              {showUnlockPassphrase ? t('Hide passphrase') : t('Show passphrase')}
             </button>
           {/if}
         </div>
@@ -1043,7 +1043,7 @@
   {:else if cloud}
     <p class="muted">{t('No synced projects in this account.')}</p>
   {/if}
-  <div class="actions"><button class="secondary" disabled={blocked || loadingCloud} onclick={listCloudProjects}>{cloud ? 'Refresh cloud projects' : 'Find cloud projects'}</button></div>
+  <div class="actions"><button class="secondary" disabled={blocked || loadingCloud} onclick={listCloudProjects}>{cloud ? t('Refresh cloud projects') : t('Find cloud projects')}</button></div>
 {/snippet}
 
 <section bind:this={projectSection} tabindex="-1" class="modal-form project-sync" aria-label={t('Project sync')} aria-busy={busy}>
@@ -1075,7 +1075,7 @@
       {:else if !binding.uploadApproved && !binding.recoveryCopy && canEnroll}
         <button class="primary" disabled={blocked} onclick={editUploadSelection}>{t("Review upload selection")}</button>
       {:else}
-        <button class="secondary" disabled={blocked} onclick={onsync}>{status.kind === 'read-only' ? 'Check for downloads' : 'Sync now'}</button>
+        <button class="secondary" disabled={blocked} onclick={onsync}>{status.kind === 'read-only' ? t('Check for downloads') : t('Sync now')}</button>
       {/if}
       {#if !binding.paused && (binding.state === 'linked' || binding.uploadApproved)}
         <button class="secondary" disabled={blocked || status.kind === 'offline'} onclick={verifySync}>
@@ -1101,7 +1101,7 @@
     <div class="setup-options">
       <div>
         <button class="secondary" disabled={blocked || !vault || catalog?.state === 'other_account' || !!binding} onclick={() => showSetup('enroll')}>{t("Sync this folder")}</button>
-        <p class="muted">{binding ? 'This folder is already connected to Sync.' : vault ? `Save a cloud copy of ${vault.name} and sync it across devices.` : 'Open a local folder to start syncing it.'}</p>
+        <p class="muted">{binding ? t('This folder is already connected to Sync.') : vault ? t('Save a cloud copy of {name} and sync it across devices.', { name: vault.name }) : t('Open a local folder to start syncing it.')}</p>
       </div>
       <div>
         <button class="secondary" disabled={blocked} onclick={() => showSetup('open')}>{t("Open my project on this device")}</button>
@@ -1115,10 +1115,10 @@
     <SettingsBackButton label={t("Back to project sync")} disabled={blocked} onclick={() => showSetup()} />
   {:else if setup === 'open' || setup === 'connect'}
     <SettingsBackButton label={t("Back to setup options")} disabled={blocked} onclick={() => showSetup('choose')} />
-    <h3 tabindex="-1" bind:this={setupHeading}>{setup === 'open' ? 'Open my project on this device' : 'Connect a folder that already has notes'}</h3>
+    <h3 tabindex="-1" bind:this={setupHeading}>{setup === 'open' ? t('Open my project on this device') : t('Connect a folder that already has notes')}</h3>
     {#if setup === 'connect'}
       {#if linkFolder}<p class="setup-folder"><strong>{t("Local folder")}</strong> {linkFolder.root}</p>{/if}
-      <button class="secondary" disabled={blocked} onclick={chooseLinkFolder}>{linkFolder ? 'Choose another folder' : 'Choose a folder'}</button>
+      <button class="secondary" disabled={blocked} onclick={chooseLinkFolder}>{linkFolder ? t('Choose another folder') : t('Choose a folder')}</button>
     {/if}
     {@render cloudPicker()}
     {#if selectedCloud && selectedCloud.projectId === boundProjectId}
@@ -1144,7 +1144,7 @@
             </dl>
             <p>{t('Matching notes share one file. When notes differ at the same path, Lode keeps the local note and saves the cloud version as a separate copy.')}</p>
             {#if linkPreview.attachments}
-              <p class="muted">{linkPreview.attachments} {t("cloud")} {linkPreview.attachments === 1 ? 'attachment is' : 'attachments are'} {t("available to download separately.")}</p>
+              <p class="muted">{linkPreview.attachments === 1 ? t('1 cloud attachment is available to download separately.') : t('{count} cloud attachments are available to download separately.', { count: linkPreview.attachments })}</p>
             {/if}
             <p class="muted">{t('Your other notes stay in this folder. You can choose what to upload after the first download finishes.')}</p>
             <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> {t("This folder is outside Git and other sync services.")}</label>
@@ -1252,12 +1252,12 @@
         </label>
         <div class="actions">
           <button class="secondary" type="button" disabled={blocked} onclick={() => { showSetupPassphrase = !showSetupPassphrase; }}>
-            {showSetupPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+            {showSetupPassphrase ? t('Hide passphrase') : t('Show passphrase')}
           </button>
         </div>
       {/if}
       <div class="actions">
-        <button class="primary" type="submit" disabled={blocked || !folders.length || !exclusive || missingChoices}>{uploadCatalog ? 'Preview first upload' : 'Preview upload and create recovery key'}</button>
+        <button class="primary" type="submit" disabled={blocked || !folders.length || !exclusive || missingChoices}>{uploadCatalog ? t('Preview first upload') : t('Preview upload and create recovery key')}</button>
         {#if uploadCatalog}
           <SettingsBackButton label={t("Back to project sync")} disabled={blocked} onclick={() => { uploadCatalog = undefined; }} />
         {:else}
@@ -1279,16 +1279,16 @@
         {#if activity.renamePaths?.length}
           {@render filenameIssues(activity.renamePaths)}
         {/if}
-        {#each [{ label: 'Stays on this device', files: activity.localOnly }, { label: 'Downloads waiting to retry', files: activity.failedDownloads }, { label: access || !catalog.uploadApproved || status.kind === 'subscription' ? 'Uploads that could not finish' : 'Uploads waiting to retry', files: activity.failedUploads }] as group (group.label)}
+        {#each [{ id: 'local', label: t('Stays on this device'), files: activity.localOnly }, { id: 'downloads', label: t('Downloads waiting to retry'), files: activity.failedDownloads }, { id: 'uploads', label: access || !catalog.uploadApproved || status.kind === 'subscription' ? t('Uploads that could not finish') : t('Uploads waiting to retry'), files: activity.failedUploads }] as group (group.id)}
           {#if group.files?.length}
             <h4>{group.label} ({group.files.length})</h4>
             <ul class="preview">{#each group.files as file}<li><strong>{file.path}</strong> <span>{file.reason}</span></li>{/each}</ul>
           {/if}
         {/each}
-        {#each [{ label: access || !catalog.uploadApproved || status.kind === 'subscription' ? 'Saved on this device' : 'Waiting to upload', paths: activity.uploads }, { label: 'Waiting to download', paths: activity.downloads }, { label: 'Needs attention', paths: activity.blocked }] as group (group.label)}
+        {#each [{ id: 'uploads', label: access || !catalog.uploadApproved || status.kind === 'subscription' ? t('Saved on this device') : t('Waiting to upload'), paths: activity.uploads }, { id: 'downloads', label: t('Waiting to download'), paths: activity.downloads }, { id: 'blocked', label: t('Needs attention'), paths: activity.blocked }] as group (group.id)}
           {#if group.paths.length}
             <h4>{group.label} ({group.paths.length})</h4>
-            {#if group.label === 'Needs attention'}<p>{t("Check that these files are accessible and included in this device’s upload selection.")}</p>{/if}
+            {#if group.id === 'blocked'}<p>{t("Check that these files are accessible and included in this device’s upload selection.")}</p>{/if}
             <ul class="preview">
               {#each group.paths as path (path)}
                 <li>
@@ -1316,13 +1316,13 @@
       {#if reviewing}
         <div class="modal-form" aria-label={t('Review saved copy')}>
           <h4 tabindex="-1" bind:this={noteReviewElement}>{t("Review saved copy")}</h4>
-          <SyncNoteDiff before={reviewing.other} after={reviewing.saved} beforeLabel={reviewing.otherPath ?? 'Original note'} afterLabel={reviewing.collision ? reviewing.path : 'Saved copy'} />
+          <SyncNoteDiff before={reviewing.other} after={reviewing.saved} beforeLabel={reviewing.otherPath ?? t('Original note')} afterLabel={reviewing.collision ? reviewing.path : t('Saved copy')} />
           {#if reviewing.collision}
             <p>{t("The cloud copy will sync as")} <strong>{reviewing.path}</strong>{t(". Once that rename is confirmed, any local note at")} <strong>{reviewing.otherPath}</strong> {t("can sync under its original name.")}</p>
             {#if reviewing.resolutionBlocked}<p>{reviewing.resolutionBlocked}</p>{/if}
           {/if}
           <div class="actions">
-            <button class="primary" disabled={blocked || !!reviewing.resolutionBlocked} onclick={keepReviewedNotes}>{reviewing.collision ? 'Sync at separate paths' : reviewing.other === null ? 'Keep saved copy' : 'Keep both'}</button>
+            <button class="primary" disabled={blocked || !!reviewing.resolutionBlocked} onclick={keepReviewedNotes}>{reviewing.collision ? t('Sync at separate paths') : reviewing.other === null ? t('Keep saved copy') : t('Keep both')}</button>
             <SettingsBackButton label={t("Back to saved copies")} disabled={blocked} onclick={() => { reviewing = undefined; }} />
           </div>
         </div>
@@ -1330,7 +1330,7 @@
     </details>
     <details class="activity-details">
       <summary>{t('Project sync settings')}</summary>
-      <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.recoveryCopy ? 'This recovery copy downloads from Sync. Edits stay on this device.' : access || status.kind === 'subscription' ? 'This device can still download cloud files while your project has read-only access.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
+      <p class="muted">{catalog.paused ? t('Sync is paused on this device.') : catalog.recoveryCopy ? t('This recovery copy downloads from Sync. Edits stay on this device.') : access || status.kind === 'subscription' ? t('This device can still download cloud files while your project has read-only access.') : catalog.uploadApproved ? t('Changes sync automatically while this project is open.') : t('Downloads are on. Review the upload selection to sync edits from this device.')}</p>
       <p class="muted">{t("Cloud project ID")} <code>{catalog.projectId}</code></p>
     <div class="actions">
       {#if boundProjectId}
@@ -1344,13 +1344,13 @@
           <button class="secondary" disabled={blocked} onclick={editUploadSelection}>{t("Review upload selection")}</button>
         {/if}
         {#if catalog.state === 'linked' || catalog.uploadApproved}
-          <button class="secondary" disabled={blocked} onclick={listAttachments}>{cloudAttachments ? 'Refresh attachments' : 'List cloud attachments'}</button>
+          <button class="secondary" disabled={blocked} onclick={listAttachments}>{cloudAttachments ? t('Refresh attachments') : t('List cloud attachments')}</button>
         {/if}
       {/if}
       {#if !catalog.recoveryCopy}
-        <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? 'Refresh upload queue' : 'Attachment uploads'}</button>
+        <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? t('Refresh upload queue') : t('Attachment uploads')}</button>
       {/if}
-      <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? 'Refresh attachment reviews' : 'Review attachment changes'}</button>
+      <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? t('Refresh attachment reviews') : t('Review attachment changes')}</button>
     </div>
     {#if !catalog.paused}
       <p class="muted">{t("Pause stops uploads and downloads for this project on this device. Your saved notes and attachments stay here. Cloud access and Sync on other devices continue.")}{#if !catalog.recoveryCopy} {t("Review uploads again when you resume.")}{/if}</p>
@@ -1384,7 +1384,7 @@
         <ul class="preview" aria-label={t('Cloud attachments in the current selection')}>
           {#each cloudAttachments as attachment (attachment.itemId)}
             <li>
-              <button class="secondary" disabled={blocked} onclick={() => downloadAttachment(attachment)} aria-label={`Download ${attachment.path}`}>{t("Download")}</button>
+              <button class="secondary" disabled={blocked} onclick={() => downloadAttachment(attachment)} aria-label={t('Download {path}', { path: attachment.path })}>{t("Download")}</button>
               {#if attachment.originalPath && recoveredAttachment === attachment.path && onrename}
                 <button class="secondary" disabled={blocked} onclick={() => onrename?.(attachment.path, 'attachment')}>{t("Rename recovered copy")}</button>
               {/if}
@@ -1480,7 +1480,7 @@
             <div class="modal-form" aria-label={t('Version comparison')}>
               <h4 tabindex="-1" bind:this={comparisonElement}>{t("Version comparison")}</h4>
               {#key comparison}
-                <SyncNoteDiff {...comparison} beforeLabel="Earlier version" afterLabel={newer === historyPage.currentRevision ? 'Current cloud version' : 'Later version'} />
+                <SyncNoteDiff {...comparison} beforeLabel={t('Earlier version')} afterLabel={newer === historyPage.currentRevision ? t('Current cloud version') : t('Later version')} />
               {/key}
               {#if catalog.uploadApproved && canEnroll}
                 <div class="actions">
@@ -1495,7 +1495,9 @@
             {#if selected}
                {#key selected.revision}
                  <section class="modal-form" aria-label={restoreFileVersion}>
-                   <p>{t("Use the")} {historyFile?.kind === 'attachment' ? 'attachment contents' : 'note text'} {t("and path from")} {versionLabel(selected)}.</p>
+                   <p>{historyFile?.kind === 'attachment'
+                     ? t('Use the attachment contents and path from {version}.', { version: versionLabel(selected) })
+                     : t('Use the note text and path from {version}.', { version: versionLabel(selected) })}</p>
                    <p>{t("This becomes the latest cloud version at")} <strong>{selected.path ?? historyFile?.path}</strong>{t(". The current cloud version stays in history.")}</p>
                    <p class="muted">{t('Restoring the file doesn’t upload your queued local edits.')}</p>
                    <SyncQueuedEdits load={() => queuedEdits(boundProjectId)}>
@@ -1519,7 +1521,7 @@
 
   {#if !setup && !draft && !uploadCatalog && !uploadDraft}
     {#if boundProjectId && !missingProject}
-      {@render projectBackups(boundProjectId, vault?.name ?? 'Lode project')}
+      {@render projectBackups(boundProjectId, vault?.name ?? t('Lode project'))}
     {/if}
     <details class="activity-details">
     <summary>{t('Cloud projects')}</summary>
@@ -1529,7 +1531,7 @@
     {@render cloudPicker()}
     {#if cloud?.length}
       {#if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
-        {@render projectBackups(selectedCloud.projectId, selectedCloud.name ?? 'Lode project', false)}
+        {@render projectBackups(selectedCloud.projectId, selectedCloud.name ?? t('Lode project'), false)}
       {/if}
       {#if selectedCloud && selectedCloud.projectId !== boundProjectId}
         {@render devicePairing(selectedCloud.projectId, selectedCloud.unlocked)}
@@ -1546,7 +1548,7 @@
           <p class="muted">{t('Download the current cloud copy before deleting this project.')}</p>
           {#if selectedCloud.unlocked}
             {#key selectedCloud.projectId}
-              <LodeSyncCloudExport projectId={selectedCloud.projectId} name={selectedCloud.name ?? 'Lode project'}
+              <LodeSyncCloudExport projectId={selectedCloud.projectId} name={selectedCloud.name ?? t('Lode project')}
                  disabled={blocked} onbusy={(working) => { backupBusy = working; }}
                  queuedEdits={() => queuedEdits(selectedCloud?.projectId ?? null)} />
             {/key}

@@ -94,7 +94,7 @@
           </span>
         </button>
         <button type="button" class="icon-button small" disabled={!editable} title={t('Insert into note')}
-          aria-label={`Insert ${fileName(attachment)}`} onclick={() => oninsert(attachment)}><Link2 size={16} /></button>
+          aria-label={t('Insert {name}', { name: fileName(attachment) })} onclick={() => oninsert(attachment)}><Link2 size={16} /></button>
       </li>
     {/each}
   </ul>
@@ -111,7 +111,7 @@
       {/each}
     </select>
     <button type="submit" class="secondary" disabled={!editable || creating || !templates.includes(template)}>
-      {creating ? 'Creating attachment…' : 'New from template'}
+      {creating ? t('Creating attachment…') : t('New from template')}
     </button>
   </form>
 {:else}

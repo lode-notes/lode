@@ -342,7 +342,11 @@ export type PluginFileChange = {
   origin: 'lode' | 'disk';
 };
 
-export type PluginVaultChange = PluginFileChange & { cursor: number };
+export type PluginVaultChange = PluginFileChange & {
+  cursor: number;
+  /** Unix milliseconds when Lode recorded the event. Absent on older entries. */
+  recordedAt?: number;
+};
 
 export interface PluginWorkspaceLayout {
   direction: 'horizontal' | 'vertical';
@@ -1027,7 +1031,36 @@ export interface PluginMarkdownExtensions extends PluginMarkdownSerializers {
     hook: (root: HTMLElement, context: PluginMarkdownRenderContext) => void | PluginCleanup): PluginCleanup;
 }
 
+export interface PluginTableCell { row: number; column: number }
+export interface PluginLiveTable {
+  /** Optional v15 Live Preview hooks. Each line is the body of a TBLFM comment. */
+  formulas?(): { lines: string[]; functions: string[] };
+  calculate?(revision: number, lines: string[], notes?: Record<string,string>): boolean;
+  pickCell?(pick: (cell: PluginTableCell) => boolean): PluginCleanup;
+  readonly viewKey: string;
+  readonly element: HTMLTableElement;
+  readonly toolbar: HTMLElement;
+  readonly signal: AbortSignal;
+  read(): { revision: number; rows: string[][]; totals: (number | null)[]; selection: PluginTableCell[]; editable: boolean };
+  /** Replace a rectangular grid including its header. Requires all rows visible and no formulas. */
+  replaceGrid?(revision: number, rows: readonly (readonly string[])[]): boolean;
+  parseGrid?(text: string): string[][] | undefined;
+  edit(revision: number, edits: readonly (PluginTableCell & { value: string })[]): boolean;
+  onChange(listener: () => void): PluginCleanup;
+  setHiddenRows(rows: readonly number[]): void;
+  registerAction(label: string, run: (cell: PluginTableCell) => void): PluginCleanup;
+  decorate(cell: PluginTableCell, className: string): PluginCleanup;
+  registerEditor(match: (cell: PluginTableCell) => boolean, open: (cell: PluginTableCell) => void): PluginCleanup;
+  getViewSetting(key: string): PluginJson | undefined;
+  setViewSetting(key: string, value: PluginJson | undefined): boolean;
+}
+export interface PluginTables {
+  registerLiveTable(mount: (table: PluginLiveTable) => void | PluginCleanup): PluginCleanup;
+  registerFormula(name: string, aggregate: (values: readonly string[]) => number): PluginCleanup;
+}
+
 interface TrustedPluginWindow {
+  readonly tables?: PluginTables;
   readonly document: Document;
   readonly signal: AbortSignal;
   readonly project: string;
@@ -1036,6 +1069,14 @@ interface TrustedPluginWindow {
   onSettingsChange?(listener: (settings: PluginSettings) => void): PluginCleanup;
   /** Project notes. Read, create, and update operations use the corresponding vault grants. */
   readonly notes?: Pick<CommunityNoteOperations, 'read' | 'create' | 'update'> & {
+    /** Recent retained note changes, oldest first. Requires vault:read. */
+    recentChanges?(): Promise<readonly PluginVaultChange[]>;
+    /** Supply virtual templates, template command aliases and optional portable defaults for this project. */
+    registerLibrary?(library: {
+      templates: Record<string, string>;
+      commands?: readonly { title: string; template: string; action: 'insert' | 'create' }[];
+      settings?: string;
+    }): PluginCleanup;
     watchIndex(listener: (index: PluginNoteIndex) => void): PluginCleanup;
     /** Resolve links and embeds in supplied Markdown with project rules. Requires vault:read. */
     links?(path: string, source: string): Promise<readonly (PluginPositionedLink & { embed: boolean })[]>;

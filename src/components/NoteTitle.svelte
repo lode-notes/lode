@@ -49,7 +49,7 @@
     <input class="note-title-input" aria-label={t('Note title')} type="text" bind:this={input} bind:value={draft}
       dir="auto" autocomplete="off" {disabled} onkeydown={titleKeys} onblur={() => finish(true)} />
   {:else if onrename}
-    <button class="note-title-button" type="button" bind:this={button} {disabled} aria-label={`Rename note: ${title}`}
+    <button class="note-title-button" type="button" bind:this={button} {disabled} aria-label={t('Rename note: {title}', { title })}
       onclick={edit}>{title}</button>
   {:else}
     {title}

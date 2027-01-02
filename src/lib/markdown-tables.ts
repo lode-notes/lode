@@ -1,5 +1,7 @@
+import { t } from './i18n.svelte';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { EditorState, type TransactionSpec } from '@codemirror/state';
+import type { FormulaSheet } from './markdown-table-formulas';
 import type { SyntaxNode } from '@lezer/common';
 import { parser, Table as MarkdownTable } from '@lezer/markdown';
 import { frontmatter } from './frontmatter';
@@ -165,7 +167,7 @@ export function tableCellPosition(state: EditorState, position: number, row: num
   return line?.cells[column]?.to ?? line?.cells.at(-1)?.to ?? position;
 }
 
-function tableValues(table: Table) {
+export function tableValues(table: Table) {
   return table.rows.map(({ cells }) => {
     const values = cells.map(({ value }) => value);
     while (values.length < table.alignments.length) values.push('');
@@ -224,8 +226,8 @@ function replaceTable(state: EditorState, table: Table, rows: string[][], alignm
 }
 
 function replaceTableStructure(state: EditorState, table: Table, rows: string[][], alignments: Alignment[], row: number, column: number,
-  oldRows: string[][], oldColumns: number[], transposed = false): TransactionSpec {
-  const transaction = replaceTable(state, table, rows, alignments, row, column);
+  oldRows: string[][], oldColumns: number[], transposed = false,
+  transaction = replaceTable(state, table, rows, alignments, row, column)): TransactionSpec {
   const height = oldRows.length;
   const width = table.alignments.length;
   if (!table.formulas.length || (!transposed && rows.length === height && oldColumns.length === width &&
@@ -387,11 +389,19 @@ export function editTableCell(state: EditorState, table: Table, row: number, col
 }
 
 export function fillTableCells(state: EditorState, table: Table, { top, bottom, left, right, selected }: TableCellRange, grid = [['']]) {
+  if (selected) {
+    const edits = [];
+    for (const id of selected) {
+      const row = Math.floor(id / table.alignments.length), column = id % table.alignments.length;
+      const value = grid.length === 1 && grid[0].length === 1 ? grid[0][0] : grid[row - top]?.[column - left];
+      if (value !== undefined) edits.push({ row, column, value });
+    }
+    return editTableCells(state, table, edits) ?? {};
+  }
   const rows = tableValues(table);
   const single = grid.length === 1 && grid[0].length === 1;
   for (let row = top; row <= bottom; row++) {
     for (let column = left; column <= right; column++) {
-      if (selected && !selected.has(row * table.alignments.length + column)) continue;
       const value = single ? grid[0][0] : grid[row - top]?.[column - left];
       if (value !== undefined) rows[row][column] = escapeTablePipes(value.trim());
     }
@@ -399,7 +409,79 @@ export function fillTableCells(state: EditorState, table: Table, { top, bottom, 
   return replaceTable(state, table, rows, table.alignments, top, left);
 }
 
+export function replaceTableGrid(state: EditorState, table: Table, grid: readonly (readonly string[])[]) {
+  const width = grid[0]?.length;
+  if (!width || table.formulas.length || grid.some(row => row.length !== width ||
+      row.some(value => typeof value !== 'string'))) return;
+  const rows = grid.map(row => row.map(value => escapeTablePipes(value.trim().replace(/\r\n?|\n/g, '<br>'))));
+  const alignments = Array.from({length: width}, (_, i) => table.alignments[i] ?? '');
+  return replaceTable(state, table, rows, alignments, 0, 0);
+}
+
+export function editTableCells(state: EditorState, table: Table, edits: readonly { row: number; column: number; value: string }[]) {
+  const rows = new Map<number, string[]>();
+  for (const { row, column, value } of edits) {
+    if (!Number.isInteger(row) || !Number.isInteger(column) || !table.rows[row] ||
+        column < 0 || column >= table.alignments.length || typeof value !== 'string') return;
+    const cells = rows.get(row) ?? table.rows[row].cells.map(cell => cell.value);
+    while (cells.length < table.alignments.length) cells.push('');
+    cells[column] = escapeTablePipes(value.trim().replace(/\r\n?|\n/g, '<br>'));
+    rows.set(row, cells);
+  }
+  const changes = [];
+  for (const [index, cells] of rows) {
+    const line = table.rows[index];
+    if (cells.every((value, column) => value === (line.cells[column]?.value ?? ''))) continue;
+    const change = tableTextChange(state.sliceDoc(line.from, line.to), `| ${cells.join(' | ')} |`, line.from);
+    if (change) changes.push(change);
+  }
+  return changes.length ? { changes } : undefined;
+}
+
 export const clearTableCells = fillTableCells;
+
+function calculate(state: EditorState, table: Table, rows: string[][], formulas: string[], notes: Record<string,string>) {
+  const books = new Map<string,FormulaSheet[]>();
+  const paths = new Map<FormulaSheet,string>();
+  calculateTableFormulas(rows,table.alignments.length,formulas,(path,index,parent) => {
+    const key = path || paths.get(parent) || '';
+    if (!books.has(key)) {
+      if (key && !Object.hasOwn(notes,key)) throw Error('#REF!');
+      const doc = key ? EditorState.create({doc:notes[key]}) : state;
+      const sheets: FormulaSheet[] = [];
+      clipboardTableParser.parse(doc.doc.toString()).iterate({enter(node) {
+        if (node.name !== 'Table') return;
+        const source = readTable(doc,node.node);
+        if (!source) return;
+        const sheet = !key && source.from === table.from ? {rows, formulas} :
+          {rows:tableValues(source), formulas:source.formulas.map(f => f.source)};
+        sheets.push(sheet);
+        paths.set(sheet,key);
+        return false;
+      }});
+      books.set(key,sheets);
+    }
+    return books.get(key)![index-1];
+  });
+}
+
+export function formulaChange(state: EditorState, table: Table, formulas: string[], notes: Record<string,string> = {}) {
+  if (formulas.some(s => !s.trim() || /[\r\n]|-->|<!--/.test(s))) throw Error('#VALUE!');
+  const rows = tableValues(table);
+  calculate(state,table,rows,formulas,notes);
+  const edits = rows.flatMap((cells,row) => cells.flatMap((value,column) =>
+    value === (table.rows[row].cells[column]?.value ?? '') ? [] : [{row,column,value}]));
+  const changes = editTableCells(state,table,edits)?.changes ?? [];
+  const original = table.formulas;
+  if (original.map(f => f.source).join(' :: ') !== formulas.join(' :: ')) {
+    const prefix = table.continuation;
+    const from = original.length ? state.doc.lineAt(original[0].from).from : table.to;
+    const insert = (original.length ? '' : `\n${prefix}\n`) +
+      formulas.map(s => `${prefix}<!-- TBLFM: ${s} -->`).join('\n');
+    changes.push({from,to:table.end,insert});
+  }
+  return changes.length ? {changes} : undefined;
+}
 
 export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-column';
 
@@ -669,6 +751,36 @@ function sortRows(rows: string[][], column: number, direction: number) {
   return [rows[0], ...other];
 }
 
+export function editVisibleRows(state: EditorState, table: Table, hidden: ReadonlySet<number>,
+  command: TableCommand, indices: number[], column: number) {
+  if (state.readOnly || !indices.length || indices.some(i => hidden.has(i) || !table.rows[i])) return;
+  const original = tableValues(table);
+  let rows = original.slice();
+  let at = indices[0];
+  if (command === 'sort-ascending' || command === 'sort-descending') {
+    const visible = sortRows(rows.filter((_, i) => !hidden.has(i)), column, command === 'sort-ascending' ? 1 : -1);
+    let next = 0;
+    rows = rows.map((cells, i) => hidden.has(i) ? cells : visible[next++]);
+  } else if (command === 'delete-row' && at > 0) {
+    const remove = new Set(indices);
+    rows = rows.filter((_, i) => !remove.has(i));
+    at = 0;
+  } else if (command === 'add-row-below' || (command === 'add-row-above' && at > 0)) {
+    if (command === 'add-row-below') at = indices.at(-1)! + 1;
+    rows.splice(at, 0, emptyRow(table.alignments.length));
+  } else return;
+
+  // Reuse complete source lines, including compact Markdown and container prefixes.
+  const lines = new Map(original.map((cells, i) => [cells, state.doc.lineAt(table.rows[i].from).text]));
+  const body = rows.slice(1).map(cells => lines.get(cells) ?? `${table.continuation}| ${cells.join(' | ')} |`);
+  const from = state.doc.lineAt(table.rows[0].from).number + 1;
+  const start = state.doc.line(from).to;
+  const insert = body.length ? '\n' + body.join('\n') : '';
+  const anchor = at ? start + at + body.slice(0, at - 1).join('').length + table.continuation.length : table.rows[0].from;
+  return replaceTableStructure(state, table, rows, table.alignments, at, column, original,
+    table.alignments.map((_, i) => i), false, { changes: { from: start, to: table.to, insert }, selection: { anchor } });
+}
+
 function rowWidth(rows: string[][]) {
   return rows.reduce((width, row) => Math.max(width, row.length), 0);
 }
@@ -787,12 +899,13 @@ export function runTableCommand(state: EditorState, command: TableCommand, targe
     case 'column-sum':
     case 'column-average': {
       const result = summarizeTableValues(rows.slice(1, row).map((cells) => cells[column]), command === 'column-sum' ? 'sum' : 'mean');
-      if (result === undefined) throw new Error('The selected column does not have a finite result.');
+      if (result === undefined) throw new Error(t('The selected column does not have a finite result.'));
       rows[row][column] = result;
       break;
     }
     case 'calculate-formulas':
-      calculateTableFormulas(rows, alignments.length, table.formulas.map(({ source }) => source));
+      calculate(state,table,rows,table.formulas.map(({ source }) => source),{});
+      for (const cells of rows) cells.forEach((value,i) => cells[i] = escapeTablePipes(value));
       return replaceTable(state, table, rows, alignments, row, Math.min(column, rows[row].length - 1));
     case 'sort-ascending':
     case 'sort-descending': {

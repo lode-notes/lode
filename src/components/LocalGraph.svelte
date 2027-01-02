@@ -44,7 +44,7 @@
 </div>
 
 {#if loading}
-  <p class="panel-empty" role="status">{model.indexing ? 'Indexing project…' : 'Loading direct links…'}</p>
+  <p class="panel-empty" role="status">{model.indexing ? t('Indexing project…') : t('Loading direct links…')}</p>
 {:else if error}
   <p class="panel-empty" role="alert">{error}</p>
 {:else if snapshot}
@@ -56,7 +56,7 @@
             <span>
               <strong>{noteTitle(neighbor.path)}</strong>
               <small>{directions[neighbor.direction]}</small>
-              <small>{parentPath(neighbor.path) || 'Project root'}</small>
+              <small>{parentPath(neighbor.path) || t('Project root')}</small>
             </span>
           </button>
         </li>

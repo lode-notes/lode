@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { mount, unmount } from 'svelte';
 import { isBase, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
@@ -53,7 +54,7 @@ export function hydrateBaseEmbeds(root: HTMLElement, path: string, resolver: Lin
       onLayout?.();
     }).catch(() => {
       if (!disposed) {
-        output.textContent = 'Could not load this base.';
+        output.textContent = t('Could not load this base.');
         onLayout?.();
       }
     });

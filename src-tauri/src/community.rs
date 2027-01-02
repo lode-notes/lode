@@ -48,6 +48,7 @@ const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
 const TERMINAL_PLUGIN: &str = "lode-tools.terminal";
 const PANDOC_PLUGIN: &str = "lode-tools.pandoc-export";
+const PLANNER: &str = "lode-tools.tasks-planning";
 const MEETINGS: &str = "lode-tools.meeting-notes";
 const PROJECT_GIT_PLUGIN: &str = "lode-tools.project-git";
 
@@ -585,9 +586,9 @@ impl Bundle {
         {
             return Err("Only Project Git can provide a Git helper.".into());
         }
-        if self.calendar_engine.is_some() && (self.manifest.id != MEETINGS
+        if self.calendar_engine.is_some() && (!matches!(self.manifest.id.as_str(), MEETINGS | PLANNER)
             || !self.manifest.permissions.contains(&Permission::TrustedApp)) {
-            return Err("Only Meeting Notes can provide a calendar helper.".into());
+            return Err("Only Meeting Notes and Tasks and Planning can provide a calendar helper.".into());
         }
         self.manifest.permissions.sort_unstable();
         Ok(self)
@@ -1063,7 +1064,7 @@ fn native_helper_binary(
         TERMINAL_PLUGIN => bundle.terminal_engine,
         PANDOC_PLUGIN => bundle.pandoc_engine,
         PROJECT_GIT_PLUGIN => bundle.project_git_engine,
-        MEETINGS => bundle.calendar_engine,
+        MEETINGS | PLANNER => bundle.calendar_engine,
         _ => None,
     }
     .ok_or("The official plugin's native helper is missing.")?;
@@ -1336,7 +1337,7 @@ fn prepare_install(
             return Err("Install Pandoc Export from the official Lode catalog.".into());
         }
         if bundle.calendar_engine.is_some() {
-            return Err("Install Meeting Notes from the official Lode catalog.".into());
+            return Err("Install this calendar plugin from the official Lode catalog.".into());
         }
         if bundle.project_git_engine.is_some() {
             return Err("Install Project Git from the official Lode catalog.".into());
@@ -1577,6 +1578,7 @@ mod tests {
     #[test]
     fn native_helpers_require_official_provenance_and_an_intact_package() {
         for (id, field, permissions) in [
+            (PLANNER, "calendarEngine", json!(["app:trusted", "network:request", "secrets:device"])),
             (MEETINGS, "calendarEngine", json!(["app:trusted", "network:request", "secrets:device"])),
             (TERMINAL_PLUGIN, "terminalEngine", json!(["terminal:open"])),
             (PANDOC_PLUGIN, "pandocEngine", json!(["app:trusted", "vault:read", "attachments:read"])),

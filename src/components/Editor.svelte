@@ -271,7 +271,7 @@
     markerDOM(open) {
       const marker = document.createElement('span');
       marker.className = open ? 'fold-marker' : 'fold-marker is-folded';
-      marker.title = open ? 'Fold line' : 'Unfold line';
+      marker.title = open ? t('Fold line') : t('Unfold line');
       return marker;
     },
     domEventHandlers: {
@@ -326,7 +326,7 @@
       { label: t("Grayscale"), swatches: grayscaleColors.map(([name, hex]) => [name, `${hex}66`] as const) },
     ],
   };
-  const styleLabels = { color: 'Text color', backgroundColor: 'Highlight color', fontSize: 'Font size' };
+  const styleLabels = $derived({ color: t('Text color'), backgroundColor: t('Highlight color'), fontSize: t('Font size') });
   type StyleField = keyof typeof styleLabels;
   let styleDialog = $state<HTMLDialogElement>();
   let styleTarget = $state.raw<{ field: StyleField; state: EditorState; selection: NonNullable<ReturnType<typeof textStyleSelection>> }>();
@@ -531,7 +531,7 @@
     try { view?.dispatch({ effects: [...effects, trustedExtensions.reconfigure(extensions)] }); }
     catch (error) {
       view?.dispatch({ effects: [...effects, trustedExtensions.reconfigure([])] });
-      oncommanderror?.(`Could not load a plugin editor extension: ${String(error)}`);
+      oncommanderror?.(t('Could not load a plugin editor extension: {reason}', { reason: String(error) }));
     }
   });
 
@@ -859,8 +859,8 @@
         return [{ id, title, detail: 'Editor', icon: Asterisk, keywords: 'add citation endnote reference definition', run: oninsertfootnote }];
       }
       if (group !== 'Editor' || (id !== 'overwrite' && !(id in editorShortcuts))) return [];
-      const unavailable = id === 'undo' && !undoDepth(state) ? 'No edits to undo in the active note.'
-        : id === 'redo' && !redoDepth(state) ? 'No edits to redo in the active note.' : undefined;
+      const unavailable = id === 'undo' && !undoDepth(state) ? t('No edits to undo in the active note.')
+        : id === 'redo' && !redoDepth(state) ? t('No edits to redo in the active note.') : undefined;
       return [{ id, title, detail: 'Editor', unavailable, icon: id === 'find' ? Search : FileText, run: () => {
         if (view !== editor || view.compositionStarted || readonly || fileChangePending) return;
         view.focus();
@@ -920,11 +920,11 @@
     if (table) {
       entries.splice(3, 0, table);
       entries.push(...[2, 3, 4].map((columns): EditorPaletteEntry => ({
-        id: `insert-table-${columns}`, title: `Insert ${columns}-column table`, detail: 'Markdown table', icon: Table2,
+        id: `insert-table-${columns}`, title: t('Insert {columns}-column table', { columns }), detail: 'Markdown table', icon: Table2,
         keywords: `grid ${columns} columns`, run: (slash) => editTable('insert', slash, columns),
       })));
     }
-    if (vault) entries.splice(5, 0, { id: 'insert-template', title: 'Insert template', detail: 'Templates', icon: FileText,
+    if (vault) entries.splice(5, 0, { id: 'insert-template', title: t('Insert template'), detail: 'Templates', icon: FileText,
       keywords: 'reuse markdown snippet', run: (slash) => oninserttemplate(slash) });
     return entries;
   }
@@ -968,7 +968,7 @@
     if (readonly || fileChangePending) return [];
     const commands = tableCommands(state);
     const entries: EditorPaletteEntry[] = commands.map(({ id, label }) => ({
-      id: `table-${id}`, title: label, detail: 'Markdown table', icon: Table2, run: (slash) => editTable(id, slash),
+      id: `table-${id}`, title: commandLabel(label), detail: 'Markdown table', icon: Table2, run: (slash) => editTable(id, slash),
     }));
     const { from, to: selectionEnd } = state.selection.main;
     const to = selectionEnd > from && state.doc.lineAt(selectionEnd).from === selectionEnd ? selectionEnd - 1 : selectionEnd;
@@ -1138,7 +1138,7 @@
     if (!canPaste(view) || lastPaste?.doc !== view.state.doc || view.state.selection.main.head !== lastPaste.options.to) return;
     if (!pasteMenu.isOpen(view)) view.dispatch({ effects: [
       pasteMenu.setOptions.of(lastPaste.options),
-      EditorView.announce.of('Paste options available. Use the arrow keys and Enter to choose, or Escape to dismiss.'),
+      EditorView.announce.of(t('Paste options available. Use the arrow keys and Enter to choose, or Escape to dismiss.')),
     ] });
   }
 
@@ -1246,11 +1246,11 @@
           else view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
           return;
         }
-        if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
+        if (mode === 'table') throw new Error(t('No rectangular table on the clipboard.'));
       }
       if (mode === 'attachment') {
-        if (!canAttach) throw new Error('Open a project to save an attachment.');
-        if (!clipboard.files.length) throw new Error('No files or images on the clipboard.');
+        if (!canAttach) throw new Error(t('Open a project to save an attachment.'));
+        if (!clipboard.files.length) throw new Error(t('No files or images on the clipboard.'));
         await pasteAttachments(view, range, clipboard.files);
         return;
       }
@@ -1269,8 +1269,8 @@
         }
       }
       if (!result?.data.markdown) {
-        if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
-        if (mode === 'html') throw new Error('No HTML on the clipboard.');
+        if (mode === 'table') throw new Error(t('No rectangular table on the clipboard.'));
+        if (mode === 'html') throw new Error(t('No HTML on the clipboard.'));
         return;
       }
       const { data } = result;
@@ -1501,17 +1501,17 @@
   function applyStyleValue(input: string) {
     const view = editableView();
     if (!view || !styleTarget || view.state.doc !== styleTarget.state.doc) {
-      styleError = 'The note changed. Reopen this control to apply the style.';
+      styleError = t('The note changed. Reopen this control to apply the style.');
       return;
     }
     const { field, selection } = styleTarget;
     const value = input.trim().toLowerCase();
     if (field === 'fontSize' && value && (!/^\d+$/u.test(value) || +value < 1 || +value > maxTextAttributeSize)) {
-      styleError = `Enter a whole number from 1 to ${maxTextAttributeSize}.`;
+      styleError = t('Enter a whole number from 1 to {max}.', { max: maxTextAttributeSize });
       return;
     }
     if (field !== 'fontSize' && value && !textAttributeColor(value)) {
-      styleError = 'Enter a CSS color name or a hex color such as #FF5733.';
+      styleError = t('Enter a CSS color name or a hex color such as #FF5733.');
       return;
     }
     const next = value ? (field === 'fontSize' ? Number(value) : value) : undefined;
@@ -1898,7 +1898,7 @@
         access.of(editorAccess(readonly)),
         EditorState.transactionFilter.of(tr => tr.docChanged && tr.startState.readOnly && !syncing ? [] : tr),
         EditorView.editorAttributes.of({ dir: 'ltr' }),
-        EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
+        EditorView.contentAttributes.of({ 'aria-label': t('Markdown editor'), 'spellcheck': 'true' }),
         EditorView.perLineTextDirection.of(true), noteLineDirection,
          documentTitle.of([]),
          completion.of([]), pluginAnalysis.of([]), pluginKeys.of([]), trustedExtensions.of([]),
@@ -2128,9 +2128,9 @@
           <tbody>
             {#each cells.slice(0, tablePasteLimit) as { row, column, before, after }}
               <tr>
-                <th scope="row">{row ? `Row ${row}` : 'Header'}{t(", column")} {column + 1}</th>
-                <td>{before === undefined ? 'New cell' : before || 'Empty'}</td>
-                <td>{after || 'Empty'}</td>
+                <th scope="row">{row ? t('Row {row}, column {column}', { row, column: column + 1 }) : t('Header, column {column}', { column: column + 1 })}</th>
+                <td>{before === undefined ? t('New cell') : before || t('Empty')}</td>
+                <td>{after || t('Empty')}</td>
               </tr>
             {/each}
           </tbody>
@@ -2184,7 +2184,7 @@
               <legend>{label}</legend>
               <div class="format-swatches">
                 {#each swatches as [name, swatch] (name)}
-                  <button type="button" title={name} aria-label={name} style:--format-swatch={swatch}
+                  <button type="button" title={commandLabel(name)} aria-label={commandLabel(name)} style:--format-swatch={swatch}
                     aria-pressed={styleTarget.selection.attributes?.[field] === swatch} onclick={() => applyStyleValue(swatch)}></button>
                 {/each}
               </div>
@@ -2228,7 +2228,7 @@
 {/if}
 {#if markdownLint && !readonly && !distractionFree}
   <details class="markdown-lint" bind:open={showWarnings}>
-    <summary>{t("Markdown lint ·")} {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
+    <summary>{lintResult ? (lintResult.issues.length === 1 ? t('Markdown lint · 1 issue') : t('Markdown lint · {count} issues', { count: lintResult.issues.length })) : t('Markdown lint · Checking…')}</summary>
     {#if showWarnings && lintResult?.issues.length}
       <ul aria-label={t("Markdown issues")}>
         {#each lintResult.issues as issue}

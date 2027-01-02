@@ -50,9 +50,9 @@ export interface SearchMatch extends Range {
   location?: SearchLocation;
 }
 
-export function searchMatchLabel({ location, line }: SearchMatch) {
+export function searchMatchLabel({ location, line }: SearchMatch, t?: typeof import('./i18n.svelte').t) {
   if (!location) return String(line);
-  if (location.kind === 'pdf') return `Page ${location.page}`;
+  if (location.kind === 'pdf') return t ? t('Page {page}', { page: location.page }) : `Page ${location.page}`;
   if (location.kind === 'image') return 'OCR';
   if (location.kind === 'plugin') return location.label;
   return mediaTimeLabel(location.seconds);

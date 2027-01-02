@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { registerLiveTable } from '../lib/plugin-tables';
+import { registerTableFormula } from '../lib/markdown-table-formulas';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { untrack } from 'svelte';
 import type { Extension } from '@codemirror/state';
@@ -111,7 +113,15 @@ export class TrustedPlugins {
   baseFormulas = $state.raw<BaseFormula[]>([]);
   graphColors = $state.raw<GraphColorContribution[]>([]);
   graphLayouts = $state.raw<GraphLayoutContribution[]>([]);
-  baseFunctions: BaseFunctions = $derived(new Map(this.baseFormulas.map(({ id, calculate }) => [id, calculate])));
+  baseFunctions: BaseFunctions = $derived.by(() => {
+    const functions = new Map(this.baseFormulas.map(({ id, calculate }) => [id, calculate] as const));
+    for (const name of ['review-status', 'review-due']) {
+      const calculate = functions.get(`lode-tools.tasks-planning/${name}`);
+      const legacy = `lode-tools.runbooks/${name}`;
+      if (calculate && !functions.has(legacy)) functions.set(legacy, calculate);
+    }
+    return functions;
+  });
   dropTargets: PluginFileTreeDropTarget[] = [];
   hotkeys = $state.raw<(PluginScopedHotkey & { pluginName: string })[]>([]);
   fileTreeBadges = $derived.by(() => {
@@ -213,7 +223,7 @@ export class TrustedPlugins {
       else cleanup();
       return cleanup;
     };
-    const check = () => { if (!active()) throw new Error('Trusted plugin access is no longer active.'); };
+    const check = () => { if (!active()) throw new Error(t('Trusted plugin access is no longer active.')); };
     const wrap = <Context extends { signal: AbortSignal }>(
       mount: (root: HTMLElement, context: Context) => void | PluginCleanup,
       onError?: () => void,
@@ -249,7 +259,17 @@ export class TrustedPlugins {
       const { parseMarkdown, ...modules } = await editorModules();
       check();
       const token = crypto.randomUUID();
-      const common: Pick<TrustedPluginDesktop, 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
+      const common: Pick<TrustedPluginDesktop, 'tables' | 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
+        tables: {
+          registerLiveTable: mount => {
+            check();
+            return dispose(registerLiveTable(document, owner, mount, error => this.report(owner, message(error))));
+          },
+          registerFormula: (name, aggregate) => {
+            check();
+            return dispose(registerTableFormula(name, aggregate));
+          },
+        },
         project, document, signal, settings: plugin.settings,
         onDispose: (cleanup) => dispose(() => cleanupCallback(cleanup)),
         addStyle: (css) => {
@@ -267,7 +287,7 @@ export class TrustedPlugins {
           registerCodeNavigation: (resolve, options) => {
             check();
             if (!grants.includes('editor:extensions') || typeof resolve !== 'function') {
-              throw new Error('Code navigation requires editor:extensions and a resolver.');
+              throw new Error(t('Code navigation requires editor:extensions and a resolver.'));
             }
             return add('editors', vimCodeNavigation.of({
               extendedMotions: options?.extendedMotions === true,
@@ -286,7 +306,7 @@ export class TrustedPlugins {
         try {
           const html = measure('Markdown serializer', () => serialize(input));
           if (html === null || typeof html === 'string') return html;
-          throw new Error('Markdown serializers must return HTML or null synchronously.');
+          throw new Error(t('Markdown serializers must return HTML or null synchronously.'));
         } catch (error) { this.report(owner, message(error)); return null; }
       };
       const markdown: PluginMarkdownExtensions = {
@@ -294,7 +314,7 @@ export class TrustedPlugins {
         registerTaskEdit: (edit) => {
           check();
           if (!grants.includes('editor:extensions') || !grants.includes('editor:write')) {
-            throw new Error('Task edits need editor:extensions and editor:write.');
+            throw new Error(t('Task edits need editor:extensions and editor:write.'));
           }
           const apply: PluginTaskEdit = (...args) => active() ? measure('Task edit', () => edit(...args)) : undefined;
           this.taskEdits.push(apply);
@@ -304,20 +324,20 @@ export class TrustedPlugins {
           check();
           const name = `${owner}/${id}`;
           if (!plugin.manifest.markdownBlocks?.some((block) => block.id === id) || typeof serialize !== 'function'
-            || this.serializers.some((entry) => entry.kind === 'block' && entry.name === name)) throw new Error('Register one serializer per declared Markdown block.');
+            || this.serializers.some((entry) => entry.kind === 'block' && entry.name === name)) throw new Error(t('Register one serializer per declared Markdown block.'));
           return add('serializers', { name, kind: 'block', serialize: serializeHtml(serialize) });
         },
         registerInlineSerializer: (id, serialize) => {
           check();
           const name = `${owner}/${id}`;
           if (!plugin.manifest.markdownSyntax?.some((inline) => inline.id === id) || typeof serialize !== 'function'
-            || this.serializers.some((entry) => entry.kind === 'inline' && entry.name === name)) throw new Error('Register one serializer per declared Markdown inline rule.');
+            || this.serializers.some((entry) => entry.kind === 'inline' && entry.name === name)) throw new Error(t('Register one serializer per declared Markdown inline rule.'));
           return add('serializers', { name, kind: 'inline', serialize: serializeHtml(serialize) });
         },
         registerRenderHook: (surface, hook) => {
           check();
           if (!['reading', 'live-preview', 'export'].includes(surface) || typeof hook !== 'function') {
-            throw new Error('Choose a Markdown render surface and supply a hook.');
+            throw new Error(t('Choose a Markdown render surface and supply a hook.'));
           }
           const mounts = new Set<PluginCleanup>();
           let registered = true;
@@ -367,7 +387,7 @@ export class TrustedPlugins {
       };
       const registration = (id: string, callback: unknown, exists: boolean) => {
         check();
-        if (!validId.test(id) || typeof callback !== 'function' || exists) throw new Error('Use a unique contribution ID and a callback.');
+        if (!validId.test(id) || typeof callback !== 'function' || exists) throw new Error(t('Use a unique contribution ID and a callback.'));
       };
       const report = (error: unknown) => this.report(owner, message(error));
       const guardedHook = <Args extends unknown[], Result>(callback: (...args: Args) => Result, fallback: Result) => {
@@ -389,7 +409,7 @@ export class TrustedPlugins {
         registerView: (id, { title, options, mount }) => {
           const type = `${owner}:${id}`;
           registration(id, mount, this.baseViews.some((view) => view.type === type));
-          if (!title.trim()) throw new Error('Enter a Bases view title.');
+          if (!title.trim()) throw new Error(t('Enter a Bases view title.'));
           return add('baseViews', { type, title, options: validateBaseViewOptions(options), report,
             mount: (root, context) => {
               if (!active()) return;
@@ -404,7 +424,7 @@ export class TrustedPlugins {
           return add('baseFormulas', { id: name, calculate: (args) => {
             check();
             try { return pluginFormulaResult(untrack(() => measure('Bases formula', () => calculate(structuredClone(args))))); }
-            catch (error) { throw new Error('Plugin formula “' + name + '”: ' + message(error)); }
+            catch (error) { throw new Error(t('Plugin formula “{name}”: {reason}', { name, reason: message(error) })); }
           } });
         },
       };
@@ -415,16 +435,16 @@ export class TrustedPlugins {
           return add('graphColors', { id: name, color: guardedHook((node: Parameters<typeof color>[0], center?: string): string | null => {
             const result = color(node, center);
             if (result === null || (typeof result === 'string' && /^#[a-f0-9]{6}$/i.test(result))) return result;
-            throw new Error('Graph node colors must be six-digit hex values or null.');
+            throw new Error(t('Graph node colors must be six-digit hex values or null.'));
           }, null) });
         },
         registerLayout: (id, title, layout) => {
           const name = `${owner}/${id}`;
           registration(id, layout, this.graphLayouts.some((entry) => entry.id === name));
-          if (!title.trim()) throw new Error('Enter a graph layout title.');
+          if (!title.trim()) throw new Error(t('Enter a graph layout title.'));
           return add('graphLayouts', { id: name, title, layout: guardedHook((input: Parameters<typeof layout>[0]) => {
             const points = layout(input);
-            if (!Array.isArray(points)) throw new Error('Graph layouts must return an array of points synchronously.');
+            if (!Array.isArray(points)) throw new Error(t('Graph layouts must return an array of points synchronously.'));
             return points.map(({ id, x, y }) => ({ id, x, y }));
           }, []) });
         },
@@ -444,13 +464,13 @@ export class TrustedPlugins {
           },
           registerView: (id, title, mount) => {
             const path = `${prefix}${owner}/${id}`;
-            if (!validId.test(id) || !title.trim() || this.views.some((entry) => entry.path === path)) throw new Error('Use a unique view ID and a title.');
+            if (!validId.test(id) || !title.trim() || this.views.some((entry) => entry.path === path)) throw new Error(t('Use a unique view ID and a title.'));
             return add('views', { owner, path, title, mount: wrap(mount) });
           },
           openView: (id, pane) => {
             check();
             const path = `${prefix}${owner}/${id}`;
-            if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
+            if (!this.views.some((entry) => entry.path === path)) throw new Error(t('Register this view before opening it.'));
             return host.workspace.openView(path, pane);
           },
           registerAttachmentSearch: (extension, mount, searchText) => registerFileViewer(extension, mount, searchText, true),
@@ -460,7 +480,7 @@ export class TrustedPlugins {
         registerProtocolHandler: (action, handler) => {
           check();
           const key = `/${owner}/${action}`;
-          if (!validId.test(action) || this.protocols.has(key)) throw new Error('Use a unique protocol action ID.');
+          if (!validId.test(action) || this.protocols.has(key)) throw new Error(t('Use a unique protocol action ID.'));
           const callback = (url: URL) => { if (active()) return measure('Protocol handler', () => handler(url), true); };
           this.protocols.set(key, callback);
           const pending = this.pendingUrls.filter(({ expires }) => expires > Date.now());
@@ -476,23 +496,23 @@ export class TrustedPlugins {
         hotkeys: {
           register: ({ key, scope, run: handler }: PluginScopedHotkey) => {
             const chord = normalizeChord(key);
-            if (!chord || typeof handler !== 'function') throw new Error('Use a valid shortcut and a handler.');
+            if (!chord || typeof handler !== 'function') throw new Error(t('Use a valid shortcut and a handler.'));
             if (typeof scope === 'object' && scope && validId.test(scope.view)) {
               scope = { view: `${prefix}${owner}/${scope.view}` };
             } else if (scope !== 'workspace' && scope !== 'editor' && scope !== 'reading' && scope !== 'file-tree') {
-              throw new Error('Choose a shortcut scope or a custom view ID.');
+              throw new Error(t('Choose a shortcut scope or a custom view ID.'));
             }
             return add('hotkeys', { key: chord, scope, pluginName: plugin.manifest.name, run: () => run(handler) });
           },
         },
         fileTree: {
           registerBadge: (path: string, { text, tooltip, tone }: PluginFileTreeBadge) => {
-            if ((path !== '' && !safeRelative(path)) || !text?.trim()) throw new Error('Choose a file-tree path and badge text.');
+            if ((path !== '' && !safeRelative(path)) || !text?.trim()) throw new Error(t('Choose a file-tree path and badge text.'));
             return add('badges', { path, text: text.trim().slice(0, 32), tooltip: tooltip?.slice(0, 240), tone });
           },
           registerDropTarget: ({ path, label, accepts, onDrop }: PluginFileTreeDropTarget) => {
             if ((path !== '' && !safeRelative(path)) || !label?.trim() || typeof onDrop !== 'function') {
-              throw new Error('Choose a file-tree path, a label, and a drop handler.');
+              throw new Error(t('Choose a file-tree path, a label, and a drop handler.'));
             }
             return add('dropTargets', {
               path, label: label.trim().slice(0, 80),
@@ -512,7 +532,7 @@ export class TrustedPlugins {
         check();
         const declared = type === 'cli' ? plugin.manifest.cliHooks : plugin.manifest.protocolHandlers;
         const key = `${type}:${owner}/${action}`;
-        if (!declared?.includes(action) || this.externalHooks.has(key)) throw new Error('Register one callback for a declared external hook.');
+        if (!declared?.includes(action) || this.externalHooks.has(key)) throw new Error(t('Register one callback for a declared external hook.'));
         this.externalHooks.set(key, async (request) => {
           if (active() && await this.confirmExternal(request, plugin) && active()) {
             await measure('External hook', () => callback(request), true);
@@ -561,7 +581,7 @@ export class TrustedPlugins {
         },
         registerViewType: (id, type) => {
           registration(id, type.create, viewTypes.has(id));
-          if (!type.title.trim()) throw new Error('Enter a view title.');
+          if (!type.title.trim()) throw new Error(t('Enter a view title.'));
           const entry = { type: { ...type }, closeViews: new Set<PluginCleanup>() };
           viewTypes.set(id, entry);
           return dispose(() => {
@@ -572,7 +592,7 @@ export class TrustedPlugins {
         createView: async (id, { pane, state = null } = {}) => {
           check();
           const entry = viewTypes.get(id);
-          if (!entry) throw new Error('Register this view type before creating an instance.');
+          if (!entry) throw new Error(t('Register this view type before creating an instance.'));
           const instanceId = crypto.randomUUID();
           const scope = `${prefix}${owner}/${id}`;
           const path = `${scope}/${instanceId}`;
@@ -616,11 +636,11 @@ export class TrustedPlugins {
               (officialProjectGit && projectGitCommandIds.has(id));
             const key = legacy ? id : `trusted:${owner}:${id}`;
             registration(id, command.run, this.commands.some((entry) => entry.id === key));
-            if (!command.title.trim()) throw new Error('Enter a command title.');
+            if (!command.title.trim()) throw new Error(t('Enter a command title.'));
             const available = guardedHook((context: PluginActionContext) => {
               const result = command.available ? command.available({ ...context }) : true;
               if (result === null || typeof result === 'boolean' || typeof result === 'string') return result;
-              throw new Error('Command availability must return a boolean, explanation, or null synchronously.');
+              throw new Error(t('Command availability must return a boolean, explanation, or null synchronously.'));
             }, false);
             const registered: Command = { id: key, plugin, title: command.title, keywords: command.keywords, available,
               run: async (context) => {
@@ -639,7 +659,7 @@ export class TrustedPlugins {
             registration(id, items, this.menus.some((entry) => entry.id === key));
             const entry: Menu = { id: key, surface, items: guardedHook((context: PluginActionContext) => {
               const result = items({ ...context });
-              if (!Array.isArray(result)) throw new Error('Menu items must be returned synchronously.');
+              if (!Array.isArray(result)) throw new Error(t('Menu items must be returned synchronously.'));
               return (result as readonly PluginMenuItem[]).filter((item) => item?.label?.trim() && typeof item.run === 'function')
                 .map(({ label, disabled, run: action }) => ({
                   label, disabled, run: () => run(() => {
@@ -654,12 +674,12 @@ export class TrustedPlugins {
           register: (id, page) => {
             const key = `${owner}/${id}`;
             registration(id, page.mount, this.settingsPages.some((entry) => entry.id === key));
-            if (!page.title.trim()) throw new Error('Enter a settings page title.');
+            if (!page.title.trim()) throw new Error(t('Enter a settings page title.'));
             const mount = wrap((root, { signal: pageSignal }) => page.mount(root, {
               signal: pageSignal,
               getValues: values,
               update: async (patch) => {
-                if (pageSignal.aborted) throw new Error('This settings page is closed.');
+                if (pageSignal.aborted) throw new Error(t('This settings page is closed.'));
                 check();
                 await host.saveSettings({ ...patch });
               },
@@ -711,7 +731,7 @@ export class TrustedPlugins {
           },
           open() {
             check();
-            if (!url) throw new Error('Start the live preview before opening it.');
+            if (!url) throw new Error(t('Start the live preview before opening it.'));
             return openUrl(url);
           },
           stop,
@@ -785,7 +805,7 @@ export class TrustedPlugins {
           return new Uint8Array(result);
         },
       } : undefined;
-      const meetings = desktop && plugin.official && owner === 'lode-tools.meeting-notes';
+      const meetings = desktop && plugin.official && (owner === 'lode-tools.meeting-notes' || owner === 'lode-tools.tasks-planning');
       const calendar = meetings && grants.includes('network:request') && platformApi.secrets
         ? async (action: unknown) => {
             check();
@@ -849,7 +869,7 @@ export class TrustedPlugins {
         }
         controller.abort();
       };
-      const timer = setTimeout(() => failed(new Error('The trusted WebView entry point did not load.')), 5000);
+      const timer = setTimeout(() => failed(new Error(t('The trusted WebView entry point did not load.'))), 5000);
       window.addEventListener(event, load, { once: true, signal });
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,

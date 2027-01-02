@@ -170,8 +170,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               if (action.type === 'restore_zip') {
                 files.set(`${root}/Imported.md`, '# Imported\n\nPortable Markdown.');
                 files.set(`${root}/Private.md`, '---\npublish: false\n---\n\nPrivate site content.');
-                if (officialPlugin?.manifest.id === 'lode-tools.advanced-tables') {
-                  files.set(`${root}/Imported.md`, '# Imported\n\n| City | Region | Code | Status |\n|---|---|---|---|\n| Rome | East | A | Ready |\n| Paris | West | B | Waiting |\n\nEnd');
+                if (['lode-tools.advanced-tables', 'fixture.tables'].includes(officialPlugin?.manifest.id)) {
+                  files.set(`${root}/Imported.md`, '# Imported\n\n| City | Region | Code | Status |\n|---|---|---|---|\n| Rome | East | 10 | Ready |\n| Paris | West | 2 | Waiting |\n\nEnd');
                 }
                 if (officialPlugin?.manifest.id === 'lode-tools.visual-workspace') {
                   files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n'
@@ -977,6 +977,49 @@ test('installed Import & Capture scans camera photos into a note on mobile', {
   }, false, false, bundle);
 });
 
+test('trusted table hooks isolate filters, reject stale edits and release widget resources', { timeout: 60000 }, async () => {
+  const bundle = {
+    manifest: { id: 'fixture.tables', name: 'Tables', author: 'Fixture', version: '1.0.0', apiVersion: 15,
+      platforms: ['desktop', 'mobile'], permissions: ['app:trusted'] },
+    sha256: 'b'.repeat(64),
+    webview: `var LodeWebviewPlugin = { activate(api) {
+      window.releaseFirst = api.tables.registerLiveTable(table => {
+        window.firstTable = table;
+        table.decorate({ row: 2, column: 0 }, 'fixture-city');
+        table.setHiddenRows([1]);
+      });
+      window.releaseSecond = api.tables.registerLiveTable(table => { window.secondTable = table; });
+    } };`,
+  };
+  await withMobile(async (page, tools) => {
+    await page.getByRole('button', { name: 'Skip tour' }).tap();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    await projects.getByLabel('New folder name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
+    await page.locator('.fixture-city').waitFor();
+    assert.deepEqual(await page.evaluate(() => {
+      const table = window.secondTable;
+      const { revision } = table.read();
+      const edits = [{ row: 2, column: 0, value: 'Lyon' }, { row: 2, column: 1, value: 'South' }];
+      const hidden = table.edit(revision, [...edits, { row: 1, column: 0, value: 'Hidden' }]);
+      const applied = table.edit(revision, edits);
+      const stale = table.edit(revision, [{ row: 2, column: 0, value: 'Old' }]);
+      table.setHiddenRows([2]);
+      window.releaseFirst();
+      const rows = Array.from(table.element.rows, row => row.hidden);
+      window.releaseSecond();
+      return { hidden, applied, stale, rows, aborted: table.signal.aborted, late: table.edit(revision, edits) };
+    }), { hidden: false, applied: true, stale: false, rows: [false, false, true], aborted: true, late: false });
+    assert.equal(await page.locator('.fixture-city').count(), 0);
+    const rows = page.locator('.cm-live-table tbody tr:visible');
+    assert.equal(await rows.count(), 2);
+    assert.match(await rows.first().innerText(), /Rome/);
+    assert.match(await rows.last().innerText(), /Lyon.*South/s);
+  }, false, false, bundle);
+});
+
 test('installed Advanced Tables filters live and rendered Markdown on mobile', {
   timeout: 90_000, skip: !process.env.LODE_TEST_TABLES_PACKAGE,
 }, async () => {
@@ -991,7 +1034,34 @@ test('installed Advanced Tables filters live and rendered Markdown on mobile', {
     await projects.getByRole('button', { name: 'Restore to a new folder' }).tap();
     for (const selector of ['.cm-live-table', '.reading-pane']) {
       const root = page.locator(selector);
-      await root.locator('.advanced-tools summary').tap();
+      await root.locator('.advanced-tools > summary').tap();
+      await root.getByText('Presentation', {exact:true}).tap();
+      await root.getByLabel('Pin header').check();
+      await root.getByLabel('Pinned data rows').fill('1');
+      await root.getByLabel('Pinned data rows').blur();
+      await root.getByLabel('Density', {exact:true}).selectOption('compact');
+      await root.getByLabel('Total row', {exact:true}).check();
+      await root.locator('.advanced-footer').getByText('Σ 12', {exact:true}).waitFor();
+      await root.getByText('Presentation mode', {exact:true}).tap();
+      await root.locator('.advanced-presenting').waitFor();
+      await root.getByText('Exit presentation', {exact:true}).tap();
+      assert.equal(await root.locator('thead').evaluate(node => getComputedStyle(node).position), 'sticky');
+      await root.getByLabel('View name').fill('Paris only');
+      await root.getByRole('button', { name: 'Save as new view' }).tap();
+      await root.getByLabel('Sort by', { exact: true }).selectOption('0');
+      await root.getByLabel('Group by', { exact: true }).selectOption('0');
+      await root.getByLabel('Subtotal', { exact: true }).selectOption('2');
+      const parisGroup = root.locator('.advanced-group').filter({ hasText: 'Paris' });
+      assert.match(await parisGroup.innerText(), /Total: 2/);
+      await parisGroup.tap();
+      assert.equal(await root.locator('td:visible').filter({ hasText: 'Paris' }).count(), 0);
+      await parisGroup.tap();
+      await root.getByLabel('Group by', { exact: true }).selectOption('');
+      await root.getByLabel('Filter rows', { exact: true }).fill('Paris');
+      await root.getByRole('button', { name: 'All items', exact: true }).tap();
+      assert.equal(await root.getByLabel('Filter rows', { exact: true }).inputValue(), '');
+      await root.getByRole('button', { name: 'Paris only', exact: true }).tap();
+      assert.equal(await root.getByLabel('Filter rows', { exact: true }).inputValue(), 'Paris');
       await root.getByLabel('Filter rows', { exact: true }).fill('Paris');
       await root.getByLabel('Freeze').selectOption('1');
       await root.getByLabel('Borders').selectOption('Dashed');
@@ -999,9 +1069,75 @@ test('installed Advanced Tables filters live and rendered Markdown on mobile', {
       await cell.waitFor();
       assert.equal(await root.locator('td:visible').filter({ hasText: 'Rome' }).count(), 0);
       assert.deepEqual(await cell.evaluate(c => [getComputedStyle(c).position, getComputedStyle(c).borderTopStyle]), ['sticky', 'dashed']);
+      if (selector === '.cm-live-table') {
+        assert.equal(await root.locator('.advanced-results').count(), 0);
+        await root.locator('output').filter({ hasText: 'Σ Code: 2' }).waitFor();
+        await cell.focus();
+        await page.keyboard.press('Control+a');
+        assert.equal(await root.locator('.cm-live-table-selected').count(), 8);
+        const summary = root.locator('.advanced-selection');
+        await summary.getByText('8 cells selected').waitFor({ timeout: 3000 });
+        await summary.getByText('Average: 2').tap();
+        assert.equal(await root.locator('.cm-live-table-selected').count(), 8);
+        const copied = await cell.evaluate(node => {
+          const clipboardData = new DataTransfer();
+          node.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+          return clipboardData.getData('text/plain');
+        });
+        assert.match(copied, /Paris/);
+        assert.doesNotMatch(copied, /Rome/);
+        await page.keyboard.press('Escape');
+        await summary.waitFor({ state: 'hidden', timeout: 3000 });
+        await root.getByText('Columns', { exact: true }).tap();
+        const type = root.getByLabel('Column type', { exact: true }).first();
+        await type.selectOption('dropdown');
+        await root.getByLabel('Options (comma-separated)').fill('Paris, Paris typed');
+        await cell.tap();
+        const typed = page.locator('.advanced-cell-editor');
+        await typed.locator('select').selectOption('Paris typed');
+        await typed.getByRole('button', { name: 'Save', exact: true }).tap();
+        await root.locator('td:visible').filter({ hasText: 'Paris typed' }).waitFor({ timeout: 5000 });
+        await type.selectOption('');
+        await cell.tap();
+        const editor = root.locator('.cm-live-table-input');
+        await editor.fill('Paris edited');
+        await editor.blur();
+        const item = name => page.getByRole('menuitem', { name, exact: true });
+        await cell.click({ button: 'right' });
+        await item('Insert rows').click();
+        await item('Insert row below').click();
+        await editor.fill('Paris added', { timeout: 5000 });
+        await editor.blur();
+        assert.equal(await root.locator('td:visible').filter({ hasText: 'Rome' }).count(), 0);
+        const added = root.locator('td:visible').filter({ hasText: 'Paris added' });
+        await added.focus();
+        await added.click({ button: 'right' });
+        await item('Delete row').click();
+        await added.waitFor({ state: 'detached' });
+        assert.equal(await root.getByLabel('Filter rows', { exact: true }).inputValue(), 'Paris');
+      } else {
+        assert.match(await cell.innerText(), /Paris edited/);
+      }
       await root.getByRole('button', { name: 'Clear filters' }).tap();
       await root.locator('td:visible').filter({ hasText: 'Rome' }).waitFor();
       if (selector === '.reading-pane') break;
+      const cleanup = root.locator('.advanced-cleanup');
+      await cleanup.locator('summary').tap();
+      await cleanup.getByLabel('Operation').selectOption('join');
+      await cleanup.locator('textarea').fill('City\tCountry\nRome\tItaly\nParis edited\tFrance');
+      await cleanup.getByText('Preview changes').tap();
+      await cleanup.locator('section').getByText(/Italy/).waitFor({timeout:4000});
+      assert.equal(await root.locator('td').filter({hasText:'Italy'}).count(), 0);
+      await cleanup.getByText('Apply changes').tap();
+      await root.locator('td').filter({hasText:'Italy'}).waitFor({timeout:4000});
+      if (!await root.locator('.advanced-tools').evaluate(node => node.open)) await root.locator('.advanced-tools > summary').tap();
+      const formula = root.locator('.advanced-formula input:not([type=checkbox])');
+      await formula.fill('@2$4=POWER(');
+      await root.locator('td').filter({hasText:/^10$/}).tap();
+      assert.equal(await formula.inputValue(), '@2$4=POWER(@2$3');
+      await formula.fill('@2$4=POWER(@2$3,2)');
+      await root.locator('.advanced-formula button').first().tap();
+      await root.locator('td').filter({hasText:/^100$/}).waitFor({timeout:4000});
       await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to Read');
       await page.getByRole('option', { name: /^Switch to Read/ }).tap();

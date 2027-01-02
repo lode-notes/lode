@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import DOMPurify from 'dompurify';
@@ -103,7 +104,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
   const clipboard = navigator.clipboard;
   try {
     if (mode === 'plain' || mode === 'code-block' || mode === 'quote' || !clipboard?.read) {
-      if (mode === 'attachment') throw new Error('File clipboard access is unavailable.');
+      if (mode === 'attachment') throw new Error(t('File clipboard access is unavailable.'));
       return { ...content, text: await clipboard.readText() };
     }
     const items = await clipboard.read().catch((error) => {
@@ -167,7 +168,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
     const cells = readTableCells('', result.html);
     return cells ? { ...result, cells } : result;
   } catch {
-    throw new Error('Clipboard access is unavailable. Check clipboard permissions or try standard paste in the editor.');
+    throw new Error(t('Clipboard access is unavailable. Check clipboard permissions or try standard paste in the editor.'));
   }
 }
 
@@ -285,7 +286,7 @@ function htmlPasteChoice(html: string) {
     USE_PROFILES: { html: true }, FORBID_TAGS: ['style'], FORBID_ATTR: ['style', 'class', 'id', 'name'], ALLOW_DATA_ATTR: false,
   }).trim();
   if (!markdown) return;
-  return { id: 'html', label: 'Paste as HTML', markdown, block: Lexer.lex(markdown).some((token) => token.type === 'html') };
+  return { id: 'html', label: t('Paste as HTML'), markdown, block: Lexer.lex(markdown).some((token) => token.type === 'html') };
 }
 
 function sanitizedClipboardHtml(html: string) {
@@ -328,11 +329,11 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
   const json = !url && clipboardJson(text) || undefined;
   if (url) {
     choices.push(...urlPasteChoices(url, selection, richLink?.title));
-    if (text.trim() && text.trim() !== url) choices.push({ id: 'plain', label: 'Plain text', markdown: text });
+    if (text.trim() && text.trim() !== url) choices.push({ id: 'plain', label: t('Plain text'), markdown: text });
   } else if (text.trim()) {
-    choices.push({ id: 'plain', label: 'Plain text', markdown: text });
-    if (wikiEmbed) choices.push({ id: 'wiki-embed', label: 'Embed project item', markdown: wikiEmbed });
-    choices.push({ id: 'quote', label: 'Quote', markdown: quotedClipboardText(text), block: true });
+    choices.push({ id: 'plain', label: t('Plain text'), markdown: text });
+    if (wikiEmbed) choices.push({ id: 'wiki-embed', label: t('Embed project item'), markdown: wikiEmbed });
+    choices.push({ id: 'quote', label: t('Quote'), markdown: quotedClipboardText(text), block: true });
   }
   const htmlTable = /<table\b/i.test(markup);
   const table = !htmlTable && /[\r\n]/.test(text) && /[,\t|]/.test(text) ? clipboardTableGrid({ ...clipboard, text }, true) : undefined;
@@ -342,18 +343,18 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
     const result = preparePaste('table', { ...clipboard, text }, '');
     if (result?.data.markdown) {
       kind = 'tables';
-      choices.push({ id: 'table', label: 'Markdown table', markdown: result.data.markdown, block: true });
+      choices.push({ id: 'table', label: t('Markdown table'), markdown: result.data.markdown, block: true });
     }
   }
   if (markup.trim()) {
     const converted = convertClipboard(markup, '');
-    if (converted.markdown) choices.push({ id: html ? 'rich-markdown' : 'html-to-markdown', label: 'Markdown from HTML', markdown: converted.markdown, block: true });
+    if (converted.markdown) choices.push({ id: html ? 'rich-markdown' : 'html-to-markdown', label: t('Markdown from HTML'), markdown: converted.markdown, block: true });
     const choice = htmlPasteChoice(markup);
     if (choice) choices.push(choice);
-    choices.push({ id: 'html-source', label: 'HTML source', markdown: fencedClipboardText(markup, 'html'), block: true, advanced: true });
+    choices.push({ id: 'html-source', label: t('HTML source'), markdown: fencedClipboardText(markup, 'html'), block: true, advanced: true });
   }
   if (text.trim() && !url) choices.push(...textPasteChoices(text, html, json, markdownOptions)
     .filter((choice) => allowTemplates || !('template' in choice)));
-  if (canAttach && files.length) choices.push({ id: 'attachment', label: 'Save as attachment', files });
+  if (canAttach && files.length) choices.push({ id: 'attachment', label: t('Save as attachment'), files });
   return { kind, choices };
 }

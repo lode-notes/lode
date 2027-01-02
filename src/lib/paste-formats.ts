@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import { mediaKind } from './attachments';
 import { formatLocalDate } from './local-date';
 import { formatMarkdown } from './markdown-quality';
@@ -45,15 +46,15 @@ export function urlPasteChoices(url: string, selection: string, title?: string):
   const link = pasteLink(url, selection.trim() ? selection : title || parsed.hostname);
   const compact = link.trim();
   const choices: ClipboardChoice[] = [
-    { id: 'url', label: 'Plain URL', markdown: url },
-    { id: 'markdown-link', label: 'Markdown link', markdown: link },
-    { id: 'link-callout', label: 'Link callout', markdown: `> [!info] Link\n> ${compact}`, block: true, advanced: true },
-    { id: 'citation', label: 'Source citation', markdown: `Source: ${compact}`, block: true, advanced: true },
+    { id: 'url', label: t('Plain URL'), markdown: url },
+    { id: 'markdown-link', label: t('Markdown link'), markdown: link },
+    { id: 'link-callout', label: t('Link callout'), markdown: `> [!info] Link\n> ${compact}`, block: true, advanced: true },
+    { id: 'citation', label: t('Source citation'), markdown: `Source: ${compact}`, block: true, advanced: true },
   ];
   const clean = cleanLink(parsed);
-  if (clean) choices.push({ id: 'clean-link', label: 'Remove tracking parameters', markdown: pasteLink(clean, selection), advanced: true });
+  if (clean) choices.push({ id: 'clean-link', label: t('Remove tracking parameters'), markdown: pasteLink(clean, selection), advanced: true });
   if (mediaKind(parsed.pathname) || /\.(?:avif|gif|jpe?g|png|webp)$/i.test(parsed.pathname)) {
-    choices.push({ id: 'media-link', label: 'Media link card', markdown: `> [!info] Media\n> ${compact}`, block: true, advanced: true });
+    choices.push({ id: 'media-link', label: t('Media link card'), markdown: `> [!info] Media\n> ${compact}`, block: true, advanced: true });
   }
   return choices;
 }
@@ -100,36 +101,36 @@ export function textPasteChoices(text: string, html: string, json: object | unde
     if (markdown && markdown !== text) choices.push({ id, label, markdown, block, advanced: true });
   };
   const language = codeLanguage(text, html, json);
-  choices.push({ id: 'code', label: language ? `Code block (${language})` : 'Code block', markdown: fencedClipboardText(text, language), block: true });
+  choices.push({ id: 'code', label: language ? t('Code block ({language})', { language }) : t('Code block'), markdown: fencedClipboardText(text, language), block: true });
   if (!json && !/[\r\n]/.test(text)) {
     const delimiter = '`'.repeat([...text.matchAll(/`+/g)].reduce((size, [run]) => Math.max(size, run.length + 1), 1));
     const value = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ')) ? ` ${text} ` : text;
-    add('inline-code', 'Inline code', `${delimiter}${value}${delimiter}`);
+    add('inline-code', t('Inline code'), `${delimiter}${value}${delimiter}`);
   }
   if (json) {
-    try { add('formatted-json', 'Formatted JSON', fencedClipboardText(JSON.stringify(json, null, 2), 'json'), true); }
+    try { add('formatted-json', t('Formatted JSON'), fencedClipboardText(JSON.stringify(json, null, 2), 'json'), true); }
     catch { /* Very deeply nested JSON can still be pasted as a code block. */ }
     const table = jsonTable(json);
-    if (table) add('json-table', 'JSON as Markdown table', table, true);
+    if (table) add('json-table', t('JSON as Markdown table'), table, true);
   }
   const lines = text.trim().split(/\r?\n/).filter((line) => line.trim())
     .map((line) => line.trim().replace(/^(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, ''));
   if (lines.length > 1) {
-    add('bullets', 'Bulleted list', lines.map((line) => `- ${line}`).join('\n'), true);
-    add('numbered', 'Numbered list', lines.map((line, index) => `${index + 1}. ${line}`).join('\n'), true);
-    add('tasks', 'Task list', lines.map((line) => `- [ ] ${line}`).join('\n'), true);
+    add('bullets', t('Bulleted list'), lines.map((line) => `- ${line}`).join('\n'), true);
+    add('numbered', t('Numbered list'), lines.map((line, index) => `${index + 1}. ${line}`).join('\n'), true);
+    add('tasks', t('Task list'), lines.map((line) => `- [ ] ${line}`).join('\n'), true);
   }
-  add('note-callout', 'Note callout', `> [!note]\n${quotedClipboardText(text)}`, true);
-  add('reflow', 'Fix wrapped lines and hyphenation', repairWrappedText(text));
-  add('punctuation', 'Straighten punctuation', normalizePunctuation(text));
-  add('clean-text', 'Clean Unicode and whitespace', cleanText(text));
+  add('note-callout', t('Note callout'), `> [!note]\n${quotedClipboardText(text)}`, true);
+  add('reflow', t('Fix wrapped lines and hyphenation'), repairWrappedText(text));
+  add('punctuation', t('Straighten punctuation'), normalizePunctuation(text));
+  add('clean-text', t('Clean Unicode and whitespace'), cleanText(text));
   const formatted = formatMarkdown(text, { bullet: '-', trimTrailing: true, spaceHeadings: true, collapseBlankLines: true, ...markdownOptions, finalNewline: false });
-  add('format-markdown', 'Normalize Markdown spacing and lists', formatted.markdown, true);
+  add('format-markdown', t('Normalize Markdown spacing and lists'), formatted.markdown, true);
   if (/(?:^|\n) {0,3}(?:#{1,6}(?=\s)|[=-]{2,}(?=\r?$))/m.test(text)) {
     const [first] = noteOutline(text);
     if (first) {
       const section = { ...first, from: 0, to: text.length };
-      for (const [shift, id, label] of [[-1, 'raise-headings', 'Raise pasted headings'], [1, 'lower-headings', 'Lower pasted headings']] as const) {
+      for (const [shift, id, label] of [[-1, 'raise-headings', t('Raise pasted headings')], [1, 'lower-headings', t('Lower pasted headings')]] as const) {
         const change = shiftSectionHeadingLevels(text, section, shift);
         if (change) add(id, label, text.slice(0, change.from) + change.insert + text.slice(change.to), true);
       }
@@ -141,13 +142,13 @@ export function textPasteChoices(text: string, html: string, json: object | unde
     const key = shortcut[1].toLowerCase();
     if (key === 'today' || key === 'date' || key === 'time' || key === 'timestamp') {
       const value = formatLocalDate(new Date(), loadDateFormats()[key === 'today' ? 'date' : key]);
-      add('expand-shortcut', 'Expand date or time shortcut', value);
+      add('expand-shortcut', t('Expand date or time shortcut'), value);
     } else {
-      add('expand-shortcut', 'Expand callout shortcut', `> [!${key}]${shortcut[2] ? `\n${quotedClipboardText(shortcut[2])}` : '\n>'}`, true);
+      add('expand-shortcut', t('Expand callout shortcut'), `> [!${key}]${shortcut[2] ? `\n${quotedClipboardText(shortcut[2])}` : '\n>'}`, true);
     }
   }
   if (/^\/template(?:\s+\S[\s\S]*)?$/i.test(text.trim())) choices.push({
-    id: 'template', label: 'Expand with a project template', advanced: true, template: true,
+    id: 'template', label: t('Expand with a project template'), advanced: true, template: true,
   });
   return choices;
 }

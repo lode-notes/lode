@@ -88,28 +88,28 @@
     issue = notice = '';
     pasting = true;
     try {
-      if (text.length > 128_000) throw new Error('Paste up to 128,000 characters at a time.');
+      if (text.length > 128_000) throw new Error(t('Paste up to 128,000 characters at a time.'));
       const block = text.replace(/\r\n?/gu, '\n').replace(/\n$/u, '').split('\n').map((line) => line.split('\t'));
       const selection = cursor?.row === position.row && cursor.column === position.column ? bounds : undefined;
       const rowStart = selection?.top ?? position.row, columnStart = selection?.left ?? position.column;
       const notes = block.map((inputs, index) => {
         const row = items[rowStart + index]?.row;
-        if (!row || !isMarkdown(row.path) || row.document.source === undefined || row.properties.error) throw new Error('Paste into editable note rows in the same table group.');
+        if (!row || !isMarkdown(row.path) || row.document.source === undefined || row.properties.error) throw new Error(t('Paste into editable note rows in the same table group.'));
         const cells = inputs.map((input, offset) => {
           const column = view.order[columnStart + offset];
           const name = column && propertyName(column);
           const field = row.properties.fields.find(({ name: property }) => property === name);
-          if (!name || field && !field.value) throw new Error('Paste into editable note properties.');
+          if (!name || field && !field.value) throw new Error(t('Paste into editable note properties.'));
           const type = field?.value?.type ?? 'text';
-          if (type === 'checkbox' && !/^(?:true|false)$/iu.test(input.trim())) throw new Error('Paste true or false into a checkbox property.');
+          if (type === 'checkbox' && !/^(?:true|false)$/iu.test(input.trim())) throw new Error(t('Paste true or false into a checkbox property.'));
           const value: PropertyValue = { type, input: type === 'checkbox' ? input.trim().toLowerCase() : input };
           return { name, value };
         });
         return { path: row.path, source: row.document.source, cells };
       });
-      if (notes.length > 1 && !model.vault) throw new Error('Open a local project to paste into multiple notes.');
+      if (notes.length > 1 && !model.vault) throw new Error(t('Open a local project to paste into multiple notes.'));
       await model.pasteBaseProperties(notes);
-      notice = 'Properties pasted';
+      notice = t('Properties pasted');
     } catch (error) { issue = error instanceof Error ? error.message : String(error); }
     finally { pasting = false; }
   }

@@ -42,13 +42,13 @@
     };
     onsave(button);
     edit(button);
-    status = 'Button saved.';
+    status = t('Button saved.');
   }
 
   function remove(button: CommandButton) {
     onremove(button.id);
     edit();
-    status = 'Button removed.';
+    status = t('Button removed.');
   }
 </script>
 
@@ -69,7 +69,7 @@
     <label>
       {t("Command")}
       <select size="6" aria-label={t('Command')} bind:value={commandId} required>
-        <option value="" disabled>{matching.length ? 'Choose a command' : 'No matching commands'}</option>
+        <option value="" disabled>{matching.length ? t('Choose a command') : t('No matching commands')}</option>
         {#if selected && !matching.some(({ id }) => id === selected.id)}
           <option value={selected.id}>{selected.title}</option>
         {/if}
@@ -91,7 +91,7 @@
       {#if existing}
         <button class="secondary" type="button" onclick={() => remove(existing)}>{t('Remove button')}</button>
       {/if}
-      <button class="primary" type="submit" disabled={!selected}>{existing ? 'Save changes' : 'Add button'}</button>
+      <button class="primary" type="submit" disabled={!selected}>{existing ? t('Save changes') : t('Add button')}</button>
     </div>
     {#if status}<span role="status">{status}</span>{/if}
   </form>
