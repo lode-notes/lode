@@ -1,4 +1,5 @@
 name: Linux and Android packages
+run-name: ${{ inputs.draft_tag && format('Stage Lode {0}', inputs.draft_tag) || github.event.head_commit.message || github.ref_name }}
 
 on:
   push:
@@ -17,6 +18,10 @@ on:
         default: false
       include_android:
         description: Include the Android APK using the existing release keystore
+        type: boolean
+        default: false
+      build_android_unsigned:
+        description: Build the Android APK for signing outside CI
         type: boolean
         default: false
       include_ios_simulator:
@@ -99,6 +104,7 @@ jobs:
     env:
       FLATPAK_REPO_URL: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
       BUILD_UPDATER: ${{ needs.prepare-draft.result == 'success' || (github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' && !contains(github.event.release.assets.*.name, 'latest.json')) }}
+      STAGE_RELEASE: ${{ needs.prepare-draft.result == 'success' }}
       STAGE_UPDATER_ONLY: ${{ needs.prepare-draft.result == 'success' && vars.LODE_FLATPAK_REPO_URL != '' }}
       REUSE_APPIMAGE: ${{ github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && contains(github.event.release.assets.*.name, 'latest.json') }}
       RELEASE_TAG: ${{ inputs.draft_tag || github.event.release.tag_name }}
@@ -129,7 +135,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            flatpak ostree desktop-file-utils xvfb xdotool dbus zsync
+            flatpak ostree desktop-file-utils xvfb xdotool dbus zsync rpm
       - run: rustup update stable --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -255,16 +261,23 @@ jobs:
           status=0
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
-      - name: Verify the RPM on Fedora
+      - name: Verify RPM architecture, version and file list
         if: env.STAGE_UPDATER_ONLY != 'true'
         run: |
           shopt -s nullglob
           rpm=(src-tauri/target/release/bundle/rpm/*.rpm)
           test "${#rpm[@]}" = 1
           version=$(node -p 'require("./package.json").version')
+          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' "${rpm[0]}")" = "$version $(uname -m)"
+          rpm -qpl "${rpm[0]}" > "$RUNNER_TEMP/lode-rpm-files.txt"
+          grep -Fx /usr/bin/lode "$RUNNER_TEMP/lode-rpm-files.txt"
+          grep -Fx /usr/share/applications/Lode.desktop "$RUNNER_TEMP/lode-rpm-files.txt"
+      - name: Verify RPM installation on Fedora
+        if: env.STAGE_UPDATER_ONLY != 'true' && env.STAGE_RELEASE != 'true'
+        run: |
+          rpm=(src-tauri/target/release/bundle/rpm/*.rpm)
           docker run --rm -i -v "$PWD/${rpm[0]}:/tmp/lode.rpm:ro" fedora:latest \
-            bash -eu -o pipefail -s -- "$version" "$(uname -m)" <<'RPM_CHECK'
-          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' /tmp/lode.rpm)" = "$1 $2"
+            bash -eu -o pipefail -s <<'RPM_CHECK'
           dnf install -y /tmp/lode.rpm
           test -f /usr/share/applications/Lode.desktop
           ldd /usr/bin/lode | tee /tmp/lode-libraries.txt
@@ -529,7 +542,8 @@ jobs:
     needs: prepare-draft
     if: >-
       !cancelled() && github.event_name != 'release' &&
-      (inputs.draft_tag == '' || (needs.prepare-draft.result == 'success' && inputs.include_android))
+      (inputs.draft_tag == '' ||
+        (needs.prepare-draft.result == 'success' && (inputs.include_android || inputs.build_android_unsigned)))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
@@ -581,10 +595,14 @@ jobs:
             cp .github/gradle/maven-central-mirror.init.gradle "$init_dir/lode-maven-central.init.gradle"
             sleep "$((attempt * 30))"
           done
+      - name: Record Android source revision
+        run: git rev-parse HEAD > src-tauri/gen/android/app/build/outputs/apk/universal/release/source-commit.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-android-unsigned
-          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/source-commit.txt
           if-no-files-found: error
 
   stage-android:

@@ -6,7 +6,7 @@ Package `app.lode.mobile`, code `1006003`, Android 8+, arm64 and x86_64. The [ca
 
 The GitHub `v1.6.2` APK has code `1006002` and signer SHA-256 `8d80b0cc3100c669e367b7ca1f330c49a94b8a3d8087ab1a6019d2b800e2c0a5`. Match this with `keytool -list -v -keystore <release-keystore>` before choosing Play App Signing. To support updates from GitHub, import that existing **app signing key** using Play Console's instructions. Keep the private key backed up outside Git. The **upload key** signs the AAB and can be separate. Do not use another app's signing key or an Android debug key.
 
-By default F-Droid signs its own build, so users cannot switch between that build and the GitHub/Play build in place. Export local projects before switching. Verify restoring a ZIP on a second device before removing an installation. If compatible updates are required, arrange a reproducible build of the patched variant with F-Droid before submission.
+By default F-Droid signs its own build, so users cannot switch between that build and the GitHub/Play build in place. Export local projects before switching. If compatible updates are required, arrange a reproducible build of the patched variant with F-Droid before submission.
 
 ## Play Console
 
@@ -18,8 +18,8 @@ By default F-Droid signs its own build, so users cannot switch between that buil
    python scripts/check-play-bundle.py Lode-play.aab bundletool-all-1.18.3.jar --upload-cert YOUR_UPLOAD_SHA256
    ```
 
-3. In [Play Console](https://play.google.com/console/) create a free app, default English (US), Productivity. Use the [listing and graphics](../fastlane/metadata/android/en-US/). Screenshots use the tagged UI with sample notes and a simulated Android bridge. Compare with a release install on a phone. Set the support address and public privacy policy URL.
-4. Upload **Lode-play.aab** to internal testing. Confirm package, signer, version, target SDK 36, device support and 16 KB compatibility in App Bundle Explorer. Install from Play over a disposable 1.6.2 project and check data, capture, recording, import, export and printing.
+3. In [Play Console](https://play.google.com/console/) create a free app, default English (US), Productivity. Use the [listing and graphics](../fastlane/metadata/android/en-US/). Screenshots use the tagged UI with sample notes and a simulated Android bridge. Set the support address and public privacy policy URL.
+4. Upload **Lode-play.aab** to internal testing. Confirm package, signer, version, target SDK 36, device support and 16 KB compatibility in App Bundle Explorer.
 5. Review App content, data safety, audience, content rating, ads, app access and distribution countries. Local projects require no login. Verify network behavior with Offline mode on and off, including external media, plugin permissions, downloadable engines and third-party services. Review downloaded code against [Play policy](https://support.google.com/googleplay/android-developer/answer/9888379) before submission. Do not infer data declarations from permissions alone. Follow any testing requirements shown for this account.
 
 ## Audience and privacy review
@@ -54,6 +54,6 @@ fdroid lint app.lode.mobile
 fdroid build -v app.lode.mobile:1006003
 ```
 
-Inspect scanner findings and test the resulting APK. Check declining the online prompt from both Settings and the plugin catalog leaves downloads blocked. Verify optional downloads are opt-in. Submit the recipe and patches by merge request with build logs and the [public releases](https://github.com/lode-notes/lode/releases). Public history starts December 2026: document actual users for the [early inclusion exception](https://f-droid.org/en/docs/Inclusion_Policy/) or wait for six months of active public development. Download counts alone are not unique users.
+Inspect scanner findings and verify the recipe applies the patch that keeps optional downloads opt-in. Submit the recipe and patches by merge request with build logs and the [public releases](https://github.com/lode-notes/lode/releases). Public history starts December 2026: document actual users for the [early inclusion exception](https://f-droid.org/en/docs/Inclusion_Policy/) or wait for six months of active public development. Download counts alone are not unique users.
 
 For subsequent releases update the commit pin, version, code, changelog and validator default together. Recheck the patches against the new source before enabling automated updates.

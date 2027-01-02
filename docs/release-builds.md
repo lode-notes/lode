@@ -2,16 +2,16 @@
 
 Follow the [version-bump policy](building-and-publishing.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently. When preparing an app release, check the [pending official plugins in the README](../README.md#releasing-lode).
 
-Use the automated build and package checks for GitHub, website, and store releases on every platform. The [Windows and Android Sync smoke checklist](lode-sync-release-check.md) and other manual checks are optional troubleshooting tools.
+Use the automated build and package checks for GitHub, website, and store releases on every platform. Follow the [release verification policy](building-and-publishing.md#keep-release-builds-efficient).
 
-Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [platform prerequisites and desktop checks](platform-compatibility.md) and [mobile prerequisites and device checklist](mobile.md#build-and-install).
+Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [desktop build prerequisites](platform-compatibility.md) and [mobile build setup](mobile.md#build-and-install).
 
 | Platform | Build from the repo root | Distribution |
 | --- | --- | --- |
 | Windows x64 | `npm run build:windows` | NSIS installer from `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/Lode-portable.exe`. |
 | Linux x64 | `npm run tauri -- build --bundles deb,appimage,rpm -- --locked` | `.deb`, `.AppImage`, and `.rpm` under `src-tauri/target/release/bundle/`. The Flatpak bundle uses the `.deb` from the same build. |
 | Linux ARM64 | `npm run tauri -- build --bundles deb,appimage,rpm -- --locked` on an ARM64 Linux host | `.deb`, `.AppImage`, and `.rpm` under `src-tauri/target/release/bundle/`. The standalone Flatpak uses the ARM64 `.deb`. |
-| macOS (Apple silicon and Intel) | Run the [macOS release workflow](#macos-release) for the release tag. | Developer ID-signed and notarized universal `.dmg` from the `lode-macos-universal` Actions artifact. |
+| macOS (Apple silicon and Intel) | Use the matching tagged commit's `macOS Sync preview` offline artifacts, or run the [macOS release workflow](#macos-release) with Apple credentials. | Non-notarized ZIPs for manual downloads, or a Developer ID-signed and notarized universal `.dmg` for distribution with Apple credentials. |
 | Android | `npm run build:android -- --apk --aab --target aarch64 x86_64 --ci` | Use the release-signed APK for GitHub and the signed AAB for Play Console. Keep the release key outside the repo. With the default Tauri version-code calculation, `1.0.0` produces `1000000`; check it against any previously uploaded builds. |
 | iPhone | On a Mac with Xcode: `npm run build:ios -- --target aarch64 --ci` | Archive with the App Store Connect signing team and upload through Xcode for TestFlight or App Store distribution. Advance the build number for repeated uploads of the same version. |
 
@@ -36,7 +36,7 @@ GitHub Actions signs the update bundles with Lode's Tauri updater key and genera
 1. For one-time setup, generate a dedicated key pair with `npm run tauri -- signer generate -w <path-outside-the-repo>`. Keep a protected backup of the private key and its password. Reuse this key for future releases so installed clients can verify them.
 2. Set the repository variable `LODE_UPDATER_PUBLIC_KEY` to the contents of the `.pub` file. Set the Actions secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of the private key file and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password.
 3. Push the stable version tag from the default branch and save a GitHub release as a draft for that existing tag. Leave the desktop updater assets off the draft.
-4. In [Linux and Android packages](../.github/workflows/platform-packages.yml), run the workflow on the default branch with `draft_tag` set to the release tag. It builds the Windows x64 NSIS installer and portable executable and, for the standalone Flatpak channel, stages AppImage, Debian, RPM, and Flatpak packages for both Linux architectures from one build per architecture. Select `include_macos` for a universal macOS build, `include_android` for the signed GitHub APK, and `include_ios_simulator` for the Apple silicon simulator ZIP.
+4. In [Linux and Android packages](../.github/workflows/platform-packages.yml), run the workflow on the default branch with `draft_tag` set to the release tag. It builds the Windows x64 NSIS installer and portable executable and, for the standalone Flatpak channel, stages AppImage, Debian, RPM, and Flatpak packages for both Linux architectures from one build per architecture. Select `include_macos` only with Apple signing credentials. Select `include_android` for signing in CI, or `build_android_unsigned` to download and sign the APK with the existing key outside CI. Select `include_ios_simulator` only when shipping the simulator preview.
 5. Wait for the selected package jobs and **Verify and attach the desktop packages and update manifest** to succeed. Verify the draft assets and publish. The release event skips the Linux build when both full Linux checksum files and `latest.json` are attached. Repositories configured with the signed Flatpak feed still publish that feed on the release event and reuse the staged AppImages. If attachment fails partway through, rerun the failed job to reuse the same build artifacts.
 
 The updater reads `releases/latest/download/latest.json`. Existing users need to install the first updater-enabled release once. Keep an AppImage in a writable directory and install the macOS app into Applications. To investigate an updater issue, start with an earlier updater-enabled build. Verify that **Download and update** saves open work and restarts into the new version, automatic updates install on quit, and vaults and preferences survive. On Windows, verify that both paths reuse the existing install directory.
@@ -50,6 +50,8 @@ For Google Play and F-Droid, follow the [Android store runbook](android-stores.m
 Set the Actions secrets `ANDROID_RELEASE_KEYSTORE_BASE64` and `ANDROID_RELEASE_KEYSTORE_PASSWORD` from the existing release keystore. Set `ANDROID_RELEASE_KEY_PASSWORD` if the key password differs from the keystore password. Set the Actions variables `ANDROID_RELEASE_KEY_ALIAS` and `ANDROID_RELEASE_CERT_SHA256`. Use the lowercase certificate fingerprint reported by `apksigner verify --print-certs` on the previous public APK. The workflow verifies this fingerprint, the tagged version, and both supported architectures before attaching the APK and SHA-256 checksum to the draft. The Play Console uses the signed AAB distribution described above.
 
 ## macOS release
+
+Without an Apple Developer account, use the `lode-macos-*-offline` ZIPs from the successful `macOS Sync preview` run for the exact tagged commit. Verify both ZIPs have the expected app version before attaching them as manual downloads. Keep them out of `latest.json`. Physical iPhone and App Store distribution are outside this path.
 
 The [macOS release workflow](https://github.com/lode-notes/lode/actions/workflows/macos-release.yml) builds a universal disk image from an existing release tag. It uses Apple notarization and staples the tickets to the app and disk image. The workflow verifies the signature, Gatekeeper distribution policy, bundle version, and both architectures before making the artifact available.
 
@@ -71,7 +73,7 @@ For optional troubleshooting, open the app from a browser-downloaded disk image 
 
 ## Linux packages
 
-The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds the packages on standard x64 and ARM64 Ubuntu runners. On each architecture, it launches the `.deb`, AppImage, and Flatpak, then checks that the RPM installs and resolves its libraries on Fedora. The workflow uploads `lode-linux-amd64` and `lode-linux-arm64` Actions artifacts. Publishing a GitHub release attaches the packages with `SHA256SUMS-linux.txt` for x64 and `SHA256SUMS-linux-arm64.txt` for ARM64.
+The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds the packages on standard x64 and ARM64 Ubuntu runners. It launches the `.deb`, AppImage, and Flatpak and checks the RPM version, architecture, and file list. Preview builds also check that the RPM installs and resolves its libraries on Fedora. The workflow uploads `lode-linux-amd64` and `lode-linux-arm64` Actions artifacts and attaches the release packages with `SHA256SUMS-linux.txt` for x64 and `SHA256SUMS-linux-arm64.txt` for ARM64.
 
 The workflow embeds the app version and update source in each AppImage and publishes a matching `.AppImage.zsync` file for delta updates from the latest stable GitHub release.
 
@@ -120,8 +122,6 @@ To check an artwork change on Windows with an existing release executable, run `
 ### Windows installer upgrades
 
 The downloaded NSIS setup upgrades an existing NSIS installation in its registered folder and keeps app data, like the in-app updater. The [installer template](../src-tauri/windows/installer.nsi) is based on the version of Tauri CLI noted in its header. Review its changes against upstream when updating the CLI.
-
-On a disposable Windows profile, install an older NSIS release to a custom folder and change an app setting. Run the newer setup interactively and confirm it skips both the uninstall prompt and the destination page. Verify that the executable was replaced in the same folder and the setting persisted. On a clean profile, confirm the destination page still appears.
 
 ## Windows package managers
 
