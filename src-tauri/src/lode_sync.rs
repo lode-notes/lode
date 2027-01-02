@@ -6,6 +6,7 @@ pub(crate) enum Action {
     Account,
     SendCode { email: String },
     VerifyCode { email: String, code: String },
+    SignInPassword { email: String, password: zeroize::Zeroizing<String> },
     Refresh,
     Preferences {
         account_id: Option<uuid::Uuid>,

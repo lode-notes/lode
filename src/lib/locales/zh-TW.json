@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "瀏覽器編輯器",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "在瀏覽器中開啟自架的 Lode 專案並離線編輯快取的 Markdown 筆記。",
+  "Browser Editor language": "瀏覽器編輯器語言",
+  "Enter a language code such as en, es, or zh-TW.": "輸入語言代碼，例如 en、es 或 zh-TW。",
   " and {count} more": "以及 {count} 個更多",
   "\"\"p": "“P”",
   "#CYCLE! A table formula cannot include its own result cell.": "＃循環！表格公式不能包含其自己的結果儲存格。",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“{path}”不再是項目註記。",
   "” in": "“在",
   "” on Wikipedia…": "“在維基百科......”",
-  "… (later)": "(以後 )"
+  "… (later)": "(以後 )",
+  "Password": "密碼",
+  "Delete account and cloud data": "刪除帳戶和雲端數據",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "無法開啟帳戶刪除。在瀏覽器中造訪 lonodetes.com/privacy/#delete-account。",
+  "Lode stopped unexpectedly": "Lode 意外結束",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "將此崩潰報告發送至 support@lodenotes.com 嗎？除非您選擇發送報告，否則不會發送任何內容。",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "報告僅包含應用程式版本、作業系統版本、錯誤類別和堆疊框架類別。報告不包含檔案名稱、資料夾路徑、筆記內容、專案名稱、網址、認證資訊、復原金鑰和記憶體傾印。",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "即使在離線模式下也允許發送此報告。如果沒有連接，它將保留在此裝置上，並在 Lode 開啟時重試。此權限僅適用於本報告。",
+  "Report data": "報告資料",
+  "Could not save your crash report choice. Please try again.": "無法儲存您的崩潰報告選擇。請再試一次。",
+  "Do not send": "請勿發送",
+  "Send report": "發送報告"
 }

@@ -84,9 +84,19 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
   };
 
   let scheduler: ReturnType<typeof projectGitSchedule> | undefined;
+  const autoCommitReady = () => ![...model.documents.values()].some(({ dirty, saving }) => dirty || saving);
 
   return {
     watchAccess: (listen: (access: GitAccess) => void) => watch(() => ({ busy: model.busy, writable }), listen),
+    watchNoteSaves: !writable || vault.synced ? undefined : (listen: (path: string, raw: string) => void) => {
+      const saved = (source: DesktopVault, path: string, raw: string) => {
+        if (source === vault && active()) queueMicrotask(() => {
+          if (active()) listen(path, raw);
+        });
+      };
+      model.gitNoteSaves.add(saved);
+      return () => { model.gitNoteSaves.delete(saved); };
+    },
     createSchedule(send: NativeGit, signal: AbortSignal) {
       return scheduler ??= projectGitSchedule(vault.root, writable, signal, check, async (request) => {
         check(signal);
@@ -110,8 +120,10 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
     async request(action: GitRequest, send: NativeGit, operation: AbortSignal) {
       check(operation);
       if (action.kind === 'scheduledSync' || action.kind === 'scheduleTarget') throw new Error(t('Use the Project Git schedule controls.'));
-      if (!['init', 'stage', 'unstage', 'commit', 'resolveConflict', 'commitMerge', 'sync', 'connectUpstream', 'publishPreview', 'publish', 'firstPublishPreview', 'firstPublish', 'mergeReviewed'].includes(action.kind)) return send(action);
+      const autoCommit = action.kind === 'autoCommit';
+      if (!autoCommit && !['init', 'stage', 'unstage', 'commit', 'resolveConflict', 'commitMerge', 'sync', 'connectUpstream', 'publishPreview', 'publish', 'firstPublishPreview', 'firstPublish', 'mergeReviewed'].includes(action.kind)) return send(action);
       if (!writable) throw new Error(t('Allow project changes before using Git write operations.'));
+      if (autoCommit && (model.busy || !autoCommitReady())) return { deferred: true };
       const sync = action.kind === 'sync';
       const resolve = action.kind === 'resolveConflict';
       const changesFiles = sync || resolve || action.kind === 'mergeReviewed';

@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Editor del browser",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Apri un progetto Lode ospitato autonomamente in un browser e modifica offline le note Markdown memorizzate nella cache.",
+  "Browser Editor language": "Linguaggio dell'editor del browser",
+  "Enter a language code such as en, es, or zh-TW.": "Inserisci un codice lingua come en, es o zh-TW.",
   " and {count} more": "e {count} altro",
   "\"\"p": "\"\"pag",
   "#CYCLE! A table formula cannot include its own result cell.": "#CICLO! Una formula di tabella non può includere la propria cella di risultato.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "\"{path}\" non è più una nota di progetto.",
   "” in": "” nel",
   "” on Wikipedia…": "\"su Wikipedia...",
-  "… (later)": "… (più tardi)"
+  "… (later)": "… (più tardi)",
+  "Password": "Password",
+  "Delete account and cloud data": "Elimina account e dati cloud",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Impossibile aprire l'eliminazione dell'account. Visita lodenotes.com/privacy/#delete-account nel tuo browser.",
+  "Lode stopped unexpectedly": "Lode si è chiuso inaspettatamente",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Inviare questo rapporto sull'arresto anomalo a support@lodenotes.com? Non viene inviato nulla a meno che non si scelga Invia rapporto.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Il report include solo la versione dell'app, la versione del sistema operativo, la categoria di errore e le categorie di stack frame. Sono esclusi nomi di file, percorsi di cartelle, contenuti di note, nomi di progetti, URL, credenziali, chiavi di ripristino e dump della memoria.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "L'invio di questa segnalazione è consentito anche in modalità Offline. Se non c'è connessione, rimane su questo dispositivo e riprova quando Lode è aperto. Questa autorizzazione si applica solo a questo report.",
+  "Report data": "Dati del rapporto",
+  "Could not save your crash report choice. Please try again.": "Impossibile salvare la scelta del rapporto sugli arresti anomali. Per favore riprova.",
+  "Do not send": "Non inviare",
+  "Send report": "Invia rapporto"
 }

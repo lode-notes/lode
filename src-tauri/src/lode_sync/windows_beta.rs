@@ -573,6 +573,18 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             state.remember(&target, tokens)?;
             Ok(state.view(true))
         }
+        Action::SignInPassword { email, password } => {
+            if state.session.is_some() || credentials::read(&target)?.is_some() {
+                return Err("Sign out on this device before switching accounts.".into());
+            }
+            let tokens = api.post(
+                "auth/v1/token?grant_type=password",
+                None,
+                json!({"email": email_address(&email)?, "password": password.as_str()}),
+            ).await.map_err(|error| error.message())?;
+            state.remember(&target, tokens)?;
+            Ok(state.view(true))
+        }
         Action::Refresh => {
             if !state.restore(api, &target).await? {
                 return Ok(Account::default());

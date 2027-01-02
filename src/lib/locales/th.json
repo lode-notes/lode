@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "ตัวแก้ไขเบราว์เซอร์",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "เปิดโครงการ Lode ที่โฮสต์ด้วยตนเองในเบราว์เซอร์และแก้ไขบันทึกย่อ Markdown ที่แคชไว้แบบออฟไลน์",
+  "Browser Editor language": "ภาษาตัวแก้ไขเบราว์เซอร์",
+  "Enter a language code such as en, es, or zh-TW.": "ป้อนรหัสภาษา เช่น en, es หรือ zh-TW",
   " and {count} more": "และ {count} เพิ่มเติม",
   "\"\"p": "“P”",
   "#CYCLE! A table formula cannot include its own result cell.": "#วงจร! สูตรตารางไม่สามารถรวมเซลล์ผลลัพธ์ของตัวเองได้",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“ {path} ” ไม่ใช่บันทึกย่อของโครงการอีกต่อไป",
   "” in": "“ใน",
   "” on Wikipedia…": "“บน wikipedia...",
-  "… (later)": "(ต่อไป )"
+  "… (later)": "(ต่อไป )",
+  "Password": "รหัสผ่าน",
+  "Delete account and cloud data": "ลบบัญชีและข้อมูลคลาวด์",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "ไม่สามารถเปิดการลบบัญชีได้ ไปที่ lodenotes.com/privacy/#delete-account ในเบราว์เซอร์ของคุณ",
+  "Lode stopped unexpectedly": "Lode หยุดกะทันหัน",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "ส่งรายงานข้อขัดข้องนี้ไปที่ support@lodenotes.com หรือไม่ ไม่มีการส่งสิ่งใดเว้นแต่คุณจะเลือกส่งรายงาน",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "รายงานประกอบด้วยเฉพาะเวอร์ชันแอป เวอร์ชันระบบปฏิบัติการ หมวดหมู่ข้อผิดพลาด และหมวดหมู่เฟรมสแต็ก โดยไม่รวมชื่อไฟล์ เส้นทางโฟลเดอร์ เนื้อหาบันทึก ชื่อโปรเจ็กต์ URL ข้อมูลประจำตัว คีย์การกู้คืน และดัมพ์หน่วยความจำ",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "สามารถส่งรายงานนี้ได้แม้อยู่ในโหมดออฟไลน์ หากไม่มีการเชื่อมต่อ รายงานจะถูกเก็บไว้ในอุปกรณ์นี้และระบบจะลองส่งอีกครั้งเมื่อเปิด Lode การอนุญาตนี้ใช้กับรายงานนี้เท่านั้น",
+  "Report data": "ข้อมูลรายงาน",
+  "Could not save your crash report choice. Please try again.": "ไม่สามารถบันทึกตัวเลือกรายงานข้อขัดข้องของคุณได้ โปรดลองอีกครั้ง",
+  "Do not send": "อย่าส่ง",
+  "Send report": "ส่งรายงาน"
 }

@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Редактор браузера",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Откройте автономный проект Lode в браузере и редактируйте кэшированные заметки Markdown в автономном режиме.",
+  "Browser Editor language": "Язык редактора браузера",
+  "Enter a language code such as en, es, or zh-TW.": "Введите код языка, например en, es или zh-TW.",
   " and {count} more": "и {count} еще",
   "\"\"p": "«П»",
   "#CYCLE! A table formula cannot include its own result cell.": "#ЦИКЛ! Формула таблицы не может включать собственную ячейку результата.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "«{path}» больше не является примечанием проекта.",
   "” in": "«В",
   "” on Wikipedia…": "«На Википедии...",
-  "… (later)": "... (позже в"
+  "… (later)": "... (позже в",
+  "Password": "Пароль",
+  "Delete account and cloud data": "Удаление учетной записи и облачных данных",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Не удалось открыть удаление аккаунта. Посетите lodenotes.com/privacy/#delete-account в своем браузере.",
+  "Lode stopped unexpectedly": "Приложение Lode неожиданно завершило работу",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Отправить этот отчёт о сбое на адрес support@lodenotes.com? Ничего не будет отправлено, пока вы не выберете «Отправить отчет».",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Отчет включает только версию приложения, версию операционной системы, категорию ошибок и категории кадров стека. Он исключает имена файлов, пути к папкам, содержимое заметок, имена проектов, URL-адреса, учетные данные, ключи восстановления и дампы памяти.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Отправка этого отчета разрешена даже в автономном режиме. Если соединения нет, оно остается на этом устройстве и повторяет попытку, когда Lode открыт. Это разрешение применимо только к этому отчету.",
+  "Report data": "Данные отчета",
+  "Could not save your crash report choice. Please try again.": "Не удалось сохранить выбор отчета о сбое. Пожалуйста, попробуйте еще раз.",
+  "Do not send": "Не отправлять",
+  "Send report": "Отправить отчет"
 }

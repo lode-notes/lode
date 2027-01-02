@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "ব্রাউজার সম্পাদক",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "একটি ব্রাউজারে একটি স্ব-হোস্ট করা লোড প্রকল্প খুলুন এবং ক্যাশে করা মার্কডাউন নোট অফলাইনে সম্পাদনা করুন।",
+  "Browser Editor language": "ব্রাউজার সম্পাদক ভাষা",
+  "Enter a language code such as en, es, or zh-TW.": "একটি ভাষা কোড লিখুন যেমন en, es, বা zh-TW.",
   " and {count} more": "এবং {count} আরও",
   "\"\"p": "\"\"পৃ",
   "#CYCLE! A table formula cannot include its own result cell.": "#সাইকেল! একটি টেবিল সূত্র তার নিজস্ব ফলাফল সেল অন্তর্ভুক্ত করতে পারে না।",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "\" {path} \" আর একটি প্রজেক্ট নোট নয়৷",
   "” in": "” ইন",
   "” on Wikipedia…": "” উইকিপিডিয়ায়...",
-  "… (later)": "… (পরে)"
+  "… (later)": "… (পরে)",
+  "Password": "পাসওয়ার্ড",
+  "Delete account and cloud data": "অ্যাকাউন্ট এবং ক্লাউড ডেটা মুছুন",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "অ্যাকাউন্ট মোছা খুলতে পারেনি. আপনার ব্রাউজারে lodenotes.com/privacy/#delete-account এ যান।",
+  "Lode stopped unexpectedly": "Lode অপ্রত্যাশিতভাবে বন্ধ হয়ে গেছে",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "এই ক্র্যাশ রিপোর্ট support@lodenotes.com এ পাঠাবেন? আপনি রিপোর্ট পাঠান নির্বাচন না করা পর্যন্ত কিছুই পাঠানো হয় না।",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "প্রতিবেদনে শুধুমাত্র অ্যাপ সংস্করণ, অপারেটিং সিস্টেম সংস্করণ, ত্রুটি বিভাগ এবং স্ট্যাক ফ্রেম বিভাগ অন্তর্ভুক্ত রয়েছে। এটি ফাইলের নাম, ফোল্ডার পাথ, নোট বিষয়বস্তু, প্রকল্পের নাম, URL, শংসাপত্র, পুনরুদ্ধার কী এবং মেমরি ডাম্প বাদ দেয়।",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "এই রিপোর্ট পাঠানো এমনকি অফলাইন মোডে অনুমোদিত. কোনো সংযোগ না থাকলে, এটি এই ডিভাইসে থাকে এবং Lode খোলা থাকলে পুনরায় চেষ্টা করে। এই অনুমতি শুধুমাত্র এই রিপোর্ট প্রযোজ্য.",
+  "Report data": "রিপোর্ট তথ্য",
+  "Could not save your crash report choice. Please try again.": "আপনার ক্র্যাশ রিপোর্ট পছন্দ সংরক্ষণ করা যায়নি. আবার চেষ্টা করুন.",
+  "Do not send": "পাঠাবেন না",
+  "Send report": "রিপোর্ট পাঠান"
 }

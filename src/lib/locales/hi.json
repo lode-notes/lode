@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "ब्राउज़र संपादक",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "ब्राउज़र में स्वयं-होस्टेड लोड प्रोजेक्ट खोलें और कैश्ड मार्कडाउन नोट्स को ऑफ़लाइन संपादित करें।",
+  "Browser Editor language": "ब्राउज़र संपादक भाषा",
+  "Enter a language code such as en, es, or zh-TW.": "कोई भाषा कोड जैसे en, es, या zh-TW दर्ज करें।",
   " and {count} more": "और {count} अधिक",
   "\"\"p": "\"\"पी",
   "#CYCLE! A table formula cannot include its own result cell.": "#चक्र! किसी तालिका सूत्र में अपना स्वयं का परिणाम कक्ष शामिल नहीं हो सकता.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "\"{path}\" अब एक प्रोजेक्ट नोट नहीं है।",
   "” in": "” में",
   "” on Wikipedia…": "\"विकिपीडिया पर...",
-  "… (later)": "... (बाद में)"
+  "… (later)": "... (बाद में)",
+  "Password": "पासवर्ड",
+  "Delete account and cloud data": "खाता और क्लाउड डेटा हटाएं",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "खाता विलोपन नहीं खोला जा सका. अपने ब्राउज़र में lodenotes.com/privacy/#delete-account पर जाएँ।",
+  "Lode stopped unexpectedly": "Lode अचानक बंद हो गया",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "इस क्रैश रिपोर्ट को support@lodenotes.com पर भेजें? जब तक आप रिपोर्ट भेजें नहीं चुनते, कुछ भी नहीं भेजा जाता है।",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "रिपोर्ट में केवल ऐप संस्करण, ऑपरेटिंग सिस्टम संस्करण, त्रुटि श्रेणी और स्टैक फ़्रेम श्रेणियां शामिल हैं। इसमें फ़ाइल नाम, फ़ोल्डर पथ, नोट सामग्री, प्रोजेक्ट नाम, यूआरएल, क्रेडेंशियल, पुनर्प्राप्ति कुंजी और मेमोरी डंप शामिल नहीं हैं।",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "इस रिपोर्ट को ऑफ़लाइन मोड में भी भेजने की अनुमति है। यदि कोई कनेक्शन नहीं है, तो यह इस डिवाइस पर रहता है और लोड खुला होने पर पुनः प्रयास करता है। यह अनुमति केवल इस रिपोर्ट पर लागू होती है.",
+  "Report data": "रिपोर्ट का डेटा",
+  "Could not save your crash report choice. Please try again.": "आपकी क्रैश रिपोर्ट का विकल्प सहेजा नहीं जा सका. कृपया पुन: प्रयास करें।",
+  "Do not send": "न भेजें",
+  "Send report": "रिपोर्ट भेजें"
 }

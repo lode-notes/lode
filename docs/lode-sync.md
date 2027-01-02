@@ -18,6 +18,8 @@ For a release candidate, run the [Sync release check](lode-sync-release-check.md
 
 ## Desktop Sync
 
+Sync-enabled builds also offer password sign-in under **Password** for accounts with an operator-assigned password (such as store review accounts). Password sign-in uses the normal hosted authentication and saved-session flow; it does not create an account or set a password.
+
 Sync-enabled desktop builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. **Turn on Sync** confirms recovery-key setup and the reviewed upload selection together. The client persists the approval and project envelope before contacting the service and activates the worker once enrollment is confirmed. Individual attachments can be queued for upload. **Pause Sync on this device** stops the project worker and clears upload approval for that folder on this device. Local notes and attachments stay in place. Cloud access and syncing on other devices continue. Uploads require a fresh review on resume.
 
 The upload review shows which files will sync and why others stay on this device. Notes can contain up to 360 KiB (368,640 UTF-8 bytes), and attachments can be up to 26,214,367 bytes before encryption. Files blocked by these limits appear in **Sync activity**. Attachment upload progress reports confirmed encrypted bytes.

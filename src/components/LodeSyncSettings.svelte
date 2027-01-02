@@ -58,6 +58,7 @@
   type BillingAction = 'checkout' | 'checkout_annual' | 'portal' | 'update_payment_method';
   type Action =
     | { type: 'account' | 'refresh' | 'billing_status' | 'sign_out' | BillingAction }
+    | { type: 'sign_in_password'; email: string; password: string }
     | { type: 'send_code'; email: string }
     | { type: 'verify_code'; email: string; code: string };
 
@@ -81,6 +82,7 @@
   let sentTo = $state('');
   let editingEmail = $state(false);
   let code = $state('');
+  let password = $state('');
   let busy = $state(false);
   let error = $state('');
   let notice = $state('');
@@ -331,6 +333,26 @@
       notice = '';
       error = t('Copy just the six-digit code from your latest Lode email and paste it again.');
     }
+  }
+
+  async function openAccountDeletion(event: MouseEvent) {
+    if (!isTauri()) return;
+    event.preventDefault();
+    try { await openUrl('https://lodenotes.com/privacy/#delete-account'); }
+    catch { error = t('Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.'); }
+  }
+
+  function signInPassword() {
+    return run(async () => {
+      try {
+        account = await request({ type: 'sign_in_password', email: email.trim(), password });
+        if (account.signedIn) onsync?.();
+        sentTo = code = email = '';
+        if (!mobile) await refresh().catch((failure) => showFailure(failure, 'refresh'));
+      } finally {
+        password = '';
+      }
+    }, 'verify');
   }
 
   function verifyCode() {
@@ -655,6 +677,18 @@
         {#if sentTo}<button type="button" class="secondary" disabled={busy} onclick={backToCode}>{t("Back to code")}</button>{/if}
       </div>
     </form>
+    <details>
+      <summary>{t('Password')}</summary>
+      <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void signInPassword(); }}>
+        <label>{t('Email address')}
+          <input bind:value={email} type="email" autocomplete="username" maxlength="254" required disabled={busy} />
+        </label>
+        <label>{t('Password')}
+          <input bind:value={password} type="password" autocomplete="current-password" maxlength="100" required disabled={busy} />
+        </label>
+        <button type="submit" class="secondary" disabled={busy}>{t('Sign in')}</button>
+      </form>
+    </details>
   {:else if error}
     <div class="sync-actions">
       <button class="secondary" disabled={busy} onclick={mobile ? reviewSignOut : signOut}>{t("Clear sign-in on this device")}</button>
@@ -663,6 +697,7 @@
 
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
+  <p><a href="https://lodenotes.com/privacy/#delete-account" target="_blank" rel="noopener noreferrer" onclick={openAccountDeletion}>{t('Delete account and cloud data')}</a></p>
   <details class="sync-support" ontoggle={previewReport}>
     <summary>{t('Preview support report')}</summary>
     <p class="muted">{t('Review the report before sharing it with Lode Support. It contains only version, platform, queue counts, and error categories.')}</p>

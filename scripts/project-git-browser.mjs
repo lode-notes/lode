@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 export async function checkProjectGit(page, readOnly = false, status) {
   const panel = page.getByRole('dialog', { name: 'Project Git', exact: true });
@@ -85,6 +86,7 @@ export async function checkProjectGit(page, readOnly = false, status) {
     assert.ok((await log()).every(({ includeRevision }) => !includeRevision));
     await close();
     await run('Open Project Git');
+    assert.equal(await panel.getByRole('checkbox', { name: 'Commit saved notes after editing pauses' }).count(), 0);
     const enable = panel.getByRole('button', { name: 'Enable schedule' });
     if (await enable.count()) assert.equal(await enable.isEnabled(), false);
     await close();
@@ -241,4 +243,30 @@ export async function checkProjectGit(page, readOnly = false, status) {
   await panel.getByRole('button', { name: 'Copy note text', exact: true }).waitFor();
   await close();
   await checkConflict();
+  if (process.env.LODE_TEST_PROJECT_GIT_ONLY === '1') {
+    await run('Open Project Git');
+    const automatic = panel.getByRole('checkbox', { name: 'Commit saved notes after editing pauses' });
+    await automatic.waitFor();
+    assert.equal(await automatic.isChecked(), false);
+    await automatic.check();
+    await close();
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+End');
+    await editor.press('Enter');
+    await editor.press('End');
+    await page.keyboard.insertText('Automatic commit fixture.');
+    await page.clock.runFor(1_000);
+    await page.waitForFunction(() => window.fixture.read('Atlas.md').includes('Automatic commit fixture.'));
+    assert.equal((await log()).filter(({ kind }) => kind === 'autoCommit').length, 0);
+    await page.clock.fastForward(30_000);
+    await page.waitForFunction(() => window.fixture.gitActions.some(({ kind }) => kind === 'autoCommit'));
+    const request = (await log()).find(({ kind }) => kind === 'autoCommit');
+    assert.deepEqual(request, { kind: 'autoCommit', branch: 'main', notes: [
+      { path: 'Atlas.md', digest: createHash('sha256').update(await read('Atlas.md')).digest('hex') },
+    ] });
+    await run('Open Project Git');
+    await panel.getByText('Last automatic commit: ddddddd').waitFor();
+    await automatic.uncheck();
+    await close();
+  }
 }

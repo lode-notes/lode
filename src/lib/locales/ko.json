@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "브라우저 편집기",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "브라우저에서 자체 호스팅 Lode 프로젝트를 열고 캐시된 Markdown 메모를 오프라인으로 편집하세요.",
+  "Browser Editor language": "브라우저 편집기 언어",
+  "Enter a language code such as en, es, or zh-TW.": "en, es, zh-TW 등의 언어 코드를 입력하세요.",
   " and {count} more": "그리고 {count}개 더",
   "\"\"p": "\"\"p",
   "#CYCLE! A table formula cannot include its own result cell.": "#주기! 테이블 수식에는 자체 결과 셀이 포함될 수 없습니다.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "\" {path} \"는 더 이상 프로젝트 노트가 아닙니다.",
   "” in": "“에",
   "” on Wikipedia…": "“위키피디아에 ...",
-  "… (later)": "나중에 (Later)"
+  "… (later)": "나중에 (Later)",
+  "Password": "비밀번호",
+  "Delete account and cloud data": "계정 및 클라우드 데이터 삭제",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "계정 삭제를 열 수 없습니다. 브라우저에서 lodenotes.com/privacy/#delete-account를 방문하세요.",
+  "Lode stopped unexpectedly": "Lode가 예기치 않게 중지되었습니다.",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "이 충돌 보고서를 support@lodenotes.com으로 보내시겠습니까? 보고서 보내기를 선택하지 않으면 아무 것도 전송되지 않습니다.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "보고서에는 앱 버전, 운영 체제 버전, 오류 카테고리 및 스택 프레임 카테고리만 포함됩니다. 파일 이름, 폴더 경로, 메모 내용, 프로젝트 이름, URL, 자격 증명, 복구 키 및 메모리 덤프는 제외됩니다.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "이 보고서 전송은 오프라인 모드에서도 허용됩니다. 연결이 없으면 이 장치에 남아 있다가 Lode가 열리면 다시 시도합니다. 이 권한은 이 보고서에만 적용됩니다.",
+  "Report data": "보고서 데이터",
+  "Could not save your crash report choice. Please try again.": "충돌 보고서 선택 항목을 저장할 수 없습니다. 다시 시도해 주세요.",
+  "Do not send": "보내지 마세요",
+  "Send report": "보고서 보내기"
 }

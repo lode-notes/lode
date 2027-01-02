@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Редактор браузера",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Відкрийте власний проект Lode у браузері та редагуйте кешовані нотатки Markdown офлайн.",
+  "Browser Editor language": "Мова редактора браузера",
+  "Enter a language code such as en, es, or zh-TW.": "Введіть код мови, наприклад en, es або zh-TW.",
   " and {count} more": "та ще {count}",
   "\"\"p": "«П»",
   "#CYCLE! A table formula cannot include its own result cell.": "#ЦИКЛ! Формула таблиці не може містити власну клітинку результату.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "«{path}» більше не є приміткою до проекту.",
   "” in": "«В",
   "” on Wikipedia…": "«На Вікісховищі...",
-  "… (later)": "( пізніше )"
+  "… (later)": "( пізніше )",
+  "Password": "Пароль",
+  "Delete account and cloud data": "Видалити дані облікового запису та хмари",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Не вдалося відкрити видалення облікового запису. Відвідайте lodenotes.com/privacy/#delete-account у своєму браузері.",
+  "Lode stopped unexpectedly": "Програма Lode несподівано завершила роботу",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Надіслати цей звіт про збої на support@lodenotes.com? Нічого не надсилається, доки ви не виберете Надіслати звіт.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Звіт містить лише версію програми, версію операційної системи, категорію помилок і категорії стекового кадру. Він не включає назви файлів, шляхи до папок, вміст нотаток, назви проектів, URL-адреси, облікові дані, ключі відновлення та дампи пам’яті.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Надсилання цього звіту дозволено навіть в автономному режимі. Якщо підключення немає, він залишається на цьому пристрої та повторює спробу, коли Lode відкрито. Цей дозвіл стосується лише цього звіту.",
+  "Report data": "Дані звіту",
+  "Could not save your crash report choice. Please try again.": "Не вдалося зберегти ваш вибір звіту про збої. Спробуйте ще раз.",
+  "Do not send": "Не надсилайте",
+  "Send report": "Надіслати звіт"
 }

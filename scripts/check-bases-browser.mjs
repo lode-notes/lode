@@ -19,7 +19,7 @@ const graphOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_GRAPH_ONLY === '1';
 const sessionOnly = process.env.LODE_TEST_VISUAL_WORKSPACE_SESSION_ONLY === '1';
 test(sessionOnly ? 'Visual Workspace records followed links and reopens a previous branch'
   : canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
-  : gitOnly ? 'Project Git restores revisions and resolves Markdown conflicts in a scoped panel'
+  : gitOnly ? 'Project Git restores revisions, resolves conflicts, and commits saved note edits'
   : graphOnly ? 'Visual Workspace opens project, local, and saved graph bookmarks'
   : 'project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
   const [visual, git] = await Promise.all([
@@ -323,6 +323,10 @@ test(sessionOnly ? 'Visual Workspace records followed links and reopens a previo
                 staged.clear();
                 return 'bbbbbbb';
               }
+              if (action.kind === 'autoCommit' && !gitReadOnly && action.branch === 'main') {
+                for (const { path } of action.notes) dirty.delete(path);
+                return 'ddddddd';
+              }
               if (action.kind === 'syncTarget' || action.kind === 'scheduleTarget') return syncTarget;
               if (action.kind === 'scheduledSync' && !gitReadOnly) {
                 if (JSON.stringify(action.target) !== JSON.stringify(syncTarget)) throw new Error('Scheduled Git destination changed');
@@ -440,7 +444,7 @@ test(sessionOnly ? 'Visual Workspace records followed links and reopens a previo
       assert.equal(await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').getByRole('img', { name: 'Working tree: Modified' }).count(), 0);
       await page.getByRole('button', { name: 'Open project', exact: true }).click();
       const badgesPicker = page.getByRole('dialog', { name: 'Open project' });
-      await badgesPicker.getByTitle('Git branch: worktree/review').waitFor();
+      await badgesPicker.locator('.current-project').getByTitle('Git branch: worktree/review').waitFor();
       await badgesPicker.getByRole('button', { name: 'Recent projects', exact: true }).click();
       await badgesPicker.getByRole('region', { name: 'Recent projects' }).getByTitle('Git branch: worktree/review').waitFor();
       await badgesPicker.getByRole('button', { name: 'Close dialog' }).click();

@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Trình chỉnh sửa trình duyệt",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Mở dự án Lode tự lưu trữ trong trình duyệt và chỉnh sửa ghi chú Markdown được lưu trong bộ nhớ đệm ngoại tuyến.",
+  "Browser Editor language": "Ngôn ngữ soạn thảo trình duyệt",
+  "Enter a language code such as en, es, or zh-TW.": "Nhập mã ngôn ngữ như en, es hoặc zh-TW.",
   " and {count} more": "và {count} hơn nữa",
   "\"\"p": "“P”",
   "#CYCLE! A table formula cannot include its own result cell.": "#XE ĐẠP! Công thức bảng không thể bao gồm ô kết quả của chính nó.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“ {path} ” không còn là ghi chú của dự án nữa.",
   "” in": "“Trong",
   "” on Wikipedia…": "“Trong Wikipedia...",
-  "… (later)": "(Later) sau"
+  "… (later)": "(Later) sau",
+  "Password": "Mật khẩu",
+  "Delete account and cloud data": "Xóa tài khoản và dữ liệu đám mây",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Không thể mở tài khoản xóa. Truy cập lodenotes.com/privacy/#delete-account trong trình duyệt của bạn.",
+  "Lode stopped unexpectedly": "Lode đột ngột dừng lại",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Gửi báo cáo sự cố này tới support@lodenotes.com? Không có gì được gửi trừ khi bạn chọn Gửi báo cáo.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Báo cáo chỉ bao gồm phiên bản ứng dụng, phiên bản hệ điều hành, danh mục lỗi và danh mục khung ngăn xếp. Nó không bao gồm tên tệp, đường dẫn thư mục, nội dung ghi chú, tên dự án, URL, thông tin xác thực, khóa khôi phục và kết xuất bộ nhớ.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Việc gửi báo cáo này được cho phép ngay cả ở chế độ Ngoại tuyến. Nếu không có kết nối, nó sẽ vẫn ở trên thiết bị này và thử lại khi Lode mở. Sự cho phép này chỉ áp dụng cho báo cáo này.",
+  "Report data": "Dữ liệu báo cáo",
+  "Could not save your crash report choice. Please try again.": "Không thể lưu lựa chọn báo cáo sự cố của bạn. Vui lòng thử lại.",
+  "Do not send": "Không gửi",
+  "Send report": "Gửi báo cáo"
 }

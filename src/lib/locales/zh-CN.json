@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "浏览器编辑器",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "在浏览器中打开自托管的 Lode 项目并离线编辑缓存的 Markdown 笔记。",
+  "Browser Editor language": "浏览器编辑器语言",
+  "Enter a language code such as en, es, or zh-TW.": "输入语言代码，例如 en、es 或 zh-TW。",
   " and {count} more": "以及 {count} 个更多",
   "\"\"p": "“P”",
   "#CYCLE! A table formula cannot include its own result cell.": "＃循环！表格公式不能包含其自己的结果单元格。",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“{path}”不再是项目注释。",
   "” in": "“在",
   "” on Wikipedia…": "“在维基百科......”",
-  "… (later)": "(以后 )"
+  "… (later)": "(以后 )",
+  "Password": "密码",
+  "Delete account and cloud data": "删除帐户和云数据",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "无法打开帐户删除。在浏览器中访问 lonodetes.com/privacy/#delete-account。",
+  "Lode stopped unexpectedly": "Lode 意外退出",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "将此崩溃报告发送至 support@lodenotes.com 吗？除非您选择发送报告，否则不会发送任何内容。",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "报告仅包含应用版本、操作系统版本、错误类别和堆栈帧类别。报告不包含文件名、文件夹路径、笔记内容、项目名称、网址、凭据、恢复密钥和内存转储。",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "即使在离线模式下也允许发送此报告。如果没有连接，它将保留在此设备上，并在 Lode 打开时重试。此权限仅适用于本报告。",
+  "Report data": "报告数据",
+  "Could not save your crash report choice. Please try again.": "无法保存您的崩溃报告选择。请再试一次。",
+  "Do not send": "请勿发送",
+  "Send report": "发送报告"
 }

@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "محرر المتصفح",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "افتح مشروع Lode مستضافًا ذاتيًا في المتصفح وقم بتحرير ملاحظات Markdown المخزنة مؤقتًا في وضع عدم الاتصال.",
+  "Browser Editor language": "لغة محرر المتصفح",
+  "Enter a language code such as en, es, or zh-TW.": "أدخل رمز اللغة مثل en أو es أو zh-TW.",
   " and {count} more": "و {count} أكثر",
   "\"\"p": "\"\"p",
   "#CYCLE! A table formula cannot include its own result cell.": "#دورة! لا يمكن لصيغة الجدول أن تتضمن خلية النتائج الخاصة بها.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "\"{path}\" لم تعد مذكرة مشروع.",
   "” in": "\" في",
   "” on Wikipedia…": "\"على ويكيبيديا...\"",
-  "… (later)": "… (لاحقاً)"
+  "… (later)": "… (لاحقاً)",
+  "Password": "كلمة المرور",
+  "Delete account and cloud data": "حذف الحساب والبيانات السحابية",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "لا يمكن فتح حساب الحذف. تفضل بزيارة lodenotes.com/privacy/#delete-account في متصفحك.",
+  "Lode stopped unexpectedly": "توقف Lode بشكل غير متوقع",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "هل تريد إرسال تقرير الأعطال هذا إلى support@lodenotes.com؟ لا يتم إرسال أي شيء إلا إذا اخترت إرسال التقرير.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "يتضمن التقرير فقط إصدار التطبيق وإصدار نظام التشغيل وفئة الخطأ وفئات إطار المكدس. وهو يستثني أسماء الملفات ومسارات المجلدات ومحتويات الملاحظات وأسماء المشاريع وعناوين URL وبيانات الاعتماد ومفاتيح الاسترداد ومقالب الذاكرة.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "يُسمح بإرسال هذا التقرير حتى في وضع عدم الاتصال. إذا لم يكن هناك اتصال، فإنه يبقى على هذا الجهاز ويعيد المحاولة عندما يكون Lode مفتوحًا. ينطبق هذا الإذن فقط على هذا التقرير.",
+  "Report data": "بيانات التقرير",
+  "Could not save your crash report choice. Please try again.": "تعذر حفظ خيار تقرير الأعطال. يرجى المحاولة مرة أخرى.",
+  "Do not send": "لا ترسل",
+  "Send report": "إرسال التقرير"
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-crash-report-decide"
+description = "Enables the crash_report_decide command without any pre-configured scope."
+commands.allow = ["crash_report_decide"]
+
+[[permission]]
+identifier = "deny-crash-report-decide"
+description = "Denies the crash_report_decide command without any pre-configured scope."
+commands.deny = ["crash_report_decide"]

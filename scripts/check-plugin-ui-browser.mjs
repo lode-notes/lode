@@ -1447,6 +1447,20 @@ for (const mobile of [false, true]) {
             assert.deepEqual(JSON.parse(await page.evaluate(() => window.fixture.copiedText)), {
               servers: { lode: { type: 'http', url: 'http://127.0.0.1:1234/mcp', headers: { Authorization: 'Bearer test' } } },
             });
+            if (aiPackage.webview.includes('Download command-line script')) {
+              await mcp.getByLabel('Configuration format').selectOption('cli-json');
+              await mcp.getByRole('button', { name: 'Copy client configuration' }).click();
+              assert.deepEqual(JSON.parse(await page.evaluate(() => window.fixture.copiedText)), {
+                url: 'http://127.0.0.1:1234/mcp', token: 'test', format: 'json',
+              });
+              const [download] = await Promise.all([
+                page.waitForEvent('download', { timeout: 5000 }),
+                mcp.getByRole('button', { name: 'Download command-line script' }).click(),
+              ]);
+              assert.equal(download.suggestedFilename(), 'lode-cli.mjs');
+              assert.equal(await download.failure(), null);
+              await mcp.getByLabel('Configuration format').selectOption('vscode');
+            }
             await mcp.getByText('Research/Overview.md', { exact: true }).click();
             const diff = mcp.locator('details[open]').getByLabel('Proposed text diff');
             assert.equal(await diff.textContent(), '− Research overview+ Research summary');

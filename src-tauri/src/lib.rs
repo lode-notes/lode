@@ -1,6 +1,7 @@
 #[cfg(desktop)]
 mod app_updates;
 mod capture;
+mod crash_reports;
 #[cfg(windows)]
 mod clipboard;
 mod community;
@@ -114,6 +115,8 @@ fn open_workspace_window(
     if project {
         let _ = clipboard::allow_app_paste(&window);
     }
+    #[cfg(windows)]
+    crash_reports::watch_renderer(&window);
     #[cfg(not(windows))]
     let _ = window;
     Ok(())
@@ -153,6 +156,10 @@ fn first_launch_language() -> Option<&'static str> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crash_reports::guard(run_app);
+}
+
+fn run_app() {
     let context = tauri::generate_context!();
     #[cfg(windows)]
     let (context, graphics) = {
@@ -239,6 +246,7 @@ pub fn run() {
     });
 
     let builder = builder.setup(move |app| {
+        crash_reports::initialize(app.handle());
         offline::initialize(app.handle());
         #[cfg(desktop)]
         {
@@ -288,6 +296,9 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            crash_reports::crash_report_pending,
+            crash_reports::crash_report_decide,
+            crash_reports::crash_report_send,
             offline::offline_mode,
             #[cfg(windows)]
             first_launch_language,

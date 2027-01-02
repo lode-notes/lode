@@ -53,6 +53,9 @@ fn main() {
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(&[
+                "crash_report_pending",
+                "crash_report_decide",
+                "crash_report_send",
                 "first_launch_language",
                 "check_app_update",
                 "app_update",

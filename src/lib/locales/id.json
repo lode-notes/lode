@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Editor Peramban",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Buka proyek Lode yang dihosting sendiri di browser dan edit catatan penurunan harga yang di-cache secara offline.",
+  "Browser Editor language": "Bahasa Editor Peramban",
+  "Enter a language code such as en, es, or zh-TW.": "Masukkan kode bahasa seperti en, es, atau zh-TW.",
   " and {count} more": "dan {count} lainnya",
   "\"\"p": "\"\"hal",
   "#CYCLE! A table formula cannot include its own result cell.": "#SIKLUS! Rumus tabel tidak bisa menyertakan sel hasilnya sendiri.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“{path}” bukan lagi catatan proyek.",
   "” in": "” di",
   "” on Wikipedia…": "” di Wikipedia…",
-  "… (later)": "… (nanti)"
+  "… (later)": "… (nanti)",
+  "Password": "Kata sandi",
+  "Delete account and cloud data": "Hapus akun dan data cloud",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Tidak dapat membuka penghapusan akun. Kunjungi lodenotes.com/privacy/#delete-account di browser Anda.",
+  "Lode stopped unexpectedly": "Lode berhenti tiba-tiba",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Kirim laporan kerusakan ini ke support@lodenotes.com? Tidak ada yang dikirim kecuali Anda memilih Kirim laporan.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Laporan ini hanya mencakup versi aplikasi, versi sistem operasi, kategori kesalahan, dan kategori bingkai tumpukan. Ini tidak termasuk nama file, jalur folder, isi catatan, nama proyek, URL, kredensial, kunci pemulihan, dan dump memori.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Laporan ini dapat dikirim meskipun mode offline aktif. Jika tidak ada koneksi, laporan akan tetap tersimpan di perangkat ini dan pengiriman akan dicoba lagi saat Lode terbuka. Izin ini hanya berlaku untuk laporan ini.",
+  "Report data": "Data laporan",
+  "Could not save your crash report choice. Please try again.": "Tidak dapat menyimpan pilihan laporan kerusakan Anda. Silakan coba lagi.",
+  "Do not send": "Jangan kirim",
+  "Send report": "Kirim laporan"
 }

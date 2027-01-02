@@ -769,6 +769,7 @@ export class TrustedPlugins {
           recoveredHistory: true,
           createSchedule: () => schedule ??= git.createSchedule(sendGit, signal),
           watchAccess: git.watchAccess,
+          watchNoteSaves: git.watchNoteSaves,
           prepareDiff: git.prepareDiff,
           openDialog: openWideDialog,
           request: (action: GitRequest, signal: AbortSignal) => git.request(action, sendGit, signal),

@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Éditeur de navigateur",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Ouvrez un projet Lode auto-hébergé dans un navigateur et modifiez les notes Markdown mises en cache hors ligne.",
+  "Browser Editor language": "Langue de l'éditeur du navigateur",
+  "Enter a language code such as en, es, or zh-TW.": "Saisissez un code de langue tel que en, es ou zh-TW.",
   " and {count} more": "et {count} plus",
   "\"\"p": "\"\"p",
   "#CYCLE! A table formula cannot include its own result cell.": "#FAIRE DU VÉLO! Une formule de tableau ne peut pas inclure sa propre cellule de résultat.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "« {path} » n'est plus une note de projet.",
   "” in": "» dans",
   "” on Wikipedia…": "» sur Wikipédia…",
-  "… (later)": "… (plus tard)"
+  "… (later)": "… (plus tard)",
+  "Password": "Mot de passe",
+  "Delete account and cloud data": "Supprimer le compte et les données cloud",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Impossible d'ouvrir la suppression du compte. Visitez lodenotes.com/privacy/#delete-account dans votre navigateur.",
+  "Lode stopped unexpectedly": "Lode s'est arrêté de façon inattendue",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Envoyer ce rapport de crash à support@lodenotes.com ? Rien n'est envoyé sauf si vous choisissez Envoyer le rapport.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Le rapport inclut uniquement la version de l'application, la version du système d'exploitation, la catégorie d'erreur et les catégories de cadres de pile. Il exclut les noms de fichiers, les chemins de dossiers, le contenu des notes, les noms de projets, les URL, les informations d'identification, les clés de récupération et les vidages de mémoire.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "L'envoi de ce rapport est autorisé même en mode hors ligne. S'il n'y a pas de connexion, il reste sur cet appareil et réessaye lorsque Lode est ouvert. Cette autorisation s'applique uniquement à ce rapport.",
+  "Report data": "Données du rapport",
+  "Could not save your crash report choice. Please try again.": "Impossible d'enregistrer votre choix de rapport d'erreur. Veuillez réessayer.",
+  "Do not send": "Ne pas envoyer",
+  "Send report": "Envoyer le rapport"
 }

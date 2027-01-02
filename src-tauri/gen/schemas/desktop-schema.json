@@ -2379,6 +2379,24 @@
           "markdownDescription": "Enables the community_stop_session command without any pre-configured scope."
         },
         {
+          "description": "Enables the crash_report_decide command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-crash-report-decide",
+          "markdownDescription": "Enables the crash_report_decide command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the crash_report_pending command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-crash-report-pending",
+          "markdownDescription": "Enables the crash_report_pending command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the crash_report_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-crash-report-send",
+          "markdownDescription": "Enables the crash_report_send command without any pre-configured scope."
+        },
+        {
           "description": "Enables the export_project_archive command without any pre-configured scope.",
           "type": "string",
           "const": "allow-export-project-archive",
@@ -2899,6 +2917,24 @@
           "type": "string",
           "const": "deny-community-stop-session",
           "markdownDescription": "Denies the community_stop_session command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the crash_report_decide command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-crash-report-decide",
+          "markdownDescription": "Denies the crash_report_decide command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the crash_report_pending command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-crash-report-pending",
+          "markdownDescription": "Denies the crash_report_pending command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the crash_report_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-crash-report-send",
+          "markdownDescription": "Denies the crash_report_send command without any pre-configured scope."
         },
         {
           "description": "Denies the export_project_archive command without any pre-configured scope.",

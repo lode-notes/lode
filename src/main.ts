@@ -2,6 +2,7 @@ import { mount, unmount } from 'svelte';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import App from './App.svelte';
+import CrashReportPrompt from './components/CrashReportPrompt.svelte';
 import { captureWindowPrefix } from './lib/capture-window';
 import { initializeNetworkSettings } from './lib/network-settings.svelte';
 import FirstLaunchLanguage from './components/FirstLaunchLanguage.svelte';
@@ -26,6 +27,9 @@ loadInterfaceLanguage();
 
 async function start() {
   const target = document.getElementById('app')!;
+  const mountCrashPrompt = () => {
+    if (isTauri() && getCurrentWindow().label === 'main') mount(CrashReportPrompt, { target });
+  };
   if (isTauri() && getCurrentWindow().label.startsWith(captureWindowPrefix)) {
     const { default: QuickCaptureWindow } = await import('./components/QuickCaptureWindow.svelte');
     mount(QuickCaptureWindow, { target });
@@ -47,6 +51,7 @@ async function start() {
             setInterfaceLanguage(preference);
             await unmount(prompt);
             mount(App, { target });
+            mountCrashPrompt();
           },
         },
       });
@@ -56,6 +61,7 @@ async function start() {
     }
   }
   mount(App, { target });
+  mountCrashPrompt();
 }
 
 void start();

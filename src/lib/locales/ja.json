@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "ブラウザエディタ",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "ブラウザでセルフホスト Lode プロジェクトを開き、キャッシュされた Markdown ノートをオフラインで編集します。",
+  "Browser Editor language": "ブラウザエディタの言語",
+  "Enter a language code such as en, es, or zh-TW.": "en、es、zh-TW などの言語コードを入力します。",
   " and {count} more": "そしてさらに{count}",
   "\"\"p": "\"\"p",
   "#CYCLE! A table formula cannot include its own result cell.": "＃サイクル！表の数式には、独自の結果セルを含めることはできません。",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "「 {path} 」はプロジェクトノートではなくなりました。",
   "” in": "」の",
   "” on Wikipedia…": "” ウィキペディアに…",
-  "… (later)": "… (後で)"
+  "… (later)": "… (後で)",
+  "Password": "パスワード",
+  "Delete account and cloud data": "アカウントとクラウドデータを削除する",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "アカウント削除を開けませんでした。ブラウザで lodenotes.com/privacy/#delete-account にアクセスしてください。",
+  "Lode stopped unexpectedly": "Lode が予期せず終了しました",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "このクラッシュ レポートを support@lodenotes.com に送信しますか? [レポートの送信] を選択しない限り、何も送信されません。",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "レポートには、アプリのバージョン、オペレーティング システムのバージョン、エラー カテゴリ、スタック フレーム カテゴリのみが含まれます。ファイル名、フォルダー パス、メモの内容、プロジェクト名、URL、資格情報、回復キー、メモリ ダンプは除外されます。",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "このレポートの送信は、オフライン モードでも許可されます。接続がない場合は、このデバイス上に留まり、Lode が開いているときに再試行します。この権限はこのレポートにのみ適用されます。",
+  "Report data": "レポートデータ",
+  "Could not save your crash report choice. Please try again.": "クラッシュ レポートの選択を保存できませんでした。もう一度試してください。",
+  "Do not send": "送信しない",
+  "Send report": "レポートの送信"
 }

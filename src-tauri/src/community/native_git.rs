@@ -16,7 +16,7 @@ const WRITE: &[Permission] = &[
 fn authorize(action: &Value, grants: &[Permission]) -> Result<()> {
     let write = match action.get("kind").and_then(Value::as_str) {
         Some("status" | "history" | "commitFiles" | "diff" | "conflict" | "syncTarget" | "remoteBranches" | "reviewBranches" | "recoveredRefs") => false,
-        Some("init" | "stage" | "unstage" | "commit" | "resolveConflict" | "commitMerge" | "sync" | "scheduleTarget" | "scheduledSync" | "connectUpstream" | "publishPreview" | "publish" | "firstPublishPreview" | "firstPublish" | "mergeReviewed") => true,
+        Some("init" | "stage" | "unstage" | "commit" | "autoCommit" | "resolveConflict" | "commitMerge" | "sync" | "scheduleTarget" | "scheduledSync" | "connectUpstream" | "publishPreview" | "publish" | "firstPublishPreview" | "firstPublish" | "mergeReviewed") => true,
         _ => return Err("Unsupported Project Git action.".into()),
     };
     if !READ.iter().all(|grant| grants.contains(grant)) {
@@ -90,10 +90,12 @@ mod tests {
         assert!(authorize(&json!({"kind": "diff"}), READ).is_ok());
         assert!(authorize(&json!({"kind": "conflict"}), READ).is_ok());
         assert!(authorize(&json!({"kind": "commit"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "autoCommit"}), READ).is_err());
         assert!(authorize(&json!({"kind": "resolveConflict"}), READ).is_err());
         assert!(authorize(&json!({"kind": "commitMerge"}), READ).is_err());
         let grants = [READ, WRITE].concat();
         assert!(authorize(&json!({"kind": "sync"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "autoCommit"}), &grants).is_ok());
         assert!(authorize(&json!({"kind": "resolveConflict"}), &grants).is_ok());
         assert!(authorize(&json!({"kind": "commitMerge"}), &grants).is_ok());
         assert!(authorize(&json!({"kind": "scheduleTarget"}), READ).is_err());

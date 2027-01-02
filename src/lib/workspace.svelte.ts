@@ -543,6 +543,7 @@ export class NoteDocument {
             this.raw = raw;
             this.savedDocument = doc;
             this.workspace.indexNote(path, value, this.analysisForSave(value));
+            this.workspace.gitNoteSaves.forEach((listener) => listener(vault, path, raw));
             this.workspace.reportPluginNoteChange(vault, path, previous, raw);
             await this.workspace.trackBackupEdit(this, vault, path, raw, changes);
           }
@@ -740,6 +741,7 @@ export class Workspace {
   readonly attachmentRevisions = new SvelteMap<string, number>();
   blockEmbedRevision = $state(0);
 
+  readonly gitNoteSaves = new Set<(vault: DesktopVault, path: string, raw: string) => void>();
   readonly documents = new SvelteMap<string, NoteDocument>(
     this.sampleStartPath ? [[this.sampleStartPath, new NoteDocument(this, this.sampleStartPath, this.sampleText(this.sampleStartPath) ?? '')]] : [],
   );

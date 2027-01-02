@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Browser-editor",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Open een zelfgehost Lode-project in een browser en bewerk Markdown-notities in de cache offline.",
+  "Browser Editor language": "Browser-editor taal",
+  "Enter a language code such as en, es, or zh-TW.": "Voer een taalcode in, zoals en, es of zh-TW.",
   " and {count} more": "en {count} meer",
   "\"\"p": "“P”",
   "#CYCLE! A table formula cannot include its own result cell.": "#CYCLUS! Een tabelformule kan geen eigen resultaatcel bevatten.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "“{path}” is niet langer een projectnotitie.",
   "” in": "‘In",
   "” on Wikipedia…": "“Op Wikipedia...",
-  "… (later)": "( later dan )"
+  "… (later)": "( later dan )",
+  "Password": "Wachtwoord",
+  "Delete account and cloud data": "Account- en cloudgegevens verwijderen",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Kan accountverwijdering niet openen. Ga naar lodenotes.com/privacy/#delete-account in uw browser.",
+  "Lode stopped unexpectedly": "Lode stopte onverwachts",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Dit crashrapport verzenden naar support@lodenotes.com? Er wordt niets verzonden, tenzij u Rapport verzenden kiest.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Het rapport bevat alleen de app-versie, de versie van het besturingssysteem, de foutcategorie en de stapelframecategorieën. Het sluit bestandsnamen, mappaden, notitie-inhoud, projectnamen, URL's, inloggegevens, herstelsleutels en geheugendumps uit.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Ook in de offlinemodus mag dit rapport worden verzonden. Als er geen verbinding is, blijft het rapport op dit apparaat staan en wordt de verzending opnieuw geprobeerd wanneer Lode open is. Deze toestemming geldt alleen voor dit rapport.",
+  "Report data": "Rapportgegevens",
+  "Could not save your crash report choice. Please try again.": "Kan uw crashrapportkeuze niet opslaan. Probeer het opnieuw.",
+  "Do not send": "Niet verzenden",
+  "Send report": "Rapport verzenden"
 }

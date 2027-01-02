@@ -1,4 +1,8 @@
 {
+  "Browser Editor": "Edytor przeglądarki",
+  "Open a self-hosted Lode project in a browser and edit cached Markdown notes offline.": "Otwórz w przeglądarce własny projekt Lode i edytuj zapisane w pamięci podręcznej notatki Markdown w trybie offline.",
+  "Browser Editor language": "Język edytora przeglądarki",
+  "Enter a language code such as en, es, or zh-TW.": "Wprowadź kod języka, taki jak en, es lub zh-TW.",
   " and {count} more": "i {count} więcej",
   "\"\"p": "„P”",
   "#CYCLE! A table formula cannot include its own result cell.": "#CYKL! Formuła tabeli nie może zawierać własnej komórki wynikowej.",
@@ -4914,5 +4918,16 @@
   "“{path}” is no longer a project note.": "„{path}” nie jest już notatką projektową.",
   "” in": "» w",
   "” on Wikipedia…": "Na Wikipedii...",
-  "… (later)": "... (po późniejszym"
+  "… (later)": "... (po późniejszym",
+  "Password": "Hasło",
+  "Delete account and cloud data": "Usuń konto i dane w chmurze",
+  "Could not open account deletion. Visit lodenotes.com/privacy/#delete-account in your browser.": "Nie można otworzyć usunięcia konta. Odwiedź lodenotes.com/privacy/#delete-account w swojej przeglądarce.",
+  "Lode stopped unexpectedly": "Lode zatrzymał się niespodziewanie",
+  "Send this crash report to support@lodenotes.com? Nothing is sent unless you choose Send report.": "Wysłać ten raport o awarii na adres support@lodenotes.com? Nic nie zostanie wysłane, jeśli nie wybierzesz opcji Wyślij raport.",
+  "The report includes only the app version, operating system version, error category and stack frame categories. It excludes filenames, folder paths, note contents, project names, URLs, credentials, recovery keys and memory dumps.": "Raport zawiera tylko wersję aplikacji, wersję systemu operacyjnego, kategorię błędów i kategorie ramek stosu. Nie obejmuje nazw plików, ścieżek folderów, treści notatek, nazw projektów, adresów URL, danych uwierzytelniających, kluczy odzyskiwania i zrzutów pamięci.",
+  "Sending this report is allowed even in Offline mode. If there is no connection, it stays on this device and retries when Lode is open. This permission applies only to this report.": "Wysyłanie tego raportu jest dozwolone nawet w trybie offline. Jeśli nie ma połączenia, pozostaje ono na tym urządzeniu i próbuje ponownie, gdy Lode jest otwarte. To uprawnienie dotyczy tylko tego raportu.",
+  "Report data": "Dane raportu",
+  "Could not save your crash report choice. Please try again.": "Nie można zapisać wybranego raportu o awarii. Spróbuj ponownie.",
+  "Do not send": "Nie wysyłaj",
+  "Send report": "Wyślij raport"
 }
